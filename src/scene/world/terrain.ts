@@ -7,6 +7,7 @@ import {
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
+  Texture,
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
@@ -17,6 +18,41 @@ import type { ProceduralTextureLibrary } from '../textures.ts';
 export function getTrailCenterX(z: number): number {
   if (z < 4.5) return 0;
   return Math.sin((z - 4.5) * 0.145) * 1.45 - Math.max(0, z - 12) * 0.08;
+}
+
+/** Distance from (x, z) to a line segment (ax, az)-(bx, bz) */
+function distToSegment(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const wx = px - ax;
+  const wz = pz - az;
+  const lenSq = vx * vx + vz * vz || 1;
+  const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / lenSq));
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+}
+
+/** Smooth worn-footpath mask [0..1]: main winding trail -> porch steps + subtle branch -> bonfire */
+export function getTrailMask(x: number, z: number): number {
+  let mainMask = 0;
+  if (z > 3.8 && z < 35) {
+    const cx = getTrailCenterX(z);
+    const dx = Math.abs(x - cx);
+    const endFade = Math.min(1, (z - 3.8) / 1.4) * Math.min(1, (35 - z) / 5.0);
+    mainMask = Math.max(0, Math.min(1, 1 - (dx - 0.55) / 1.35)) * endFade;
+  }
+
+  // Subtle curved spur branching from main trail (~z=8.4) toward bonfire clearing (4.0, 6.7)
+  const spurDist = distToSegment(x, z, 0.78, 8.2, 3.65, 6.85);
+  const spurMask = Math.max(0, Math.min(1, 1 - (spurDist - 0.35) / 1.05)) * 0.72;
+
+  return Math.max(mainMask, spurMask);
 }
 
 /** Deterministic shared terrain height so cabin, trees, boulders & ferns sit flush */
@@ -39,11 +75,10 @@ export function getGroundHeight(x: number, z: number): number {
       ? Math.max(0.28, 1 - Math.exp(-Math.pow((x + 14) / 16, 2)) * 0.72)
       : 1;
 
-  // Slight worn depression along the curving approach trail
-  const trailDx = Math.abs(x - getTrailCenterX(z));
-  const onTrail = z > 4.2 && z < 34 ? Math.max(0, 1 - trailDx / 1.85) : 0;
+  // Slight worn depression along the curving approach trail & spur
+  const onTrail = getTrailMask(x, z);
 
-  return (undulation * 0.75 + bowl * valleyOpenLeft) * smoothPad - onTrail * 0.07;
+  return (undulation * 0.75 + bowl * valleyOpenLeft) * smoothPad - onTrail * 0.065;
 }
 
 export interface TerrainRig {
@@ -159,10 +194,10 @@ export function buildTerrain(
 
   const pos = geo.attributes.position!;
   const colors = new Float32Array(pos.count * 3);
-  // Subtle tint multipliers so scanned forest_leaves_02 albedo stays crisp and rich.
+  const trailMaskAttr = new Float32Array(pos.count);
   const clearingColor = new Color('#c2c7a8');
   const needleColor = new Color('#b4a48d');
-  const trailColor = new Color('#d6bc98');
+  const trailTint = new Color('#d7c2a4');
   const tmpColor = new Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -171,20 +206,19 @@ export function buildTerrain(
     const y = getGroundHeight(x, z);
     pos.setY(i, y);
 
-    const trailDx = Math.abs(x - getTrailCenterX(z));
-    const trailMask =
-      z > 3.6 && z < 35
-        ? Math.max(0, Math.min(1, 1 - (trailDx - 0.55) / 1.15))
-        : 0;
+    const trailMask = getTrailMask(x, z);
+    trailMaskAttr[i] = trailMask;
+
     const pineMix = Math.max(0, Math.min(1, (Math.hypot(x, z) - 9) / 20));
     tmpColor.copy(clearingColor).lerp(needleColor, pineMix * 0.6);
-    tmpColor.lerp(trailColor, trailMask * 0.8);
+    tmpColor.lerp(trailTint, trailMask * 0.65);
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
   }
 
   geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geo.setAttribute('aTrailMask', new Float32BufferAttribute(trailMaskAttr, 1));
   geo.computeVertexNormals();
   ensureAoUv(geo);
 
@@ -200,6 +234,83 @@ export function buildTerrain(
     fallbackColor: '#4c4132',
   });
   floorPbr.material.vertexColors = true;
+
+  const trailPbr = createPbrMaterial({
+    slug: 'rocky_trail',
+    basePath: './textures',
+    repeat: [36, 36],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.0,
+    normalScale: 1.2,
+    fallbackColor: '#7b6852',
+  });
+
+  // Single-draw-call GPU blend of rocky_trail PBR onto forest_leaves_02 using aTrailMask.
+  const trailUniforms: {
+    uTrailMap: { value: Texture | null };
+    uTrailArm: { value: Texture | null };
+    uTrailReady: { value: number };
+  } = {
+    uTrailMap: { value: null },
+    uTrailArm: { value: null },
+    uTrailReady: { value: 0 },
+  };
+
+  floorPbr.material.onBeforeCompile = (shader) => {
+    shader.uniforms.uTrailMap = trailUniforms.uTrailMap;
+    shader.uniforms.uTrailArm = trailUniforms.uTrailArm;
+    shader.uniforms.uTrailReady = trailUniforms.uTrailReady;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aTrailMask;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvTrailMask = aTrailMask;\nvTrailUv = position.xz * 0.24;'
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform sampler2D uTrailMap;\nuniform sampler2D uTrailArm;\nuniform float uTrailReady;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;'
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        #include <map_fragment>
+        if (uTrailReady > 0.5 && vTrailMask > 0.005) {
+          vec4 trailCol = texture2D(uTrailMap, vTrailUv);
+          float blend = smoothstep(0.08, 0.78, vTrailMask);
+          diffuseColor.rgb = mix(diffuseColor.rgb, trailCol.rgb * vColor.rgb, blend);
+        }
+        `
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        if (uTrailReady > 0.5 && vTrailMask > 0.005) {
+          float trailRough = texture2D(uTrailArm, vTrailUv).g;
+          roughnessFactor = mix(roughnessFactor, trailRough, smoothstep(0.08, 0.78, vTrailMask));
+        }
+        `
+      );
+  };
+  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-rocky-trail-v1';
+
+  const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {
+    if (trailPbr.material.map) {
+      trailUniforms.uTrailMap.value = trailPbr.material.map;
+      trailUniforms.uTrailReady.value = 1;
+    }
+    if (trailPbr.material.roughnessMap) {
+      trailUniforms.uTrailArm.value = trailPbr.material.roughnessMap;
+    }
+  });
 
   const groundMesh = new Mesh(geo, floorPbr.material);
   groundMesh.receiveShadow = true;
@@ -233,11 +344,12 @@ export function buildTerrain(
   const dispose = () => {
     geo.dispose();
     floorPbr.dispose();
+    trailPbr.dispose();
     for (const r of ridges) {
       r.mesh.geometry.dispose();
       r.material.dispose();
     }
   };
 
-  return { group, ready: floorPbr.ready, updateMood, dispose };
+  return { group, ready, updateMood, dispose };
 }

@@ -8,7 +8,6 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  Mesh,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
@@ -441,17 +440,7 @@ export function buildForest(
   rockMesh.instanceMatrix.needsUpdate = true;
   group.add(rockMesh);
 
-  // Subtle fallen mossy log beside right side of clearing for story detail
-  const fallenLogGeo = new CylinderGeometry(0.24, 0.31, 4.4, 11);
-  ensureAoUv(fallenLogGeo);
-  const fallenLog = new Mesh(fallenLogGeo, trunkMat);
-  fallenLog.rotation.z = Math.PI / 2;
-  fallenLog.rotation.y = 0.42;
-  fallenLog.position.set(5.4, getGroundHeight(5.4, 8.8) + 0.14, 8.8);
-  fallenLog.castShadow = true;
-  fallenLog.receiveShadow = true;
-  group.add(fallenLog);
-
+  // Fallen mossy log replaced in Phase 3 by real scanned dead_tree_trunk.glb assets in cabin.ts.
   const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => undefined);
 
   const update = (time: number) => {
@@ -467,7 +456,6 @@ export function buildForest(
     fernMat.dispose();
     rockGeo.dispose();
     rockPbr.dispose();
-    fallenLog.geometry.dispose();
   };
 
   return { group, ready, update, dispose };

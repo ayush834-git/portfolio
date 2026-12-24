@@ -2,14 +2,20 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
   Group,
+  InstancedMesh,
+  Material,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   PlaneGeometry,
   PointLight,
   ShaderMaterial,
@@ -246,6 +252,149 @@ function fitPropToTargetHeight(
   const yShift = align === 'top' ? -box.max.y : -box.min.y;
   obj.position.set(-center.x, yShift, -center.z);
   return { width: size.x, height: size.y, depth: size.z };
+}
+
+/** Attaches lightweight base-pinned vertex-shader wind sway via a shared uWindTime uniform. */
+function applyFoliageWindSway(
+  material: Material,
+  windUniform: { value: number },
+  amplitude: number,
+  cacheKey: string,
+  baseY: number,
+  topY: number,
+  enforceAlphaCutout = false
+): void {
+  const mat = material as MeshStandardMaterial;
+  if (enforceAlphaCutout) {
+    mat.alphaTest = 0.5;
+    mat.transparent = false;
+    mat.depthWrite = true;
+    mat.side = DoubleSide;
+  }
+  const safeSpan = Math.max(0.05, topY - baseY);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windUniform;
+    shader.uniforms.uWindAmp = { value: amplitude };
+    shader.uniforms.uWindBaseY = { value: baseY };
+    shader.uniforms.uWindSpanY = { value: safeSpan };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uWindTime;\nuniform float uWindAmp;\nuniform float uWindBaseY;\nuniform float uWindSpanY;'
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        float wMask = clamp((position.y - uWindBaseY) / uWindSpanY, 0.0, 1.0);
+        wMask *= wMask;
+        float phase = uWindTime * 1.35;
+        #ifdef USE_INSTANCING
+          phase += instanceMatrix[3][0] * 0.72 + instanceMatrix[3][2] * 0.58;
+        #endif
+        transformed.x += sin(phase) * uWindAmp * wMask;
+        transformed.z += cos(phase * 0.77) * uWindAmp * 0.55 * wMask;
+        `
+      );
+  };
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.needsUpdate = true;
+}
+
+interface InstanceSpot {
+  x: number;
+  y: number;
+  z: number;
+  targetHeight: number;
+  rotX?: number;
+  rotY: number;
+  rotZ?: number;
+  embed?: number;
+}
+
+/**
+ * Converts a multi-mesh GLB into InstancedMeshes WITHOUT mutating quantized geometries.
+ * Applying normalize * src.matrixWorld in instance matrices avoids KHR_mesh_quantization
+ * Int16Array clamping that occurs with BufferGeometry.applyMatrix4().
+ */
+function buildInstancedGlb(
+  glbRoot: Group,
+  spots: InstanceSpot[],
+  options?: {
+    windUniform?: { value: number };
+    windAmp?: number;
+    windCacheKey?: string;
+    enforceAlphaCutout?: boolean;
+  }
+): Group {
+  const container = new Group();
+  glbRoot.updateMatrixWorld(true);
+  const rawBox = new Box3().setFromObject(glbRoot);
+  const rawSize = rawBox.getSize(new Vector3());
+  const rawCenter = rawBox.getCenter(new Vector3());
+  const baseScaleInv = rawSize.y > 0.0001 ? 1 / rawSize.y : 1;
+
+  const normalize = new Matrix4()
+    .makeScale(baseScaleInv, baseScaleInv, baseScaleInv)
+    .multiply(new Matrix4().makeTranslation(-rawCenter.x, -rawBox.min.y, -rawCenter.z));
+
+  const dummy = new Object3D();
+  const combined = new Matrix4();
+  const patchedMaterials = new Set<Material>();
+
+  glbRoot.traverse((child) => {
+    const src = child as Mesh;
+    if (!src.isMesh) return;
+    const geo = src.geometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    if (geo.getAttribute('uv') && !geo.getAttribute('uv1')) {
+      geo.setAttribute('uv1', geo.getAttribute('uv')!.clone());
+    }
+
+    const baseY = geo.boundingBox?.min.y ?? 0;
+    const topY = geo.boundingBox?.max.y ?? 1;
+    const rawMat = Array.isArray(src.material) ? src.material[0]! : src.material;
+    if (!patchedMaterials.has(rawMat)) {
+      patchedMaterials.add(rawMat);
+      if (options?.enforceAlphaCutout) {
+        const sm = rawMat as MeshStandardMaterial;
+        sm.alphaTest = 0.5;
+        sm.transparent = false;
+        sm.depthWrite = true;
+        sm.side = DoubleSide;
+      }
+      if (options?.windUniform && options.windAmp && options.windCacheKey) {
+        applyFoliageWindSway(
+          rawMat,
+          options.windUniform,
+          options.windAmp,
+          options.windCacheKey,
+          baseY,
+          topY,
+          options.enforceAlphaCutout
+        );
+      }
+    }
+
+    const inst = new InstancedMesh(geo, rawMat, spots.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i]!;
+      dummy.position.set(s.x, s.y - (s.embed ?? 0), s.z);
+      dummy.rotation.set(s.rotX ?? 0, s.rotY, s.rotZ ?? 0);
+      dummy.scale.setScalar(s.targetHeight);
+      dummy.updateMatrix();
+      // Right-to-left: src local -> glbRoot -> unit-height centered -> world spot
+      combined.copy(dummy.matrix).multiply(normalize).multiply(src.matrixWorld);
+      inst.setMatrixAt(i, combined);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    container.add(inst);
+  });
+
+  return container;
 }
 
 /** Option 3 upgrade hook: swap procedural cabin with a Meshopt/Blender `.glb` seamlessly */
@@ -511,48 +660,96 @@ export function buildCabin(
     slab.receiveShadow = true;
     anchorGroup.add(slab);
 
-    // Dark painted fascia trim board
-    const fascia = new Mesh(new BoxGeometry(slopeLen + 0.05, 0.22, 0.08), beamMat);
-    fascia.position.set(
+    // Thicker dark fascia trim boards along BOTH front & rear gable eaves for solid silhouette
+    const fasciaGeo = new BoxGeometry(slopeLen + 0.08, 0.28, 0.11);
+    const frontFascia = new Mesh(fasciaGeo, beamMat);
+    frontFascia.position.set(
       side * Math.cos(roofSlope) * (slopeLen / 2),
       deckY + wallH + ridgeExtra - Math.sin(roofSlope) * (slopeLen / 2) + 0.06,
       roofEndZ - 0.03
     );
-    fascia.rotation.z = -side * roofSlope;
-    anchorGroup.add(fascia);
+    frontFascia.rotation.z = -side * roofSlope;
+    frontFascia.castShadow = true;
+    anchorGroup.add(frontFascia);
+
+    const rearFascia = new Mesh(fasciaGeo, beamMat);
+    rearFascia.position.set(
+      side * Math.cos(roofSlope) * (slopeLen / 2),
+      deckY + wallH + ridgeExtra - Math.sin(roofSlope) * (slopeLen / 2) + 0.06,
+      roofStartZ + 0.03
+    );
+    rearFascia.rotation.z = -side * roofSlope;
+    rearFascia.castShadow = true;
+    anchorGroup.add(rearFascia);
   }
 
-  // Heavy ridge beam cap running full length
-  const ridgeCap = new Mesh(new BoxGeometry(0.28, 0.24, roofLenZ + 0.1), beamMat);
+  // Heavier ridge beam cap running full length
+  const ridgeCap = new Mesh(new BoxGeometry(0.34, 0.28, roofLenZ + 0.14), beamMat);
   ridgeCap.position.set(0, deckY + wallH + ridgeExtra + 0.16, roofMidZ);
   ridgeCap.castShadow = true;
   anchorGroup.add(ridgeCap);
 
-  // Exposed porch ceiling rafters under the gable overhang
+  // Exposed porch ceiling rafters instanced into 1 single draw call
+  const rafterGeo = new BoxGeometry(slopeLen - 0.15, 0.12, 0.1);
+  const rafterInst = new InstancedMesh(rafterGeo, beamMat, 12);
+  const rafterDummy = new Object3D();
+  let rIdx = 0;
   for (let i = 0; i < 6; i++) {
     const rz = bodyZ + bodyD / 2 + 0.25 + i * 0.52;
     for (const side of [-1, 1]) {
-      const rafter = new Mesh(new BoxGeometry(slopeLen - 0.15, 0.12, 0.1), beamMat);
-      rafter.position.set(
+      rafterDummy.position.set(
         side * Math.cos(roofSlope) * ((slopeLen - 0.15) / 2),
         deckY + wallH + ridgeExtra - Math.sin(roofSlope) * ((slopeLen - 0.15) / 2) - 0.02,
         rz
       );
-      rafter.rotation.z = -side * roofSlope;
-      anchorGroup.add(rafter);
+      rafterDummy.rotation.set(0, 0, -side * roofSlope);
+      rafterDummy.scale.setScalar(1);
+      rafterDummy.updateMatrix();
+      rafterInst.setMatrixAt(rIdx++, rafterDummy.matrix);
     }
   }
+  rafterInst.instanceMatrix.needsUpdate = true;
+  anchorGroup.add(rafterInst);
 
-  // 4. ICONIC FRONT KING-POST GABLE TRUSS (from Dawn Keyframe!)
+  // 4. FRONT KING-POST GABLE TRUSS + RECESSED WEATHERED-PLANK ATTIC WALL
   const trussZ = porchZCenter + porchD / 2 - 0.22;
+
+  // Solid recessed triangular gable wall closing the open attic gap behind the proud king-post truss
+  // Built directly from BufferGeometry so cap faces are guaranteed solid with meter-scaled UVs.
+  const hw = bodyW / 2 + 0.04;
+  const gh = ridgeExtra + 0.04;
+  const gd = 0.14;
+  const triPos = new Float32Array([
+    // Front face (+Z)
+    -hw, 0, gd,   hw, 0, gd,   0, gh, gd,
+    // Back face (-Z)
+     hw, 0, 0,   -hw, 0, 0,    0, gh, 0,
+  ]);
+  const triUv = new Float32Array([
+    0, 0,  1, 0,  0.5, 1,
+    0, 0,  1, 0,  0.5, 1,
+  ]);
+  const porchGableGeo = new BufferGeometry();
+  porchGableGeo.setAttribute('position', new BufferAttribute(triPos, 3));
+  porchGableGeo.setAttribute('uv', new BufferAttribute(triUv, 2));
+  porchGableGeo.setAttribute('uv1', new BufferAttribute(triUv.slice(), 2));
+  porchGableGeo.computeVertexNormals();
+  const porchGableWall = new Mesh(porchGableGeo, cedarMat);
+  porchGableWall.position.set(0, deckY + wallH, trussZ - 0.24);
+  porchGableWall.castShadow = true;
+  porchGableWall.receiveShadow = true;
+  anchorGroup.add(porchGableWall);
+
   const tieBeam = new Mesh(new BoxGeometry(bodyW + 0.45, 0.24, 0.24), beamMat);
   tieBeam.position.set(0, deckY + wallH + 0.05, trussZ);
   tieBeam.castShadow = true;
+  tieBeam.receiveShadow = true;
   anchorGroup.add(tieBeam);
 
   const kingPost = new Mesh(new BoxGeometry(0.22, ridgeExtra - 0.18, 0.22), beamMat);
   kingPost.position.set(0, deckY + wallH + ridgeExtra * 0.48, trussZ);
   kingPost.castShadow = true;
+  kingPost.receiveShadow = true;
   anchorGroup.add(kingPost);
 
   for (const side of [-1, 1]) {
@@ -560,6 +757,7 @@ export function buildCabin(
     strut.position.set(side * 0.72, deckY + wallH + 0.65, trussZ);
     strut.rotation.z = -side * 0.82;
     strut.castShadow = true;
+    strut.receiveShadow = true;
     anchorGroup.add(strut);
   }
 
@@ -588,7 +786,9 @@ export function buildCabin(
     }
   }
 
-  // Front railing right section (leaves front stairs open on left-center!)
+  // Front & side porch railings (balusters consolidated into 1 InstancedMesh draw call)
+  const balusterMatrices: Matrix4[] = [];
+  const balDummy = new Object3D();
   const addRailingSegment = (x1: number, z1: number, x2: number, z2: number) => {
     const dx = x2 - x1;
     const dz = z2 - z1;
@@ -604,12 +804,20 @@ export function buildCabin(
     botRail.position.y = 0.18;
     seg.add(topRail, botRail);
 
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
     const count = Math.max(2, Math.floor(len / 0.22));
     for (let i = 1; i < count; i++) {
-      const bal = new Mesh(new BoxGeometry(0.048, 0.68, 0.048), beamMat);
-      bal.position.set(-len / 2 + (len * i) / count, 0.53, 0);
-      bal.castShadow = true;
-      seg.add(bal);
+      const lx = -len / 2 + (len * i) / count;
+      balDummy.position.set(
+        seg.position.x + lx * cosA,
+        deckY + 0.53,
+        seg.position.z - lx * sinA
+      );
+      balDummy.rotation.set(0, angle, 0);
+      balDummy.scale.setScalar(1);
+      balDummy.updateMatrix();
+      balusterMatrices.push(balDummy.matrix.clone());
     }
     anchorGroup.add(seg);
   };
@@ -618,6 +826,15 @@ export function buildCabin(
   addRailingSegment(-3.15, postZ, -1.72, postZ);
   addRailingSegment(-3.15, bodyZ + bodyD / 2, -3.15, postZ);
   addRailingSegment(3.15, bodyZ + bodyD / 2, 3.15, postZ);
+
+  const balusterGeo = new BoxGeometry(0.048, 0.68, 0.048);
+  const balusterInst = new InstancedMesh(balusterGeo, beamMat, balusterMatrices.length);
+  balusterInst.castShadow = true;
+  for (let i = 0; i < balusterMatrices.length; i++) {
+    balusterInst.setMatrixAt(i, balusterMatrices[i]!);
+  }
+  balusterInst.instanceMatrix.needsUpdate = true;
+  anchorGroup.add(balusterInst);
 
   // 6. Dry-stacked cobblestone chimney piercing side roof eave
   const chimney = new Mesh(new BoxGeometry(0.95, wallH + ridgeExtra + 1.35, 1.05), stoneChimneyMat);
@@ -805,20 +1022,60 @@ export function buildCabin(
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+  const rackLogMats: Matrix4[] = [];
+  const logDummy = new Object3D();
   for (let row = 0; row < 4; row++) {
     const count = 9 - (row % 2);
     for (let i = 0; i < count; i++) {
-      const log = new Mesh(logGeo, [logMat, logEndMat, logEndMat]);
       const zOff = -0.88 + i * 0.21 + (row % 2) * 0.1;
-      log.position.set((nextR() - 0.5) * 0.08, 0.14 + row * 0.18, zOff);
-      log.rotation.x = nextR() * Math.PI;
-      log.scale.setScalar(0.84 + nextR() * 0.34);
-      log.castShadow = true;
-      log.receiveShadow = true;
-      rack.add(log);
+      logDummy.position.set((nextR() - 0.5) * 0.08, 0.14 + row * 0.18, zOff);
+      logDummy.rotation.set(nextR() * Math.PI, 0, 0);
+      logDummy.scale.setScalar(0.84 + nextR() * 0.34);
+      logDummy.updateMatrix();
+      rackLogMats.push(logDummy.matrix.clone());
     }
   }
+  const rackLogsInst = new InstancedMesh(logGeo, [logMat, logEndMat, logEndMat], rackLogMats.length);
+  rackLogsInst.castShadow = true;
+  rackLogsInst.receiveShadow = true;
+  for (let i = 0; i < rackLogMats.length; i++) {
+    rackLogsInst.setMatrixAt(i, rackLogMats[i]!);
+  }
+  rackLogsInst.instanceMatrix.needsUpdate = true;
+  rack.add(rackLogsInst);
   anchorGroup.add(rack);
+
+  // Small split-log stack (7 logs, 1 InstancedMesh) beside the chopping stump near bonfire
+  const chopLogGroup = new Group();
+  const chopStackX = 6.0;
+  const chopStackZ = 4.95;
+  chopLogGroup.position.set(chopStackX, getGroundHeight(chopStackX, chopStackZ) - groundY, chopStackZ);
+  chopLogGroup.rotation.y = -0.55;
+  const chopLogSlots: Array<[number, number, number, number]> = [
+    [-0.18, 0.09, 0.0, 0.92],
+    [0.0, 0.09, 0.02, 1.0],
+    [0.19, 0.09, -0.02, 0.88],
+    [-0.09, 0.25, 0.01, 0.95],
+    [0.10, 0.25, -0.01, 0.91],
+    [0.01, 0.40, 0.0, 0.86],
+    [0.36, 0.09, 0.14, 0.84],
+  ];
+  const chopLogsInst = new InstancedMesh(logGeo, [logMat, logEndMat, logEndMat], chopLogSlots.length);
+  chopLogsInst.castShadow = true;
+  chopLogsInst.receiveShadow = true;
+  for (let i = 0; i < chopLogSlots.length; i++) {
+    const [cx, cy, cz, s] = chopLogSlots[i]!;
+    logDummy.position.set(cx, cy, cz);
+    logDummy.rotation.set(i * 0.9, i === 6 ? 0.65 : 0, 0);
+    logDummy.scale.setScalar(s);
+    logDummy.updateMatrix();
+    chopLogsInst.setMatrixAt(i, logDummy.matrix);
+  }
+  chopLogsInst.instanceMatrix.needsUpdate = true;
+  chopLogGroup.add(chopLogsInst);
+  group.add(chopLogGroup);
+
+  const windTimeUniform = { value: 0 };
 
   const propsGroup = new Group();
   propsGroup.name = 'cc0-stage1-props';
@@ -826,11 +1083,26 @@ export function buildCabin(
 
   const loadProps = async () => {
     const gltfLoader = await createMeshoptGLTFLoader();
-    const [lanternGlb, stoolGlb, fernGlb, rocksGlb] = await Promise.all([
+    const [
+      lanternGlb,
+      stoolGlb,
+      fernGlb,
+      rocksGlb,
+      stumpGlb,
+      axeGlb,
+      trunkGlb,
+      branchesGlb,
+      shrubGlb,
+    ] = await Promise.all([
       loadMeshoptProp('./models/Lantern_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_stool_01.glb', gltfLoader),
       loadMeshoptProp('./models/fern_02.glb', gltfLoader),
       loadMeshoptProp('./models/rock_moss_set_01.glb', gltfLoader),
+      loadMeshoptProp('./models/tree_stump_01.glb', gltfLoader),
+      loadMeshoptProp('./models/wooden_axe_03.glb', gltfLoader),
+      loadMeshoptProp('./models/dead_tree_trunk.glb', gltfLoader),
+      loadMeshoptProp('./models/dry_branches_medium_01.glb', gltfLoader),
+      loadMeshoptProp('./models/shrub_03.glb', gltfLoader),
     ]);
 
     // 1. Replace blocky hanging lantern housing with photographed Poly Haven Lantern_01.glb
@@ -869,9 +1141,9 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Hero fern_02.glb clumps hugging porch plinth, steps, and trail edges
+    // 3. Instanced hero fern_02.glb clumps with base-pinned vertex-shader wind sway
     if (fernGlb) {
-      const fernSpots: Array<[number, number, number, number]> = [
+      const fernCoords: Array<[number, number, number, number]> = [
         [-3.95, 2.95, 0.56, 0.4],
         [-4.25, 1.35, 0.48, 1.9],
         [3.85, 2.6, 0.62, 2.5],
@@ -882,22 +1154,34 @@ export function buildCabin(
         [6.1, 6.5, 0.56, 4.1],
         [-1.85, 8.2, 0.54, 2.2],
         [2.45, 9.2, 0.6, 5.0],
+        [-5.2, 4.9, 0.52, 2.9],
+        [6.8, 3.2, 0.58, 1.4],
       ];
-      for (const [fx, fz, h, rotY] of fernSpots) {
-        const wrapper = new Group();
-        const clone = fernGlb.clone(true);
-        fitPropToTargetHeight(clone, h, 'bottom');
-        wrapper.add(clone);
-        wrapper.position.set(fx, getGroundHeight(fx, fz) - groundY - 0.02, fz);
-        wrapper.rotation.y = rotY;
-        propsGroup.add(wrapper);
-      }
+      propsGroup.add(
+        buildInstancedGlb(
+          fernGlb,
+          fernCoords.map(([x, z, targetHeight, rotY]) => ({
+            x,
+            y: getGroundHeight(x, z) - groundY,
+            z,
+            targetHeight,
+            rotY,
+            embed: 0.02,
+          })),
+          {
+            windUniform: windTimeUniform,
+            windAmp: 0.032,
+            windCacheKey: 'fern-wind-sway-v1',
+            enforceAlphaCutout: true,
+          }
+        )
+      );
     }
 
-    // 4. Hero mossy rock sets anchoring porch corners, chimney base, and clearing edge
+    // 4. Instanced mossy rock sets framing porch corners, chimney base & clearing edge
     if (rocksGlb) {
       onRockGlbLoaded?.(rocksGlb);
-      const rockSpots: Array<[number, number, number, number]> = [
+      const rockCoords: Array<[number, number, number, number]> = [
         [-4.6, 4.2, 0.68, 0.5],
         [4.7, 3.6, 0.74, 2.1],
         [4.55, -2.2, 0.82, 3.6],
@@ -905,15 +1189,127 @@ export function buildCabin(
         [1.9, 7.6, 0.48, 0.9],
         [-3.45, 7.6, 0.52, 4.4],
       ];
-      for (const [rx, rz, h, rotY] of rockSpots) {
-        const wrapper = new Group();
-        const clone = rocksGlb.clone(true);
-        fitPropToTargetHeight(clone, h, 'bottom');
-        wrapper.add(clone);
-        wrapper.position.set(rx, getGroundHeight(rx, rz) - groundY - 0.06, rz);
-        wrapper.rotation.y = rotY;
-        propsGroup.add(wrapper);
+      propsGroup.add(
+        buildInstancedGlb(
+          rocksGlb,
+          rockCoords.map(([x, z, targetHeight, rotY]) => ({
+            x,
+            y: getGroundHeight(x, z) - groundY,
+            z,
+            targetHeight,
+            rotY,
+            embed: 0.06,
+          }))
+        )
+      );
+    }
+
+    // 5. Chopping station beside bonfire: tree_stump_01 + embedded wooden_axe_03
+    if (stumpGlb) {
+      const sx = 5.35;
+      const sz = 5.55;
+      const stumpWrap = new Group();
+      const stumpFit = fitPropToTargetHeight(stumpGlb, 0.58, 'bottom');
+      stumpWrap.add(stumpGlb);
+      stumpWrap.position.set(sx, getGroundHeight(sx, sz) - groundY - 0.03, sz);
+      stumpWrap.rotation.y = 0.7;
+      propsGroup.add(stumpWrap);
+
+      if (axeGlb) {
+        const axeWrap = new Group();
+        fitPropToTargetHeight(axeGlb, 0.76, 'bottom');
+        axeWrap.add(axeGlb);
+        axeWrap.position.set(0.05, stumpFit.height - 0.14, 0.04);
+        axeWrap.rotation.set(0.42, 0.65, -0.48);
+        stumpWrap.add(axeWrap);
       }
+    }
+
+    // 6. Two grounded dead_tree_trunk fallen logs framing left & right clearing edges
+    // Raw trunk is ~3.05m long x 0.29m tall, so targetHeight 0.42 => ~4.4m natural fallen log.
+    if (trunkGlb) {
+      const trunkSpots: InstanceSpot[] = [
+        {
+          x: -6.4,
+          y: getGroundHeight(-6.4, 7.6) - groundY,
+          z: 7.6,
+          targetHeight: 0.44,
+          rotY: 0.58,
+          embed: 0.05,
+        },
+        {
+          x: 6.4,
+          y: getGroundHeight(6.4, 9.2) - groundY,
+          z: 9.2,
+          targetHeight: 0.46,
+          rotY: -0.46,
+          embed: 0.06,
+        },
+      ];
+      propsGroup.add(buildInstancedGlb(trunkGlb, trunkSpots));
+    }
+
+    // 7. Instanced shrub_03 (alphaTest: 0.5, opaque depthWrite so N8AO never double-renders) + wind sway
+    // Raw shrub_03 row is 1.36m wide x 0.40m tall -> keep targetHeight ~0.42-0.50m for natural scale.
+    if (shrubGlb) {
+      const shrubCoords: Array<[number, number, number, number]> = [
+        [-4.9, 1.9, 0.44, 0.8],
+        [-5.8, -0.4, 0.48, 2.3],
+        [4.95, 1.3, 0.42, 1.5],
+        [5.6, -1.5, 0.46, 4.2],
+        [-3.8, -4.6, 0.50, 0.4],
+        [2.9, -4.8, 0.48, 3.1],
+        [-7.6, 5.2, 0.46, 5.1],
+        [8.1, 6.2, 0.48, 1.9],
+        [-4.8, 10.6, 0.44, 2.7],
+        [7.6, 10.8, 0.48, 0.6],
+      ];
+      propsGroup.add(
+        buildInstancedGlb(
+          shrubGlb,
+          shrubCoords.map(([x, z, targetHeight, rotY]) => ({
+            x,
+            y: getGroundHeight(x, z) - groundY,
+            z,
+            targetHeight,
+            rotY,
+            embed: 0.02,
+          })),
+          {
+            windUniform: windTimeUniform,
+            windAmp: 0.022,
+            windCacheKey: 'shrub-wind-sway-v2',
+            enforceAlphaCutout: true,
+          }
+        )
+      );
+    }
+
+    // 8. Instanced dry_branches_medium_01 scattered flat around clearing & dead trunks
+    if (branchesGlb) {
+      const branchCoords: Array<[number, number, number, number]> = [
+        [-4.4, 6.8, 0.16, 0.5],
+        [-5.9, 8.2, 0.19, 2.1],
+        [4.8, 7.9, 0.15, 1.3],
+        [5.8, 6.9, 0.18, 3.8],
+        [-2.8, 10.2, 0.17, 0.9],
+        [3.1, 10.4, 0.16, 4.7],
+        [-6.6, 3.6, 0.18, 2.9],
+        [6.4, 2.4, 0.16, 1.7],
+      ];
+      propsGroup.add(
+        buildInstancedGlb(
+          branchesGlb,
+          branchCoords.map(([x, z, targetHeight, rotY]) => ({
+            x,
+            y: getGroundHeight(x, z) - groundY,
+            z,
+            targetHeight,
+            rotY,
+            embed: 0.015,
+          }))
+        )
+      );
     }
   };
 
@@ -926,6 +1322,7 @@ export function buildCabin(
   const lanternWorld = new Vector3(0.18, groundY + deckY + wallH - 0.72, frontWallZ + 1.15);
 
   const update = (time: number, mood: MoodState) => {
+    windTimeUniform.value = time;
     // Organic wind pendulum on porch lantern
     lanternPivot.rotation.z = Math.sin(time * 1.15) * 0.032 + Math.sin(time * 2.3) * 0.008;
     lanternPivot.rotation.x = Math.cos(time * 0.92) * 0.018;

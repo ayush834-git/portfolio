@@ -23,5 +23,10 @@
     "diffuse": "/textures/burned_ground_01/diffuse.jpg",
     "nor_gl": "/textures/burned_ground_01/nor_gl.jpg",
     "arm": "/textures/burned_ground_01/arm.jpg"
+  },
+  "rocky_trail": {
+    "diffuse": "/textures/rocky_trail/diffuse.jpg",
+    "nor_gl": "/textures/rocky_trail/nor_gl.jpg",
+    "arm": "/textures/rocky_trail/arm.jpg"
   }
 }

@@ -137,7 +137,7 @@ describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
 describe('Stage 1 CC0 assets on disk', () => {
   const root = path.resolve(__dirname, '..');
 
-  it('has all 3 1K mood HDRIs, 5 PBR texture sets (incl. ash bed), and 4 GLB models', () => {
+  it('has all 3 1K mood HDRIs, 6 PBR texture sets (incl. ash & rocky trail), and 9 GLB models', () => {
     const expectedFiles = [
       'public/env/misty_pines_1k.hdr',
       'public/env/sunset_forest_1k.hdr',
@@ -157,10 +157,18 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/textures/burned_ground_01/diffuse.jpg',
       'public/textures/burned_ground_01/nor_gl.jpg',
       'public/textures/burned_ground_01/arm.jpg',
+      'public/textures/rocky_trail/diffuse.jpg',
+      'public/textures/rocky_trail/nor_gl.jpg',
+      'public/textures/rocky_trail/arm.jpg',
       'public/models/Lantern_01.glb',
       'public/models/fern_02.glb',
       'public/models/rock_moss_set_01.glb',
       'public/models/wooden_stool_01.glb',
+      'public/models/tree_stump_01.glb',
+      'public/models/wooden_axe_03.glb',
+      'public/models/dead_tree_trunk.glb',
+      'public/models/dry_branches_medium_01.glb',
+      'public/models/shrub_03.glb',
     ];
 
     for (const rel of expectedFiles) {

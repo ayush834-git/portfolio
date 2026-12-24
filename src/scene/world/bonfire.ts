@@ -266,7 +266,7 @@ export function buildBonfire(
   for (let i = 0; i < FLAME_COUNT; i++) {
     flameLife[i] = i / FLAME_COUNT;
     flameSeed[i] = rng() * Math.PI * 2;
-    const r = rng() * 0.24;
+    const r = rng() * 0.28;
     const a = rng() * Math.PI * 2;
     flamePos[i * 3] = Math.cos(a) * r;
     flamePos[i * 3 + 1] = 0.18 + flameLife[i]! * 0.72;
@@ -327,14 +327,14 @@ export function buildBonfire(
         float d = length(uv) * 2.0;
         float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
         float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
-        // Soft bottom fade + smooth tip taper prevents clipping & solid white blowout
-        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife);
-        float alpha = shape * env * uIntensity * 0.46;
-        vec3 core = vec3(1.55, 1.15, 0.52);
-        vec3 mid = vec3(1.35, 0.52, 0.10);
-        vec3 tip = vec3(0.75, 0.14, 0.02);
-        vec3 col = mix(core, mid, smoothstep(0.05, 0.48, vLife));
-        col = mix(col, tip, smoothstep(0.45, 0.95, vLife));
+        // Softer additive energy + warmer amber stops keep distinct flame tongues (no white blowout)
+        float env = smoothstep(0.0, 0.2, vLife) * smoothstep(1.0, 0.24, vLife);
+        float alpha = shape * env * uIntensity * 0.26;
+        vec3 core = vec3(1.18, 0.70, 0.22);
+        vec3 mid = vec3(1.06, 0.32, 0.05);
+        vec3 tip = vec3(0.55, 0.08, 0.01);
+        vec3 col = mix(core, mid, smoothstep(0.08, 0.50, vLife));
+        col = mix(col, tip, smoothstep(0.46, 0.96, vLife));
         gl_FragColor = vec4(col * alpha, alpha);
       }
     `,

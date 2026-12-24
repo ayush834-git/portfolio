@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Stage 1 CC0 Asset Pipeline (Poly Haven API -> public/env, public/textures, public/models)
- * Fetches verified 1K mood HDRIs (Dawn/Dusk/Night), scanned PBR texture sets
- * (2K hero clearing/cabin + 1K bonfire ash bed), and 4 Meshopt + WebP glTF props.
+ * Stage 1+3 CC0 Asset Pipeline (Poly Haven API -> public/env, public/textures, public/models)
+ * Fetches verified 1K mood HDRIs (Dawn/Dusk/Night), scanned PBR texture sets,
+ * and Meshopt + WebP compressed glTF props with optional weld + simplify passes.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -26,15 +26,21 @@ const TEXTURE_SPECS = [
   { slug: 'weathered_brown_planks', res: '2k' },
   { slug: 'rock_wall_02', res: '2k' },
   { slug: 'forest_leaves_02', res: '2k' },
-  { slug: 'knotted_pine_bark', res: '2k' },
+  { slug: 'knotted_pine_bark', res: '1k' },
   { slug: 'burned_ground_01', res: '1k' },
+  { slug: 'rocky_trail', res: '1k' },
 ];
 
-const MODEL_SLUGS = [
-  'Lantern_01',
-  'fern_02',
-  'rock_moss_set_01',
-  'wooden_stool_01',
+const MODEL_SPECS = [
+  { slug: 'Lantern_01', gltfRes: '2k', resize: 2048, simplifyRatio: null, simplifyError: null },
+  { slug: 'fern_02', gltfRes: '2k', resize: 2048, simplifyRatio: null, simplifyError: null },
+  { slug: 'rock_moss_set_01', gltfRes: '2k', resize: 2048, simplifyRatio: null, simplifyError: null },
+  { slug: 'wooden_stool_01', gltfRes: '2k', resize: 2048, simplifyRatio: null, simplifyError: null },
+  { slug: 'tree_stump_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 7000, simplifyError: 0.02 },
+  { slug: 'wooden_axe_03', gltfRes: '1k', resize: 1024, simplifyTargetTris: null, simplifyError: null },
+  { slug: 'dead_tree_trunk', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9000, simplifyError: 0.02 },
+  { slug: 'dry_branches_medium_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 6000, simplifyError: 0.03 },
+  { slug: 'shrub_03', gltfRes: '1k', resize: 1024, simplifyTargetTris: null, simplifyError: null },
 ];
 
 async function exists(filePath) {
@@ -78,6 +84,31 @@ function pickFormat(resBlock, preferred = ['jpg', 'png']) {
     return { ext: firstKey, url: resBlock[firstKey].url };
   }
   return null;
+}
+
+function runGltfTransform(args) {
+  const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  const isWin = process.platform === 'win32';
+  return execFileSync(npxCmd, ['gltf-transform', ...args], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: isWin,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function countTrianglesFromInspect(inspectOut) {
+  // Parse gltf-transform inspect "total" or mesh row renderVertexCount/primitive triangles
+  const lines = inspectOut.split(/\r?\n/);
+  let sum = 0;
+  for (const line of lines) {
+    // Table lines look like: │ 0 │ ... │ TRIANGLES │ 12,345 │ ...
+    const m = line.match(/TRIANGLES\s*│\s*([\d,]+)/i);
+    if (m && m[1]) {
+      sum += Number(m[1].replaceAll(',', ''));
+    }
+  }
+  return sum;
 }
 
 async function setupHdris() {
@@ -152,28 +183,27 @@ async function setupTextures() {
 }
 
 async function setupModels() {
-  const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const outModelsDir = path.join(ROOT, 'public', 'models');
   await fs.mkdir(outModelsDir, { recursive: true });
 
-  for (const slug of MODEL_SLUGS) {
-    const finalGlb = path.join(outModelsDir, `${slug}.glb`);
+  for (const spec of MODEL_SPECS) {
+    const finalGlb = path.join(outModelsDir, `${spec.slug}.glb`);
     if (!FORCE && (await exists(finalGlb))) {
-      console.log(`\n[MODEL] Cached: public/models/${slug}.glb`);
+      console.log(`\n[MODEL] Cached: public/models/${spec.slug}.glb`);
       continue;
     }
 
-    console.log(`\n[MODEL] Fetching ${slug} (2k glTF)...`);
-    const files = await fetchJson(`https://api.polyhaven.com/files/${slug}`);
-    const gltfEntry = files?.gltf?.['2k']?.gltf;
+    console.log(`\n[MODEL] Fetching ${spec.slug} (${spec.gltfRes} glTF)...`);
+    const files = await fetchJson(`https://api.polyhaven.com/files/${spec.slug}`);
+    const gltfEntry = files?.gltf?.[spec.gltfRes]?.gltf ?? files?.gltf?.['1k']?.gltf ?? files?.gltf?.['2k']?.gltf;
     if (!gltfEntry?.url) {
-      throw new Error(`Missing 2k gltf entry for model "${slug}"`);
+      throw new Error(`Missing gltf entry for model "${spec.slug}"`);
     }
 
-    const rawDir = path.join(ROOT, 'assets-raw', 'models', slug);
+    const rawDir = path.join(ROOT, 'assets-raw', 'models', spec.slug);
     await fs.mkdir(rawDir, { recursive: true });
 
-    const mainGltfPath = path.join(rawDir, `${slug}.gltf`);
+    const mainGltfPath = path.join(rawDir, `${spec.slug}.gltf`);
     await downloadFile(gltfEntry.url, mainGltfPath);
 
     const includes = gltfEntry.include ?? {};
@@ -184,41 +214,59 @@ async function setupModels() {
       }
     }
 
-    const resizedGlb = path.join(rawDir, `${slug}.resized.glb`);
-    console.log(`  Resizing textures (2048x2048)...`);
-    execFileSync(
-      npxCmd,
-      ['gltf-transform', 'resize', mainGltfPath, resizedGlb, '--width', '2048', '--height', '2048'],
-      { cwd: ROOT, stdio: 'inherit' },
-    );
+    let workingGlb = path.join(rawDir, `${spec.slug}.resized.glb`);
+    console.log(`  Resizing textures (${spec.resize}x${spec.resize})...`);
+    runGltfTransform(['resize', mainGltfPath, workingGlb, '--width', String(spec.resize), '--height', String(spec.resize)]);
 
-    console.log(`  Optimizing (meshopt + webp) -> public/models/${slug}.glb...`);
-    execFileSync(
-      npxCmd,
-      [
-        'gltf-transform',
-        'optimize',
-        resizedGlb,
-        finalGlb,
-        '--compress',
-        'meshopt',
-        '--texture-compress',
-        'webp',
-      ],
-      { cwd: ROOT, stdio: 'inherit' },
-    );
+    if (spec.simplifyTargetTris) {
+      const weldedGlb = path.join(rawDir, `${spec.slug}.welded.glb`);
+      runGltfTransform(['weld', workingGlb, weldedGlb]);
+      const inspectOut = runGltfTransform(['inspect', weldedGlb]);
+      const rawTris = countTrianglesFromInspect(inspectOut);
+      if (rawTris > spec.simplifyTargetTris) {
+        const ratio = Math.max(0.05, Math.min(0.95, spec.simplifyTargetTris / rawTris));
+        const simplifiedGlb = path.join(rawDir, `${spec.slug}.simplified.glb`);
+        console.log(`  Simplifying ${rawTris} tris -> target ~${spec.simplifyTargetTris} (ratio ${ratio.toFixed(3)}, error ${spec.simplifyError})...`);
+        runGltfTransform([
+          'simplify',
+          weldedGlb,
+          simplifiedGlb,
+          '--ratio',
+          ratio.toFixed(4),
+          '--error',
+          String(spec.simplifyError ?? 0.02),
+        ]);
+        workingGlb = simplifiedGlb;
+      } else {
+        console.log(`  Raw triangles (${rawTris}) already within target ${spec.simplifyTargetTris}.`);
+        workingGlb = weldedGlb;
+      }
+    }
+
+    console.log(`  Optimizing (meshopt + webp) -> public/models/${spec.slug}.glb...`);
+    runGltfTransform([
+      'optimize',
+      workingGlb,
+      finalGlb,
+      '--compress',
+      'meshopt',
+      '--texture-compress',
+      'webp',
+    ]);
 
     const stat = await fs.stat(finalGlb);
-    console.log(`  Ready: public/models/${slug}.glb (${(stat.size / 1024).toFixed(1)} KB)`);
+    const finalInspect = runGltfTransform(['inspect', finalGlb]);
+    const finalTris = countTrianglesFromInspect(finalInspect);
+    console.log(`  Ready: public/models/${spec.slug}.glb (${(stat.size / 1024).toFixed(1)} KB, ~${finalTris} tris)`);
   }
 }
 
 async function main() {
-  console.log('=== cabin-portfolio Stage 1 CC0 Asset Pipeline ===');
+  console.log('=== cabin-portfolio CC0 Asset Pipeline ===');
   await setupHdris();
   await setupTextures();
   await setupModels();
-  console.log('\nAll Stage 1 CC0 assets are ready.');
+  console.log('\nAll CC0 assets are ready.');
 }
 
 main().catch((err) => {
