@@ -51,9 +51,15 @@ describe('pbrMaterial & AO UV helpers', () => {
 });
 
 describe('cinematicComposer defaults', () => {
-  it('uses Medium N8AO quality with gammaCorrection disabled for OutputPass', () => {
-    expect(DEFAULT_CINEMATIC_CONFIG.qualityMode).toBe('Medium');
+  it('uses tuned Low N8AO half-res settings with transparencyAware and gammaCorrection disabled', () => {
+    expect(DEFAULT_CINEMATIC_CONFIG.qualityMode).toBe('Low');
+    expect(DEFAULT_CINEMATIC_CONFIG.aoSamples).toBe(8);
+    expect(DEFAULT_CINEMATIC_CONFIG.denoiseSamples).toBe(4);
+    expect(DEFAULT_CINEMATIC_CONFIG.denoiseRadius).toBe(12);
+    expect(DEFAULT_CINEMATIC_CONFIG.halfRes).toBe(true);
+    expect(DEFAULT_CINEMATIC_CONFIG.transparencyAware).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.gammaCorrection).toBe(false);
+    expect(DEFAULT_CINEMATIC_CONFIG.bloomResolutionScale).toBe(0.5);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeGreaterThanOrEqual(0.9);
   });
 });

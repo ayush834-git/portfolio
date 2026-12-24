@@ -292,6 +292,8 @@ export function createCabinExperience(
     terrain.updateMood(goldenMood);
     cabin.update(0, goldenMood);
     atmosphere.update(0, 0.016, goldenMood);
+    // Bake static 2048x2048 PCFSoft shadow map once after all GLB props & PBR assets are mounted.
+    sceneRenderer.requestShadowUpdate();
 
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
     camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);

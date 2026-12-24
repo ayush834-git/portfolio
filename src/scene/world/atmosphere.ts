@@ -92,7 +92,7 @@ export function buildAtmosphere(
       float fbm(vec2 p) {
         float v = 0.0;
         float a = 0.5;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 2; i++) {
           v += a * noise(p);
           p *= 2.03;
           a *= 0.5;
@@ -141,14 +141,13 @@ export function buildAtmosphere(
   skyDome.frustumCulled = false;
   group.add(skyDome);
 
-  // 2. Additive Volumetric Light Shafts (Golden Hour god rays slanting between pines)
-  const shaftGeo = new ConeGeometry(2.6, 17, 16, 1, true);
-  shaftGeo.translate(0, -8.5, 0);
+  // 2. Additive Volumetric Light Shafts (3 FrontSide hero beams cut back-face & overlap overdraw ~70%)
+  const shaftGeo = new ConeGeometry(2.5, 16.5, 10, 1, true);
+  shaftGeo.translate(0, -8.25, 0);
   const shaftMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    side: DoubleSide,
     uniforms: {
       uTime: { value: 0 },
       uOpacity: { value: 0.0 },
@@ -171,20 +170,18 @@ export function buildAtmosphere(
       varying vec3 vNormalView;
       void main() {
         float vertical = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.52, vUv.y);
-        float edge = pow(max(abs(vNormalView.z), 0.0001), 1.6);
-        float dust = 0.72 + 0.28 * sin(vUv.y * 18.0 - uTime * 0.65 + vUv.x * 9.0);
-        float alpha = vertical * edge * dust * uOpacity * 0.14;
+        float edge = pow(max(abs(vNormalView.z), 0.0001), 1.55);
+        float dust = 0.74 + 0.26 * sin(vUv.y * 16.0 - uTime * 0.6 + vUv.x * 8.0);
+        float alpha = vertical * edge * dust * uOpacity * 0.19;
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
   });
 
   const shaftSpecs: Array<[number, number, number, number, number]> = [
-    [6.5, 11.5, -2.5, 0.42, 0.62],
-    [3.8, 12.2, 2.2, 0.45, 0.58],
-    [1.2, 11.2, -5.5, 0.4, 0.64],
-    [-3.6, 11.8, -1.8, 0.46, 0.55],
-    [8.2, 10.6, 4.4, 0.44, 0.54],
+    [6.6, 11.6, -2.2, 0.42, 0.62],
+    [3.4, 12.1, 2.0, 0.45, 0.58],
+    [0.8, 11.4, -5.2, 0.4, 0.64],
   ];
   const shafts: Mesh[] = [];
   for (const [x, y, z, rx, rz] of shaftSpecs) {
@@ -204,15 +201,13 @@ export function buildAtmosphere(
     color: new Color('#cad5da'),
     side: DoubleSide,
   });
-  const mistGeo = new PlaneGeometry(26, 14);
+  const mistGeo = new PlaneGeometry(24, 11);
   const mistCards: Array<{ mesh: Mesh; baseX: number; speed: number; phase: number }> = [];
   const mistCoords: Array<[number, number, number, number, number]> = [
-    [-12, 2.2, -16, 1.8, 0.18],
-    [8, 1.9, -18, 1.65, -0.14],
-    [-4, 1.4, -9, 1.15, 0.08],
-    [14, 1.7, 2, 1.1, 0.9],
-    [-11, 1.5, 11, 1.05, 0.45],
-    [2, 1.15, 18, 0.95, 0.04],
+    [-11, 2.1, -16, 1.75, 0.18],
+    [9, 1.9, -16, 1.6, -0.14],
+    [-3, 1.4, -8, 1.2, 0.08],
+    [12, 1.6, 4, 1.15, 0.75],
   ];
   for (let i = 0; i < mistCoords.length; i++) {
     const [x, y, z, s, ry] = mistCoords[i]!;
@@ -224,8 +219,8 @@ export function buildAtmosphere(
     mistCards.push({ mesh: card, baseX: x, speed: 0.16 + i * 0.03, phase: i * 1.4 });
   }
 
-  // 4. Curling Chimney Smoke Puffs
-  const smokeCount = 26;
+  // 4. Curling Chimney Smoke Puffs (trimmed from 26 -> 16 to cut overlapping sprite fill)
+  const smokeCount = 16;
   const smokePos = new Float32Array(smokeCount * 3);
   const smokeLife = new Float32Array(smokeCount);
   const smokeSeed = new Float32Array(smokeCount);
@@ -271,8 +266,8 @@ export function buildAtmosphere(
   smokePoints.frustumCulled = false;
   group.add(smokePoints);
 
-  // 5. Golden-Hour Pollen / Dust Motes
-  const pollenCount = 130;
+  // 5. Golden-Hour Pollen / Dust Motes (trimmed from 130 -> 85)
+  const pollenCount = 85;
   const pollenBase = new Float32Array(pollenCount * 3);
   const pollenPos = new Float32Array(pollenCount * 3);
   for (let i = 0; i < pollenCount; i++) {

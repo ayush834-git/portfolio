@@ -31,6 +31,7 @@ export interface SceneRenderer {
   scene: Scene;
   camera: PerspectiveCamera;
   loadEnvironmentHDRI: (url?: string) => Promise<boolean>;
+  requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
   render: (dt?: number) => void;
@@ -64,13 +65,17 @@ export function createSceneRenderer(
     powerPreference: 'high-performance',
     stencil: false,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const MAX_PIXEL_RATIO = 1.25;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
   renderer.setSize(width, height, false);
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  // Static golden-hour clearing: bake shadows once after assets load instead of every frame.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   const scene = new Scene();
   const fog = new FogExp2(0x8d7f74, 0.0132);
@@ -107,7 +112,12 @@ export function createSceneRenderer(
     width,
     height,
     {
-      qualityMode: 'Medium',
+      qualityMode: 'Low',
+      aoSamples: 8,
+      denoiseSamples: 4,
+      denoiseRadius: 12,
+      halfRes: true,
+      transparencyAware: false,
       gammaCorrection: false,
       aoRadius: 1.5,
       distanceFalloff: 1.15,
@@ -115,13 +125,9 @@ export function createSceneRenderer(
       bloomThreshold: 0.96,
       bloomStrength: enableBloom ? 0.22 : 0.0,
       bloomRadius: 0.42,
+      bloomResolutionScale: 0.5,
     }
   );
-
-  // Keep transparency-aware AO enabled so god rays, smoke & mist stay clean over depth.
-  composerHandle.n8aoPass.configuration.transparencyAware = true;
-  // Slightly wider scene-depth clamp prevents distant ridges from darkening unnecessarily.
-  composerHandle.n8aoPass.configuration.halfRes = true;
 
   const loadEnvironmentHDRI = async (url = './env/sunset_forest_2k.hdr'): Promise<boolean> => {
     const pmrem = new PMREMGenerator(renderer);
@@ -153,16 +159,27 @@ export function createSceneRenderer(
     }
   };
 
+  let lastSunKey = '';
+
+  const requestShadowUpdate = () => {
+    renderer.shadowMap.needsUpdate = true;
+  };
+
   const applyMood = (mood: MoodState, fogScale: number) => {
     fog.color.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
     fog.density = mood.fogDensity * fogScale;
     scene.background = fog.color;
 
-    sunLight.position.set(
-      mood.sunDir[0] * 32,
-      Math.max(8, mood.sunDir[1] * 36),
-      mood.sunDir[2] * 32
-    );
+    const sx = mood.sunDir[0] * 32;
+    const sy = Math.max(8, mood.sunDir[1] * 36);
+    const sz = mood.sunDir[2] * 32;
+    const sunKey = `${sx.toFixed(2)},${sy.toFixed(2)},${sz.toFixed(2)}`;
+    if (lastSunKey && sunKey !== lastSunKey) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    lastSunKey = sunKey;
+
+    sunLight.position.set(sx, sy, sz);
     sunLight.color.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
     sunLight.intensity = hdriActive ? mood.sunIntensity * 1.18 : mood.sunIntensity;
 
@@ -181,7 +198,7 @@ export function createSceneRenderer(
     const safeH = Math.max(1, h);
     camera.aspect = safeW / safeH;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
     renderer.setSize(safeW, safeH, false);
     composerHandle.resize(safeW, safeH);
   };
@@ -232,6 +249,7 @@ export function createSceneRenderer(
     scene,
     camera,
     loadEnvironmentHDRI,
+    requestShadowUpdate,
     applyMood,
     resize,
     render,

@@ -6,6 +6,11 @@ import { N8AOPass, type N8AOQualityMode } from 'n8ao';
 
 export interface CinematicComposerConfig {
   qualityMode: N8AOQualityMode;
+  aoSamples: number;
+  denoiseSamples: number;
+  denoiseRadius: number;
+  halfRes: boolean;
+  transparencyAware: boolean;
   gammaCorrection: boolean;
   aoRadius: number;
   distanceFalloff: number;
@@ -13,19 +18,28 @@ export interface CinematicComposerConfig {
   bloomThreshold: number;
   bloomStrength: number;
   bloomRadius: number;
+  bloomResolutionScale: number;
 }
 
 export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
-  qualityMode: 'Medium',
+  qualityMode: 'Low',
+  aoSamples: 8,
+  denoiseSamples: 4,
+  denoiseRadius: 12,
+  halfRes: true,
+  // Disabled so N8AOPass skips extra full-scene transparent passes over god rays, mist, and smoke.
+  transparencyAware: false,
   // Disabled on N8AOPass so OutputPass handles ACES Filmic + sRGB conversion once.
   gammaCorrection: false,
-  aoRadius: 1.6,
+  aoRadius: 1.5,
   distanceFalloff: 1.15,
-  aoIntensity: 1.9,
+  aoIntensity: 1.75,
   // Restrained HDR bloom so only sunlit highlights, windows, and the porch lantern glow.
   bloomThreshold: 0.96,
-  bloomStrength: 0.24,
+  bloomStrength: 0.22,
   bloomRadius: 0.42,
+  // Half-res bloom preserves soft glow at ~75% lower GPU cost.
+  bloomResolutionScale: 0.5,
 };
 
 export interface CinematicComposerHandle {
@@ -52,20 +66,27 @@ export function createCinematicComposer(
   };
 
   const composer = new EffectComposer(renderer);
-  composer.setSize(width, height);
   composer.setPixelRatio(renderer.getPixelRatio());
+  composer.setSize(width, height);
 
   // Replace RenderPass with N8AOPass for contact shadows + scene render in one pass.
   const n8aoPass = new N8AOPass(scene, camera, width, height);
   n8aoPass.setQualityMode(cfg.qualityMode);
+  n8aoPass.configuration.aoSamples = cfg.aoSamples;
+  n8aoPass.configuration.denoiseSamples = cfg.denoiseSamples;
+  n8aoPass.configuration.denoiseRadius = cfg.denoiseRadius;
+  n8aoPass.configuration.halfRes = cfg.halfRes;
+  n8aoPass.configuration.transparencyAware = cfg.transparencyAware;
   n8aoPass.configuration.gammaCorrection = cfg.gammaCorrection;
   n8aoPass.configuration.aoRadius = cfg.aoRadius;
   n8aoPass.configuration.distanceFalloff = cfg.distanceFalloff;
   n8aoPass.configuration.intensity = cfg.aoIntensity;
   composer.addPass(n8aoPass);
 
+  const bloomWidth = Math.max(1, Math.floor(width * cfg.bloomResolutionScale));
+  const bloomHeight = Math.max(1, Math.floor(height * cfg.bloomResolutionScale));
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(width, height),
+    new THREE.Vector2(bloomWidth, bloomHeight),
     cfg.bloomStrength,
     cfg.bloomRadius,
     cfg.bloomThreshold,
@@ -80,9 +101,15 @@ export function createCinematicComposer(
   };
 
   const resize = (nextWidth: number, nextHeight: number) => {
-    composer.setSize(nextWidth, nextHeight);
-    n8aoPass.setSize(nextWidth, nextHeight);
-    bloomPass.resolution.set(nextWidth, nextHeight);
+    const safeW = Math.max(1, nextWidth);
+    const safeH = Math.max(1, nextHeight);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(safeW, safeH);
+    n8aoPass.setSize(safeW, safeH);
+    const bw = Math.max(1, Math.floor(safeW * cfg.bloomResolutionScale));
+    const bh = Math.max(1, Math.floor(safeH * cfg.bloomResolutionScale));
+    // setSize rebuilds all 5 internal mip targets (resolution.set alone does not).
+    bloomPass.setSize(bw, bh);
   };
 
   const dispose = () => {
