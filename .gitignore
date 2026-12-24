@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vite/
+assets-raw/
+*.blend1
+*.blend2
+*.exr
+.DS_Store
+Thumbs.db

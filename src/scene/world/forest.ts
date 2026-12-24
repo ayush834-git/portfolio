@@ -1,0 +1,452 @@
+import {
+  BufferGeometry,
+  Color,
+  CylinderGeometry,
+  DodecahedronGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  Quaternion,
+  Vector3,
+} from 'three';
+import { sampleRailPose } from '../cameraMath.ts';
+import type { ProceduralTextureLibrary } from '../textures.ts';
+import { getGroundHeight, getTrailCenterX } from './terrain.ts';
+
+export interface ForestRig {
+  group: Group;
+  update: (time: number) => void;
+  dispose: () => void;
+}
+
+function createRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/**
+ * Builds procedural tiered drooping conifer foliage (NOT basic cones!):
+ * 13 spiraled whorls of curved quad cards mapped with our alpha-cutout pine spray.
+ */
+function buildDroopingConiferFoliageGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vOffset = 0;
+
+  const tiers = 13;
+  const startY = 3.2; // tall bare lower Douglas-fir trunk like our keyframes!
+  const endY = 14.8;
+
+  for (let i = 0; i < tiers; i++) {
+    const h = i / (tiers - 1);
+    const y = startY + h * (endY - startY);
+    const cardLen = (1 - h * 0.72) * 3.15 + 0.55;
+    const cardW = (1 - h * 0.65) * 1.95 + 0.45;
+    const droop = (1 - h * 0.55) * 0.85 + 0.14;
+    const count = Math.max(4, Math.round(7 - h * 3.5));
+
+    for (let b = 0; b < count; b++) {
+      const ang = (b / count) * Math.PI * 2 + i * 0.78;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const perpX = -sin;
+      const perpZ = cos;
+
+      // 2-segment curved drooping card (base → mid arch → hanging tip)
+      const r0 = 0.08;
+      const r1 = cardLen * 0.52;
+      const r2 = cardLen;
+
+      const y0 = y;
+      const y1 = y - droop * 0.34;
+      const y2 = y - droop * 1.05;
+
+      const w0 = cardW * 0.24;
+      const w1 = cardW * 0.54;
+      const w2 = cardW * 0.42;
+
+      const pushPair = (r: number, yy: number, w: number, v: number, tilt = 0) => {
+        const cx = cos * r;
+        const cz = sin * r;
+        positions.push(cx - perpX * w, yy + tilt, cz - perpZ * w);
+        uvs.push(0, v);
+        positions.push(cx + perpX * w, yy - tilt, cz + perpZ * w);
+        uvs.push(1, v);
+      };
+
+      // Slight alternating transverse roll prevents razor-thin edge-on silhouettes
+      const roll = ((b % 2 === 0 ? 1 : -1) * 0.22 + Math.sin(i * 1.9 + b) * 0.14) * cardW * 0.35;
+      pushPair(r0, y0, w0, 0.0, roll * 0.35);
+      pushPair(r1, y1, w1, 0.52, roll);
+      pushPair(r2, y2, w2, 1.0, roll * 0.85);
+
+      // 2 quads per drooping bough
+      indices.push(
+        vOffset, vOffset + 1, vOffset + 2,
+        vOffset + 1, vOffset + 3, vOffset + 2,
+        vOffset + 2, vOffset + 3, vOffset + 4,
+        vOffset + 3, vOffset + 5, vOffset + 4
+      );
+      vOffset += 6;
+    }
+  }
+
+  // Crown spire crossed cards at peak
+  for (let c = 0; c < 2; c++) {
+    const a = c * (Math.PI / 2);
+    const dx = Math.cos(a) * 0.48;
+    const dz = Math.sin(a) * 0.48;
+    positions.push(-dx, endY - 0.5, -dz, dx, endY - 0.5, dz, -dx * 0.45, endY + 1.85, -dz * 0.45, dx * 0.45, endY + 1.85, dz * 0.45);
+    uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+    indices.push(vOffset, vOffset + 1, vOffset + 2, vOffset + 1, vOffset + 3, vOffset + 2);
+    vOffset += 4;
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Curving sword fern rosette made from 9 arched alpha-cutout fronds */
+function buildFernClumpGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vOffset = 0;
+
+  const fronds = 9;
+  for (let i = 0; i < fronds; i++) {
+    const ang = (i / fronds) * Math.PI * 2 + (i % 2) * 0.22;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const px = -sin;
+    const pz = cos;
+    const len = 0.68 + (i % 3) * 0.14;
+    const hw = 0.19;
+
+    // Base → arched mid → drooping tip
+    const pts: Array<[number, number, number, number]> = [
+      [0.02, 0.04, hw * 0.5, 0],
+      [len * 0.5, 0.42, hw, 0.52],
+      [len, 0.18, hw * 0.65, 1],
+    ];
+    for (const [r, y, w, v] of pts) {
+      positions.push(cos * r - px * w, y, sin * r - pz * w);
+      uvs.push(0, v);
+      positions.push(cos * r + px * w, y, sin * r + pz * w);
+      uvs.push(1, v);
+    }
+    indices.push(
+      vOffset, vOffset + 1, vOffset + 2,
+      vOffset + 1, vOffset + 3, vOffset + 2,
+      vOffset + 2, vOffset + 3, vOffset + 4,
+      vOffset + 3, vOffset + 5, vOffset + 4
+    );
+    vOffset += 6;
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Ensures no tree trunk blocks the camera rail path or cabin porch sightline */
+function buildCameraSamplePoints(): Vector3[] {
+  const pts: Vector3[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const p = sampleRailPose(i / 40, 16 / 9);
+    pts.push(new Vector3(p.position.x, 0, p.position.z));
+  }
+  return pts;
+}
+
+export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
+  const group = new Group();
+  group.name = 'forest';
+  const rng = createRng(2026);
+  const camSamples = buildCameraSamplePoints();
+
+  const windUniform = { value: 0 };
+
+  const isTooCloseToCamera = (x: number, z: number, minDist: number): boolean => {
+    for (const cp of camSamples) {
+      if (Math.hypot(x - cp.x, z - cp.z) < minDist) return true;
+    }
+    return false;
+  };
+
+  // Tree placements: deliberate framing trunks + dense clearing backdrop ring
+  const trees: Array<{ x: number; z: number; scale: number; rotY: number; tint: number }> = [];
+
+  // Hand-placed hero framing Douglas-firs framing outer edges with open sky behind text!
+  const heroTrunks: Array<[number, number, number]> = [
+    [-8.9, 17.8, 1.18],   // Act I far-left framing trunk (leaves open sky behind serif headline)
+    [6.9, 16.4, 1.24],    // Act I right foreground framing trunk
+    [-11.6, 11.4, 1.14],  // Act II left wing
+    [18.2, 10.6, 1.12],   // Act III outer-right framing trunk (leaves cabin side clear!)
+    [6.4, -10.2, 1.28],   // Behind chimney right anchor (clear of Act IV crane ray)
+    [-8.8, -4.8, 1.16],   // Behind cabin left silhouette
+    [2.8, -14.2, 1.32],   // Tall backdrop framing roof peak
+    [-12.8, 3.6, 1.1],
+    [18.6, -2.8, 1.18],
+  ];
+  for (const [x, z, s] of heroTrunks) {
+    trees.push({ x, z, scale: s, rotY: rng() * Math.PI * 2, tint: 0.9 + rng() * 0.22 });
+  }
+
+  // Ring & woodland fill (avoid clearing pad, trail corridor, camera path, & upper-left valley vista!)
+  let attempts = 0;
+  while (trees.length < 185 && attempts < 2400) {
+    attempts++;
+    const angle = rng() * Math.PI * 2;
+    const radius = 9.8 + Math.pow(rng(), 0.72) * 46;
+    const x = Math.cos(angle) * radius;
+    const z = Math.sin(angle) * radius;
+
+    // Keep cabin + porch clearing open
+    if (Math.hypot(x * 0.92, (z - 1.2) * 0.85) < 11.2) continue;
+    // Keep curving trail & headline sightline open
+    if (z > 4 && z < 32 && Math.abs(x - getTrailCenterX(z)) < 5.0) continue;
+    if (z > 8 && z < 26 && x > -10.5 && x < 5.5) continue;
+    // Keep Act III Golden Hour +X side orbit sightline completely unobstructed
+    if (x > 2.5 && x < 18.5 && z > -2.5 && z < 11.5) continue;
+    // Keep misty mountain vista valley corridor open behind cabin left!
+    if (z < -10 && x < 2.2 && x > -22 && radius < 42) continue;
+    // Keep camera spline rail clear
+    if (isTooCloseToCamera(x, z, 3.6)) continue;
+
+    // Space trunks naturally
+    let crowded = false;
+    for (let j = 0; j < trees.length; j++) {
+      const other = trees[j]!;
+      if (Math.hypot(x - other.x, z - other.z) < 2.55) {
+        crowded = true;
+        break;
+      }
+    }
+    if (crowded) continue;
+
+    const scale = 0.76 + rng() * 0.68;
+    trees.push({ x, z, scale, rotY: rng() * Math.PI * 2, tint: 0.76 + rng() * 0.42 });
+  }
+
+  const trunkGeo = new CylinderGeometry(0.11, 0.31, 14.5, 7);
+  trunkGeo.translate(0, 7.25, 0);
+  const trunkMat = new MeshStandardMaterial({
+    map: textures.bark.map,
+    bumpMap: textures.bark.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: textures.bark.roughnessMap,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+
+  const foliageGeo = buildDroopingConiferFoliageGeometry();
+  const foliageMat = new MeshStandardMaterial({
+    map: textures.pineBough,
+    alphaTest: 0.42,
+    side: DoubleSide,
+    roughness: 0.86,
+    metalness: 0.0,
+  });
+
+  // Organic vertex-shader wind sway (higher boughs drift gently, base stays rooted)
+  foliageMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        float hMask = smoothstep(2.6, 15.0, transformed.y);
+        float sway = sin(uWindTime * 0.95 + instanceMatrix[3][0] * 0.35 + instanceMatrix[3][2] * 0.25 + transformed.y * 0.3) * 0.19 * hMask;
+        transformed.x += sway;
+        transformed.z += sway * 0.55;
+        `
+      );
+  };
+
+  const trunkMesh = new InstancedMesh(trunkGeo, trunkMat, trees.length);
+  trunkMesh.castShadow = true;
+  trunkMesh.receiveShadow = true;
+
+  const foliageMesh = new InstancedMesh(foliageGeo, foliageMat, trees.length);
+  foliageMesh.castShadow = true;
+  foliageMesh.receiveShadow = true;
+
+  const dummy = new Object3D();
+  const color = new Color();
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i]!;
+    const y = getGroundHeight(t.x, t.z) - 0.18;
+    dummy.position.set(t.x, y, t.z);
+    dummy.rotation.set((rng() - 0.5) * 0.03, t.rotY, (rng() - 0.5) * 0.03);
+    dummy.scale.set(t.scale * (0.94 + rng() * 0.14), t.scale, t.scale * (0.94 + rng() * 0.14));
+    dummy.updateMatrix();
+    trunkMesh.setMatrixAt(i, dummy.matrix);
+    foliageMesh.setMatrixAt(i, dummy.matrix);
+
+    color.setRGB(0.84 * t.tint, 0.96 * t.tint, 0.86 * t.tint);
+    foliageMesh.setColorAt(i, color);
+  }
+  trunkMesh.instanceMatrix.needsUpdate = true;
+  foliageMesh.instanceMatrix.needsUpdate = true;
+  if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
+  group.add(trunkMesh, foliageMesh);
+
+  // Sword ferns clustering along trail edges & cabin plinth
+  const fernGeo = buildFernClumpGeometry();
+  const fernMat = new MeshStandardMaterial({
+    map: textures.fernFrond,
+    alphaTest: 0.42,
+    side: DoubleSide,
+    roughness: 0.82,
+    metalness: 0.0,
+  });
+  fernMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        float fMask = smoothstep(0.05, 0.45, transformed.y);
+        transformed.x += sin(uWindTime * 1.45 + instanceMatrix[3][0] * 0.8 + instanceMatrix[3][2] * 0.6) * 0.055 * fMask;
+        `
+      );
+  };
+
+  const fernPositions: Array<{ x: number; z: number; s: number; rot: number }> = [];
+  for (let i = 0; i < 140; i++) {
+    let x = 0;
+    let z = 0;
+    if (i < 60) {
+      // Trail edge ferns framing approach parallax
+      z = 5.4 + rng() * 21;
+      const side = rng() > 0.5 ? 1 : -1;
+      x = getTrailCenterX(z) + side * (1.55 + rng() * 4.5);
+    } else {
+      const a = rng() * Math.PI * 2;
+      const r = 4.6 + rng() * 19;
+      x = Math.cos(a) * r;
+      z = Math.sin(a) * r;
+      if (Math.abs(x) < 3.9 && z > -4.3 && z < 4.9) continue;
+    }
+    fernPositions.push({ x, z, s: 0.72 + rng() * 0.75, rot: rng() * Math.PI * 2 });
+  }
+  const ferns = new InstancedMesh(fernGeo, fernMat, fernPositions.length);
+  ferns.receiveShadow = true;
+  for (let i = 0; i < fernPositions.length; i++) {
+    const f = fernPositions[i]!;
+    dummy.position.set(f.x, getGroundHeight(f.x, f.z) - 0.04, f.z);
+    dummy.rotation.set(0, f.rot, 0);
+    dummy.scale.setScalar(f.s);
+    dummy.updateMatrix();
+    ferns.setMatrixAt(i, dummy.matrix);
+    color.setHSL(0.24 + rng() * 0.05, 0.34, 0.52 + rng() * 0.16);
+    ferns.setColorAt(i, color);
+  }
+  ferns.instanceMatrix.needsUpdate = true;
+  if (ferns.instanceColor) ferns.instanceColor.needsUpdate = true;
+  group.add(ferns);
+
+  // Mossy boulders & trail stepping stones leading to porch stairs
+  const rockGeo = new DodecahedronGeometry(0.6, 1);
+  const rockMat = new MeshStandardMaterial({
+    map: textures.stoneWall.map,
+    bumpMap: textures.stoneWall.bumpMap,
+    bumpScale: 0.06,
+    roughness: 0.94,
+    color: new Color('#6d7267'),
+  });
+  const rocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rot: Quaternion }> = [];
+  const fixedRocks: Array<[number, number, number, number, number]> = [
+    [3.8, 5.4, 0.95, 0.52, 0.78],
+    [-4.3, 6.2, 0.88, 0.45, 0.72],
+    [2.9, 11.4, 1.05, 0.58, 0.84],
+    [-3.1, 13.8, 0.78, 0.42, 0.7],
+    [5.6, -2.5, 1.25, 0.65, 1.05],
+  ];
+  for (const [x, z, sx, sy, sz] of fixedRocks) {
+    const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.3, rng() * Math.PI * 2, rng() * 0.3));
+    rocks.push({ x, z, sx, sy, sz, rot: q });
+  }
+  // Stepping stones curving from trail to front steps (-0.55, 5.5)
+  const stoneCount = 11;
+  for (let i = 0; i < stoneCount; i++) {
+    const z = 5.4 + i * 1.15;
+    const x = getTrailCenterX(z) * (i / stoneCount) - 0.55 * (1 - i / stoneCount) + (i % 2 === 0 ? -0.18 : 0.18);
+    const q = new Quaternion().setFromEuler(dummy.rotation.set(0, rng() * Math.PI, 0));
+    rocks.push({ x, z, sx: 0.52 + rng() * 0.22, sy: 0.12, sz: 0.42 + rng() * 0.16, rot: q });
+  }
+  // Scatter additional woodland boulders
+  for (let i = 0; i < 18; i++) {
+    const a = rng() * Math.PI * 2;
+    const r = 8.2 + rng() * 20;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    if (isTooCloseToCamera(x, z, 2.0)) continue;
+    const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.25, rng() * Math.PI * 2, rng() * 0.25));
+    rocks.push({ x, z, sx: 0.7 + rng() * 1.1, sy: 0.36 + rng() * 0.5, sz: 0.65 + rng() * 0.9, rot: q });
+  }
+
+  const rockMesh = new InstancedMesh(rockGeo, rockMat, rocks.length);
+  rockMesh.castShadow = true;
+  rockMesh.receiveShadow = true;
+  const mat4 = new Matrix4();
+  const sVec = new Vector3();
+  const pVec = new Vector3();
+  for (let i = 0; i < rocks.length; i++) {
+    const r = rocks[i]!;
+    pVec.set(r.x, getGroundHeight(r.x, r.z) - (r.sy < 0.2 ? 0.01 : 0.16), r.z);
+    sVec.set(r.sx, r.sy, r.sz);
+    mat4.compose(pVec, r.rot, sVec);
+    rockMesh.setMatrixAt(i, mat4);
+  }
+  rockMesh.instanceMatrix.needsUpdate = true;
+  group.add(rockMesh);
+
+  // Subtle fallen mossy log beside right side of clearing for story detail
+  const fallenLog = new Mesh(new CylinderGeometry(0.24, 0.31, 4.4, 9), trunkMat);
+  fallenLog.rotation.z = Math.PI / 2;
+  fallenLog.rotation.y = 0.42;
+  fallenLog.position.set(5.4, getGroundHeight(5.4, 8.8) + 0.14, 8.8);
+  fallenLog.castShadow = true;
+  fallenLog.receiveShadow = true;
+  group.add(fallenLog);
+
+  const update = (time: number) => {
+    windUniform.value = time;
+  };
+
+  const dispose = () => {
+    trunkGeo.dispose();
+    trunkMat.dispose();
+    foliageGeo.dispose();
+    foliageMat.dispose();
+    fernGeo.dispose();
+    fernMat.dispose();
+    rockGeo.dispose();
+    rockMat.dispose();
+    fallenLog.geometry.dispose();
+  };
+
+  return { group, update, dispose };
+}

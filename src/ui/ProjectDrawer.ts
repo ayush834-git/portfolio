@@ -1,0 +1,130 @@
+import type { ProjectItem } from '../config/portfolio.ts';
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export class ProjectDrawer {
+  private readonly root: HTMLElement | null;
+  private readonly onLockChange: (locked: boolean) => void;
+  private lastTrigger: HTMLButtonElement | null = null;
+  private isOpen = false;
+  private readonly onKeyDown: (e: KeyboardEvent) => void;
+
+  constructor(onLockChange: (locked: boolean) => void) {
+    this.root = document.getElementById('drawer-root');
+    this.onLockChange = onLockChange;
+
+    this.onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && this.isOpen) {
+        e.preventDefault();
+        this.close();
+      }
+    };
+    window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  public open(project: ProjectItem, trigger: HTMLButtonElement): void {
+    if (!this.root) return;
+    this.lastTrigger = trigger;
+    this.isOpen = true;
+    this.onLockChange(true);
+
+    const linksHtml = [
+      project.links.live
+        ? `<a class="btn-primary" href="${escapeHtml(project.links.live)}" target="_blank" rel="noreferrer">Live Demo ↗</a>`
+        : '',
+      project.links.source
+        ? `<a class="btn-ghost" href="${escapeHtml(project.links.source)}" target="_blank" rel="noreferrer">Source Repo ↗</a>`
+        : '',
+    ]
+      .filter(Boolean)
+      .join('');
+
+    this.root.innerHTML = `
+      <div class="drawer-backdrop" data-backdrop="true">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-heading">
+          <div class="drawer-top">
+            <span class="mono-label">${escapeHtml(project.index)} / ${escapeHtml(project.category)} · ${escapeHtml(project.year)}</span>
+            <button type="button" class="drawer-close" id="drawer-close-btn">Close [ESC]</button>
+          </div>
+          <img class="drawer-hero" src="${escapeHtml(project.plateImage)}" alt="${escapeHtml(project.plateAlt)}" />
+          <h2 class="drawer-title" id="drawer-heading">${escapeHtml(project.title)}</h2>
+          <p class="drawer-subtitle">${escapeHtml(project.subtitle)} — ${escapeHtml(project.role)}</p>
+
+          <div class="drawer-metrics">
+            ${project.metrics
+              .map(
+                (m) => `
+              <div>
+                <span class="drawer-metric-label">${escapeHtml(m.label)}</span>
+                <span class="drawer-metric-value">${escapeHtml(m.value)}</span>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          <div class="drawer-section">
+            <h3>Overview</h3>
+            <p>${escapeHtml(project.summary)}</p>
+          </div>
+
+          <div class="drawer-section">
+            <h3>Problem</h3>
+            <p>${escapeHtml(project.problem)}</p>
+          </div>
+
+          <div class="drawer-section">
+            <h3>System Architecture</h3>
+            <p>${escapeHtml(project.architecture)}</p>
+          </div>
+
+          <div class="drawer-section">
+            <h3>${escapeHtml(project.optimization.heading)} (${escapeHtml(project.optimization.language)})</h3>
+            <p>${escapeHtml(project.optimization.note)}</p>
+            <pre class="drawer-code"><code>${escapeHtml(project.optimization.snippet)}</code></pre>
+          </div>
+
+          <div class="drawer-section">
+            <h3>Trade-Offs</h3>
+            <p>${escapeHtml(project.tradeoffs)}</p>
+          </div>
+
+          <div class="drawer-tags">
+            ${project.stack.map((t) => `<span class="drawer-tag">${escapeHtml(t)}</span>`).join('')}
+          </div>
+
+          <div class="drawer-links">${linksHtml}</div>
+        </div>
+      </div>
+    `;
+
+    const closeBtn = this.root.querySelector<HTMLButtonElement>('#drawer-close-btn');
+    closeBtn?.addEventListener('click', () => this.close());
+    closeBtn?.focus();
+
+    this.root.querySelector('[data-backdrop]')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).dataset.backdrop === 'true') {
+        this.close();
+      }
+    });
+  }
+
+  public close(): void {
+    if (!this.isOpen || !this.root) return;
+    this.isOpen = false;
+    this.root.innerHTML = '';
+    this.onLockChange(false);
+    this.lastTrigger?.focus();
+    this.lastTrigger = null;
+  }
+
+  public destroy(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+  }
+}

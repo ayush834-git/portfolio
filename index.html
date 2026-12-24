@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A 3D scroll-driven creative software engineering & CS portfolio set inside a cedar forest cabin — built with Three.js, GLSL shaders, GSAP ScrollTrigger, and Lenis."
+    />
+    <title>Timber &amp; Code — Portfolio</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body data-theme-mode="light">
+    <a class="skip-link" href="#chapters-root">Skip to portfolio content</a>
+
+    <!-- WebGL Scene Canvas -->
+    <canvas id="scene-canvas" aria-hidden="true"></canvas>
+
+    <!-- Atmospheric CSS Fallback (shown only if WebGL fails) -->
+    <div id="webgl-fallback" class="webgl-fallback" hidden aria-hidden="true"></div>
+
+    <!-- Subtle cinema vignette, blend mist pulse & 35mm film grain -->
+    <div class="atmosphere-scrim" aria-hidden="true"></div>
+    <div class="blend-veil" id="blend-veil" aria-hidden="true"></div>
+    <div class="film-grain" aria-hidden="true"></div>
+
+    <!-- Preloader Curtain -->
+    <div id="preloader" class="preloader" role="status" aria-live="polite" aria-label="Loading portfolio scene">
+      <div class="preloader-inner">
+        <div class="preloader-meta">
+          <span class="mono-label" id="preloader-brand">YOUR NAME</span>
+          <span class="mono-label">TIMBER &amp; CODE · 01</span>
+        </div>
+        <div class="preloader-count-wrap">
+          <span class="preloader-count" id="preloader-count">00</span>
+          <span class="preloader-unit">%</span>
+        </div>
+        <div class="preloader-track">
+          <div class="preloader-bar" id="preloader-bar"></div>
+        </div>
+        <div class="preloader-log mono-label" id="preloader-log">INIT · PROCEDURAL TERRAIN &amp; SHADERS</div>
+      </div>
+    </div>
+
+    <!-- Fixed Editorial HUD -->
+    <header class="hud-topbar" id="hud-topbar"></header>
+    <nav class="hud-rail" id="hud-rail" aria-label="Scroll chapters"></nav>
+    <aside class="hud-telemetry" id="hud-telemetry" aria-hidden="true"></aside>
+
+    <!-- Accessible Scroll-Synced Editorial Overlay -->
+    <main id="chapters-root" class="chapters-overlay"></main>
+
+    <!-- Native Scroll Track (Lenis + ScrollTrigger target) -->
+    <div id="scroll-track" class="scroll-track" aria-hidden="true"></div>
+
+    <!-- Case-Study Drawer -->
+    <div id="drawer-root"></div>
+
+    <!-- Live Copy Toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Optional Dev/Tuning Debug Panel (?debug=1) -->
+    <div id="debug-panel" class="debug-panel" hidden></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
