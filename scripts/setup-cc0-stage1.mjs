@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Stage 1 CC0 Asset Pipeline (Poly Haven API -> public/env, public/textures, public/models)
- * Fetches verified 2K HDRI, 4 scanned PBR texture sets, and 4 glTF props,
- * then resizes (2048x2048) and compresses props with Meshopt + WebP via gltf-transform.
+ * Fetches verified 1K mood HDRIs (Dawn/Dusk/Night), scanned PBR texture sets
+ * (2K hero clearing/cabin + 1K bonfire ash bed), and 4 Meshopt + WebP glTF props.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,15 +14,20 @@ const ROOT = path.resolve(__dirname, '..');
 const FORCE = process.argv.includes('--force');
 
 const USER_AGENT =
-  'Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)';
+  'Mozilla/5.0 (compatible; CabinPortfolioAssets/1.0; +https://polyhaven.com)';
 
-const HDRI_SLUG = 'sunset_forest';
+const HDRI_SPECS = [
+  { slug: 'misty_pines', res: '1k', outName: 'misty_pines_1k.hdr' },
+  { slug: 'sunset_forest', res: '1k', outName: 'sunset_forest_1k.hdr' },
+  { slug: 'satara_night_no_lamps', res: '1k', outName: 'satara_night_no_lamps_1k.hdr' },
+];
 
-const TEXTURE_SLUGS = [
-  'weathered_brown_planks',
-  'rock_wall_02',
-  'forest_leaves_02',
-  'knotted_pine_bark',
+const TEXTURE_SPECS = [
+  { slug: 'weathered_brown_planks', res: '2k' },
+  { slug: 'rock_wall_02', res: '2k' },
+  { slug: 'forest_leaves_02', res: '2k' },
+  { slug: 'knotted_pine_bark', res: '2k' },
+  { slug: 'burned_ground_01', res: '1k' },
 ];
 
 const MODEL_SLUGS = [
@@ -75,29 +80,52 @@ function pickFormat(resBlock, preferred = ['jpg', 'png']) {
   return null;
 }
 
-async function setupHdri() {
-  console.log(`\n[HDRI] Fetching ${HDRI_SLUG} (2k .hdr)...`);
-  const files = await fetchJson(`https://api.polyhaven.com/files/${HDRI_SLUG}`);
-  const hdrUrl = files?.hdri?.['2k']?.hdr?.url;
-  if (!hdrUrl) {
-    throw new Error(`Could not locate 2k .hdr URL for ${HDRI_SLUG}`);
+async function setupHdris() {
+  for (const { slug, res, outName } of HDRI_SPECS) {
+    const dest = path.join(ROOT, 'public', 'env', outName);
+    if (!FORCE && (await exists(dest))) {
+      console.log(`\n[HDRI] Cached: public/env/${outName}`);
+      continue;
+    }
+    console.log(`\n[HDRI] Fetching ${slug} (${res} .hdr)...`);
+    const files = await fetchJson(`https://api.polyhaven.com/files/${slug}`);
+    const hdrUrl = files?.hdri?.[res]?.hdr?.url;
+    if (!hdrUrl) {
+      throw new Error(`Could not locate ${res} .hdr URL for ${slug}`);
+    }
+    const downloaded = await downloadFile(hdrUrl, dest);
+    console.log(`  ${downloaded ? 'Downloaded' : 'Cached'}: public/env/${outName}`);
   }
-  const dest = path.join(ROOT, 'public', 'env', `${HDRI_SLUG}_2k.hdr`);
-  const downloaded = await downloadFile(hdrUrl, dest);
-  console.log(`  ${downloaded ? 'Downloaded' : 'Cached'}: public/env/${HDRI_SLUG}_2k.hdr`);
 }
 
 async function setupTextures() {
   const manifest = {};
-  for (const slug of TEXTURE_SLUGS) {
-    console.log(`\n[PBR] Fetching ${slug} (2k Diffuse, nor_gl, arm)...`);
-    const files = await fetchJson(`https://api.polyhaven.com/files/${slug}`);
+  for (const { slug, res } of TEXTURE_SPECS) {
     const outDir = path.join(ROOT, 'public', 'textures', slug);
     await fs.mkdir(outDir, { recursive: true });
 
-    const diffuseBlock = files?.Diffuse?.['2k'] ?? files?.diff?.['2k'];
-    const norBlock = files?.nor_gl?.['2k'];
-    const armBlock = files?.arm?.['2k'];
+    const allCached =
+      !FORCE &&
+      (await exists(path.join(outDir, 'diffuse.jpg'))) &&
+      (await exists(path.join(outDir, 'nor_gl.jpg'))) &&
+      (await exists(path.join(outDir, 'arm.jpg')));
+
+    if (allCached) {
+      manifest[slug] = {
+        diffuse: `/textures/${slug}/diffuse.jpg`,
+        nor_gl: `/textures/${slug}/nor_gl.jpg`,
+        arm: `/textures/${slug}/arm.jpg`,
+      };
+      console.log(`\n[PBR] Cached: public/textures/${slug}/ (${res})`);
+      continue;
+    }
+
+    console.log(`\n[PBR] Fetching ${slug} (${res} Diffuse, nor_gl, arm)...`);
+    const files = await fetchJson(`https://api.polyhaven.com/files/${slug}`);
+
+    const diffuseBlock = files?.Diffuse?.[res] ?? files?.diff?.[res];
+    const norBlock = files?.nor_gl?.[res];
+    const armBlock = files?.arm?.[res];
 
     const mapSpecs = [
       { key: 'diffuse', block: diffuseBlock, preferred: ['jpg', 'png'] },
@@ -109,7 +137,7 @@ async function setupTextures() {
     for (const spec of mapSpecs) {
       const picked = pickFormat(spec.block, spec.preferred);
       if (!picked) {
-        throw new Error(`Missing 2k ${spec.key} map for texture "${slug}"`);
+        throw new Error(`Missing ${res} ${spec.key} map for texture "${slug}"`);
       }
       const filename = `${spec.key}.${picked.ext}`;
       const dest = path.join(outDir, filename);
@@ -187,7 +215,7 @@ async function setupModels() {
 
 async function main() {
   console.log('=== cabin-portfolio Stage 1 CC0 Asset Pipeline ===');
-  await setupHdri();
+  await setupHdris();
   await setupTextures();
   await setupModels();
   console.log('\nAll Stage 1 CC0 assets are ready.');

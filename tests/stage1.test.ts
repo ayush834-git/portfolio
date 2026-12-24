@@ -14,6 +14,8 @@ import {
   clampExplorePosition,
   DEFAULT_EXPLORE_BOUNDS,
 } from '../src/scene/controls/exploreController.ts';
+import { MOOD_PRESET_ORDER, MOOD_PRESETS } from '../src/scene/mood.ts';
+import { computeBonfireFlicker } from '../src/scene/world/bonfire.ts';
 
 describe('pbrMaterial & AO UV helpers', () => {
   it('copies uv to uv1 when uv1 is missing on procedural geometry', () => {
@@ -109,12 +111,37 @@ describe('ExploreController', () => {
   });
 });
 
+describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
+  it('defines 1K HDRI presets with bonfire scaling from off (dawn) to full (night)', () => {
+    expect(MOOD_PRESET_ORDER).toEqual(['dawn', 'dusk', 'night']);
+    expect(MOOD_PRESETS.dawn.hdriUrl).toContain('misty_pines_1k.hdr');
+    expect(MOOD_PRESETS.dusk.hdriUrl).toContain('sunset_forest_1k.hdr');
+    expect(MOOD_PRESETS.night.hdriUrl).toContain('satara_night_no_lamps_1k.hdr');
+    expect(MOOD_PRESETS.dawn.bonfireIntensity).toBe(0);
+    expect(MOOD_PRESETS.dusk.bonfireIntensity).toBeGreaterThan(0);
+    expect(MOOD_PRESETS.dusk.bonfireIntensity).toBeLessThan(MOOD_PRESETS.night.bonfireIntensity);
+    expect(MOOD_PRESETS.night.bonfireIntensity).toBe(1);
+    expect(MOOD_PRESETS.night.mood.sunShaftOpacity).toBe(0);
+  });
+
+  it('returns zero flicker when unlit and bounded positive values when lit', () => {
+    expect(computeBonfireFlicker(2.5, 0)).toBe(0);
+    for (let i = 0; i < 20; i++) {
+      const f = computeBonfireFlicker(i * 0.37, 1.0);
+      expect(f).toBeGreaterThanOrEqual(0.25);
+      expect(f).toBeLessThanOrEqual(1.2);
+    }
+  });
+});
+
 describe('Stage 1 CC0 assets on disk', () => {
   const root = path.resolve(__dirname, '..');
 
-  it('has the 2K HDRI, 4 PBR texture sets, and 4 compressed GLB models', () => {
+  it('has all 3 1K mood HDRIs, 5 PBR texture sets (incl. ash bed), and 4 GLB models', () => {
     const expectedFiles = [
-      'public/env/sunset_forest_2k.hdr',
+      'public/env/misty_pines_1k.hdr',
+      'public/env/sunset_forest_1k.hdr',
+      'public/env/satara_night_no_lamps_1k.hdr',
       'public/textures/weathered_brown_planks/diffuse.jpg',
       'public/textures/weathered_brown_planks/nor_gl.jpg',
       'public/textures/weathered_brown_planks/arm.jpg',
@@ -127,6 +154,9 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/textures/knotted_pine_bark/diffuse.jpg',
       'public/textures/knotted_pine_bark/nor_gl.jpg',
       'public/textures/knotted_pine_bark/arm.jpg',
+      'public/textures/burned_ground_01/diffuse.jpg',
+      'public/textures/burned_ground_01/nor_gl.jpg',
+      'public/textures/burned_ground_01/arm.jpg',
       'public/models/Lantern_01.glb',
       'public/models/fern_02.glb',
       'public/models/rock_moss_set_01.glb',

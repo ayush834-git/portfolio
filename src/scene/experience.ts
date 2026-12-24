@@ -5,22 +5,27 @@ import { Cache, Euler, Quaternion, Vector3 } from 'three';
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import { computeAxisReadout, dampScalar, sampleRailPose, type AxisTelemetry } from './cameraMath.ts';
 import { ExploreController, type CameraMode } from './controls/exploreController.ts';
-import { computeAdaptiveUiPalette, evaluateMood, type MoodState } from './mood.ts';
+import {
+  lerpMoodState,
+  MOOD_PRESET_ORDER,
+  MOOD_PRESETS,
+  type MoodPresetId,
+  type MoodState,
+} from './mood.ts';
 import { createSceneRenderer, type RenderStats } from './renderer.ts';
 import { createProceduralTextures } from './textures.ts';
 import { buildAtmosphere } from './world/atmosphere.ts';
+import { buildBonfire } from './world/bonfire.ts';
 import { buildCabin, loadOptionalCabinGLB } from './world/cabin.ts';
 import { buildForest } from './world/forest.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 
 gsap.registerPlugin(ScrollTrigger);
 
-// Stage 1 locks lighting to Golden Hour (3000K) to match sunset_forest_2k.hdr cohesively.
-const GOLDEN_HOUR_T = 0.5;
-
 export interface FrameUpdate {
   progress: number;
   mood: MoodState;
+  moodId: MoodPresetId;
   telemetry: AxisTelemetry;
   mode: CameraMode;
   fps: number;
@@ -31,6 +36,8 @@ export interface ExperienceController {
   scrollToProgress: (progress: number) => void;
   setScrollLocked: (locked: boolean) => void;
   setProgressManual: (progress: number) => void;
+  setMoodPreset: (id: MoodPresetId) => void;
+  getMoodPreset: () => MoodPresetId;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
   destroy: () => void;
@@ -53,11 +60,16 @@ export function createCabinExperience(
   const { scene, camera, renderer } = sceneRenderer;
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  onLoadProgress(24, 'BUILD · TERRAIN, CABIN & FOREST RIGS');
+  onLoadProgress(24, 'BUILD · TERRAIN, CABIN, BONFIRE & FOREST');
   const terrain = buildTerrain(textures, maxAniso);
   scene.add(terrain.group);
 
-  const cabin = buildCabin(textures, maxAniso);
+  const bonfire = buildBonfire(textures, maxAniso);
+  scene.add(bonfire.group);
+
+  const cabin = buildCabin(textures, maxAniso, (rockGlbRoot) => {
+    bonfire.attachRingStonesFromGlb(rockGlbRoot);
+  });
   scene.add(cabin.group);
 
   const forest = buildForest(textures, maxAniso);
@@ -81,26 +93,47 @@ export function createCabinExperience(
   let currentMode: CameraMode = 'story';
   let smoothedFps = 60;
 
-  const rootStyle = document.documentElement.style;
-  const blendVeil = document.getElementById('blend-veil');
-  let lastThemeDark: boolean | null = null;
+  // Dawn / Dusk / Night mood state with smooth exposure/env dip swap (no jarring HDRI pop).
+  let activeMoodId: MoodPresetId = 'dusk';
+  let transitionFromMood: MoodState = MOOD_PRESETS.dusk.mood;
+  let transitionToMood: MoodState = MOOD_PRESETS.dusk.mood;
+  let currentMood: MoodState = MOOD_PRESETS.dusk.mood;
+  let transitionFromFire = MOOD_PRESETS.dusk.bonfireIntensity;
+  let transitionToFire = MOOD_PRESETS.dusk.bonfireIntensity;
+  let currentFireIntensity = MOOD_PRESETS.dusk.bonfireIntensity;
+  let transitionT = 1.0;
+  let envSwappedForTransition = true;
+  const TRANSITION_DURATION_SEC = prefersReducedMotion ? 0.08 : 0.46;
 
-  const applyThemeTokens = (mood: MoodState) => {
-    const palette = computeAdaptiveUiPalette(mood.themeBlend);
-    rootStyle.setProperty('--ink', palette.ink);
-    rootStyle.setProperty('--ink-muted', palette.inkMuted);
-    rootStyle.setProperty('--accent', palette.accent);
-    rootStyle.setProperty('--hairline', palette.hairline);
-    rootStyle.setProperty('--glass-bg', palette.glassBg);
-    rootStyle.setProperty('--scrim-tint', palette.scrimTop);
-    if (lastThemeDark !== palette.isDark) {
-      lastThemeDark = palette.isDark;
-      document.body.dataset.themeMode = palette.isDark ? 'dark' : 'light';
-    }
+  const syncDomMood = (id: MoodPresetId) => {
+    document.documentElement.dataset.mood = id;
+    document.body.dataset.themeMode = 'dark';
+  };
+  syncDomMood(activeMoodId);
+
+  const setMoodPreset = (nextId: MoodPresetId) => {
+    if (!MOOD_PRESETS[nextId]) return;
+    if (nextId === activeMoodId && transitionT >= 1.0) return;
+    activeMoodId = nextId;
+    transitionFromMood = { ...currentMood };
+    transitionToMood = MOOD_PRESETS[nextId].mood;
+    transitionFromFire = currentFireIntensity;
+    transitionToFire = MOOD_PRESETS[nextId].bonfireIntensity;
+    transitionT = 0.0;
+    envSwappedForTransition = false;
+    syncDomMood(nextId);
   };
 
-  const goldenMood = evaluateMood(GOLDEN_HOUR_T);
-  applyThemeTokens(goldenMood);
+  // Keyboard shortcuts 1 / 2 / 3 for Dawn / Dusk / Night
+  const onMoodKeyDown = (event: KeyboardEvent) => {
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+    if (event.key === '1') setMoodPreset('dawn');
+    else if (event.key === '2') setMoodPreset('dusk');
+    else if (event.key === '3') setMoodPreset('night');
+  };
+  window.addEventListener('keydown', onMoodKeyDown);
 
   // Hybrid Story <-> Explore free-roam controller (E key or HUD button).
   const exploreController = new ExploreController({
@@ -111,7 +144,6 @@ export function createCabinExperience(
     bounds: {
       maxRadius: 21,
       eyeHeight: 1.65,
-      // Keep visitor outside enclosed cabin body, porch railings & firewood rack.
       cabinMinX: -3.9,
       cabinMaxX: 4.25,
       cabinMinZ: -4.25,
@@ -176,8 +208,36 @@ export function createCabinExperience(
     const instFps = 1 / dt;
     smoothedFps = smoothedFps * 0.92 + instFps * 0.08;
 
+    // Step smooth Dawn/Dusk/Night transition + trough HDRI/shadow swap
+    if (transitionT < 1.0) {
+      transitionT = Math.min(1.0, transitionT + dt / TRANSITION_DURATION_SEC);
+      const ease = transitionT * transitionT * (3 - 2 * transitionT);
+      currentMood = lerpMoodState(transitionFromMood, transitionToMood, ease);
+      currentFireIntensity =
+        transitionFromFire + (transitionToFire - transitionFromFire) * ease;
+
+      // Subtle dip trough around 0.5 masks the PMREM swap and single shadow-map bake cleanly
+      const dip = 1.0 - Math.sin(transitionT * Math.PI) * 0.42;
+      sceneRenderer.setExposureScale(dip);
+
+      if (!envSwappedForTransition && transitionT >= 0.48) {
+        envSwappedForTransition = true;
+        sceneRenderer.setEnvironmentPreset(activeMoodId, dip);
+        sceneRenderer.requestShadowUpdate();
+      } else {
+        sceneRenderer.setEnvironmentPreset(
+          envSwappedForTransition ? activeMoodId : (sceneRenderer.scene.environment ? activeMoodId : 'dusk'),
+          dip
+        );
+      }
+
+      if (transitionT >= 1.0) {
+        sceneRenderer.setExposureScale(1.0);
+        sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
+      }
+    }
+
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const mood = goldenMood;
     let pose = sampleRailPose(currentProgress, aspect);
 
     if (exploreController.isExploring()) {
@@ -232,17 +292,17 @@ export function createCabinExperience(
 
     const telemetry = computeAxisReadout(currentProgress, pose);
 
-    sceneRenderer.applyMood(mood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(mood);
-    cabin.update(elapsed, mood);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    terrain.updateMood(currentMood);
+    cabin.update(elapsed, currentMood);
+    bonfire.update(elapsed, dt, currentFireIntensity);
     forest.update(elapsed);
-    atmosphere.update(elapsed, dt, mood);
-    applyThemeTokens(mood);
+    atmosphere.update(elapsed, dt, currentMood);
 
     if (blendVeil) {
       blendVeil.style.opacity = exploreController.isExploring()
         ? '0'
-        : (telemetry.blendPulse * 0.22).toFixed(3);
+        : (telemetry.blendPulse * 0.18).toFixed(3);
     }
 
     sceneRenderer.render(dt);
@@ -250,12 +310,15 @@ export function createCabinExperience(
 
     (window as unknown as Record<string, unknown>).__CABIN_DEBUG__ = {
       mode: currentMode,
+      mood: activeMoodId,
+      moodsAvailable: MOOD_PRESET_ORDER,
       progress: Number(currentProgress.toFixed(3)),
       fps: Math.round(smoothedFps),
       drawCalls: stats.drawCalls,
       triangles: stats.triangles,
       geometries: stats.geometries,
       textures: stats.textures,
+      bonfireIntensity: Number(currentFireIntensity.toFixed(2)),
       camera: {
         x: Number(camera.position.x.toFixed(2)),
         y: Number(camera.position.y.toFixed(2)),
@@ -265,7 +328,8 @@ export function createCabinExperience(
 
     onFrame({
       progress: currentProgress,
-      mood,
+      mood: currentMood,
+      moodId: activeMoodId,
       telemetry,
       mode: currentMode,
       fps: smoothedFps,
@@ -273,26 +337,34 @@ export function createCabinExperience(
     });
   };
 
-  // Await HDRI + all scanned 2K PBR maps + all 4 Meshopt GLB props before hiding Preloader.
+  const blendVeil = document.getElementById('blend-veil');
+
+  // Pre-bake all 3x 1K HDRIs + load all PBR maps & Meshopt GLB props before hiding Preloader.
   const bootstrapAssets = async () => {
-    onLoadProgress(38, 'LOAD · SUNSET_FOREST 2K HDRI ENVIRONMENT');
-    await sceneRenderer.loadEnvironmentHDRI('./env/sunset_forest_2k.hdr');
+    onLoadProgress(36, 'PRE-BAKE · DAWN, DUSK & NIGHT 1K HDRIS');
+    await sceneRenderer.loadEnvironmentHDRIs();
     if (destroyed) return;
 
-    onLoadProgress(68, 'LOAD · SCANNED 2K PBR & MESHOPT CC0 PROPS');
-    const loads: Array<Promise<unknown>> = [terrain.ready, cabin.ready, forest.ready];
+    onLoadProgress(68, 'LOAD · SCANNED PBR, ASH BED & MESHOPT PROPS');
+    const loads: Array<Promise<unknown>> = [
+      terrain.ready,
+      cabin.ready,
+      bonfire.ready,
+      forest.ready,
+    ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
     }
     await Promise.all(loads);
     if (destroyed) return;
 
-    onLoadProgress(92, 'COMPILE · GOLDEN-HOUR SHADERS & N8AO');
-    sceneRenderer.applyMood(goldenMood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(goldenMood);
-    cabin.update(0, goldenMood);
-    atmosphere.update(0, 0.016, goldenMood);
-    // Bake static 2048x2048 PCFSoft shadow map once after all GLB props & PBR assets are mounted.
+    onLoadProgress(92, 'BAKE · STATIC SHADOWS, N8AO & SHADERS');
+    sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    terrain.updateMood(currentMood);
+    cabin.update(0, currentMood);
+    bonfire.update(0, 0.016, currentFireIntensity);
+    atmosphere.update(0, 0.016, currentMood);
     sceneRenderer.requestShadowUpdate();
 
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
@@ -308,7 +380,7 @@ export function createCabinExperience(
     gsap.ticker.lagSmoothing(0);
     tickerAttached = true;
 
-    onLoadProgress(100, 'READY · GOLDEN-HOUR CLEARING');
+    onLoadProgress(100, 'READY · CLEARING');
     requestAnimationFrame(() => {
       if (!destroyed) onReady();
     });
@@ -347,21 +419,22 @@ export function createCabinExperience(
     const clamped = Math.max(0, Math.min(1, progress));
     currentProgress = clamped;
     targetProgress = clamped;
-    applyThemeTokens(goldenMood);
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const pose = sampleRailPose(clamped, aspect);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
     camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     camera.fov = pose.fov;
     camera.updateProjectionMatrix();
-    sceneRenderer.applyMood(goldenMood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(goldenMood);
-    cabin.update(elapsed, goldenMood);
-    atmosphere.update(elapsed, 0.016, goldenMood);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    terrain.updateMood(currentMood);
+    cabin.update(elapsed, currentMood);
+    bonfire.update(elapsed, 0.016, currentFireIntensity);
+    atmosphere.update(elapsed, 0.016, currentMood);
     sceneRenderer.render(0.016);
     onFrame({
       progress: clamped,
-      mood: goldenMood,
+      mood: currentMood,
+      moodId: activeMoodId,
       telemetry: computeAxisReadout(clamped, pose),
       mode: currentMode,
       fps: smoothedFps,
@@ -371,10 +444,12 @@ export function createCabinExperience(
 
   const toggleExploreMode = (): CameraMode => exploreController.toggleMode();
   const getExploreMode = (): CameraMode => exploreController.getMode();
+  const getMoodPreset = (): MoodPresetId => activeMoodId;
 
   const destroy = () => {
     destroyed = true;
     if (tickerAttached) gsap.ticker.remove(tickerFn);
+    window.removeEventListener('keydown', onMoodKeyDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('resize', onResize);
     exploreController.dispose();
@@ -382,6 +457,7 @@ export function createCabinExperience(
     lenis.destroy();
     terrain.dispose();
     cabin.dispose();
+    bonfire.dispose();
     forest.dispose();
     atmosphere.dispose();
     textures.dispose();
@@ -392,6 +468,8 @@ export function createCabinExperience(
     scrollToProgress,
     setScrollLocked,
     setProgressManual,
+    setMoodPreset,
+    getMoodPreset,
     toggleExploreMode,
     getExploreMode,
     destroy,

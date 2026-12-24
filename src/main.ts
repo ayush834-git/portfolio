@@ -98,9 +98,12 @@ function boot(): void {
     }
   };
 
-  const hud = new Hud(PORTFOLIO, navigate, () => {
-    experience?.toggleExploreMode();
-  });
+  const hud = new Hud(
+    PORTFOLIO,
+    navigate,
+    () => experience?.toggleExploreMode(),
+    (moodId) => experience?.setMoodPreset(moodId)
+  );
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
@@ -137,7 +140,7 @@ function boot(): void {
         overlay.update(frame.progress);
         updateDebug?.(
           frame.progress,
-          frame.mode === 'explore' ? 'Explore' : frame.mood.label,
+          frame.mode === 'explore' ? `Explore · ${frame.moodId}` : frame.mood.label,
           frame.fps,
           frame.stats.drawCalls,
           frame.stats.triangles

@@ -1,6 +1,7 @@
 import { CHAPTERS, getActiveChapter } from '../config/chapters.ts';
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import type { FrameUpdate } from '../scene/experience.ts';
+import { MOOD_PRESET_ORDER, MOOD_PRESETS, type MoodPresetId } from '../scene/mood.ts';
 
 export class Hud {
   private readonly statusText: HTMLElement | null;
@@ -10,17 +11,21 @@ export class Hud {
   private readonly exploreHint: HTMLElement | null;
   private readonly railButtons = new Map<string, HTMLButtonElement>();
   private readonly navButtons = new Map<string, HTMLButtonElement>();
+  private readonly moodButtons = new Map<MoodPresetId, HTMLButtonElement>();
   private lastChapterId = '';
   private lastTelemetryKey = '';
   private lastMode = '';
+  private lastMoodId: MoodPresetId | '' = '';
 
   constructor(
     config: PortfolioConfig,
     onNavigate: (anchorProgress: number) => void,
-    onToggleExplore?: () => void
+    onToggleExplore?: () => void,
+    onSelectMood?: (id: MoodPresetId) => void
   ) {
     const topbar = document.getElementById('hud-topbar');
     const rail = document.getElementById('hud-rail');
+    const moodDock = document.getElementById('hud-mood-dock');
     this.telemetryEl = document.getElementById('hud-telemetry');
     this.exploreHint = document.getElementById('explore-hint');
 
@@ -90,6 +95,27 @@ export class Hud {
       }
     }
 
+    if (moodDock) {
+      moodDock.innerHTML = MOOD_PRESET_ORDER.map((id) => {
+        const p = MOOD_PRESETS[id];
+        return `<button type="button" class="mood-btn" data-mood-btn="${id}" aria-pressed="${id === 'dusk'}">
+          <span>${p.label}</span>
+          <kbd>${p.shortcut}</kbd>
+        </button>`;
+      }).join('');
+
+      for (const id of MOOD_PRESET_ORDER) {
+        const btn = moodDock.querySelector<HTMLButtonElement>(`[data-mood-btn="${id}"]`);
+        if (btn) {
+          btn.addEventListener('click', () => {
+            btn.blur();
+            onSelectMood?.(id);
+          });
+          this.moodButtons.set(id, btn);
+        }
+      }
+    }
+
     this.statusText = document.getElementById('hud-status-text');
     this.railFill = document.getElementById('rail-fill');
   }
@@ -97,6 +123,15 @@ export class Hud {
   public update(frame: FrameUpdate): void {
     const ch = getActiveChapter(frame.progress);
     const exploring = frame.mode === 'explore';
+
+    if (this.lastMoodId !== frame.moodId) {
+      this.lastMoodId = frame.moodId;
+      for (const [id, btn] of this.moodButtons) {
+        const active = id === frame.moodId;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      }
+    }
 
     if (this.lastMode !== frame.mode) {
       this.lastMode = frame.mode;
@@ -128,7 +163,7 @@ export class Hud {
     if (this.statusText) {
       const idx = String(CHAPTERS.findIndex((c) => c.id === ch.id) + 1).padStart(2, '0');
       const next = exploring
-        ? 'FREE ROAM · GOLDEN HOUR CLEARING'
+        ? `FREE ROAM · ${frame.mood.label.toUpperCase()}`
         : `${idx} / ${ch.title.toUpperCase()} · ${frame.mood.label.toUpperCase()}`;
       if (this.statusText.textContent !== next) {
         this.statusText.textContent = next;

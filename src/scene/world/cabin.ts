@@ -303,7 +303,8 @@ function applyRepeatVariant(
 
 export function buildCabin(
   textures: ProceduralTextureLibrary,
-  maxAnisotropy = 8
+  maxAnisotropy = 8,
+  onRockGlbLoaded?: (root: Group) => void
 ): CabinRig {
   const group = new Group();
   group.name = 'cabin-root';
@@ -878,9 +879,9 @@ export function buildCabin(
         [-2.75, 4.95, 0.5, 1.2],
         [1.95, 4.85, 0.58, 3.4],
         [-3.3, 5.85, 0.64, 0.7],
-        [3.55, 6.2, 0.55, 4.1],
+        [6.1, 6.5, 0.56, 4.1],
         [-1.85, 8.2, 0.54, 2.2],
-        [2.65, 8.8, 0.6, 5.0],
+        [2.45, 9.2, 0.6, 5.0],
       ];
       for (const [fx, fz, h, rotY] of fernSpots) {
         const wrapper = new Group();
@@ -895,12 +896,13 @@ export function buildCabin(
 
     // 4. Hero mossy rock sets anchoring porch corners, chimney base, and clearing edge
     if (rocksGlb) {
+      onRockGlbLoaded?.(rocksGlb);
       const rockSpots: Array<[number, number, number, number]> = [
         [-4.6, 4.2, 0.68, 0.5],
         [4.7, 3.6, 0.74, 2.1],
         [4.55, -2.2, 0.82, 3.6],
         [-5.2, -1.6, 0.72, 1.4],
-        [2.85, 6.9, 0.48, 0.9],
+        [1.9, 7.6, 0.48, 0.9],
         [-3.45, 7.6, 0.52, 4.4],
       ];
       for (const [rx, rz, h, rotY] of rockSpots) {

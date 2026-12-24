@@ -13,7 +13,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import type { MoodState } from './mood.ts';
+import { MOOD_PRESET_ORDER, MOOD_PRESETS, type MoodPresetId, type MoodState } from './mood.ts';
 import {
   createCinematicComposer,
   type CinematicComposerHandle,
@@ -30,7 +30,9 @@ export interface SceneRenderer {
   renderer: WebGLRenderer;
   scene: Scene;
   camera: PerspectiveCamera;
-  loadEnvironmentHDRI: (url?: string) => Promise<boolean>;
+  loadEnvironmentHDRIs: () => Promise<number>;
+  setEnvironmentPreset: (id: MoodPresetId, envIntensityScale?: number) => void;
+  setExposureScale: (scale: number) => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
@@ -102,9 +104,6 @@ export function createSceneRenderer(
   const hemiLight = new HemisphereLight(0xc8ad94, 0x2d241d, 0.68);
   scene.add(hemiLight);
 
-  let envRenderTarget: WebGLRenderTarget | null = null;
-  let hdriActive = false;
-
   const composerHandle: CinematicComposerHandle = createCinematicComposer(
     renderer,
     scene,
@@ -129,34 +128,73 @@ export function createSceneRenderer(
     }
   );
 
-  const loadEnvironmentHDRI = async (url = './env/sunset_forest_2k.hdr'): Promise<boolean> => {
+  const envRenderTargets = new Map<MoodPresetId, WebGLRenderTarget>();
+  let hdriActive = false;
+  let activeEnvId: MoodPresetId | null = null;
+  let envIntensityScale = 1.0;
+  let exposureScale = 1.0;
+
+  // Pre-bake all 3x 1K HDRIs once via one shared PMREMGenerator and immediately dispose raw textures.
+  const loadEnvironmentHDRIs = async (): Promise<number> => {
     const pmrem = new PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
+    const rgbeLoader = new RGBELoader();
 
     try {
-      const rgbeLoader = new RGBELoader();
-      const hdrTexture = await rgbeLoader.loadAsync(url);
-      hdrTexture.mapping = EquirectangularReflectionMapping;
+      const results = await Promise.all(
+        MOOD_PRESET_ORDER.map(async (id) => {
+          const preset = MOOD_PRESETS[id];
+          try {
+            const hdrTexture = await rgbeLoader.loadAsync(preset.hdriUrl);
+            hdrTexture.mapping = EquirectangularReflectionMapping;
+            const rt = pmrem.fromEquirectangular(hdrTexture);
+            hdrTexture.dispose();
+            return { id, rt };
+          } catch (err) {
+            console.warn(`[renderer] Failed to load HDRI for ${id} (${preset.hdriUrl}).`, err);
+            return { id, rt: null };
+          }
+        })
+      );
 
-      const nextTarget = pmrem.fromEquirectangular(hdrTexture);
-      hdrTexture.dispose();
+      for (const { id, rt } of results) {
+        if (!rt) continue;
+        const prev = envRenderTargets.get(id);
+        if (prev) prev.dispose();
+        envRenderTargets.set(id, rt);
+      }
 
-      if (envRenderTarget) envRenderTarget.dispose();
-      envRenderTarget = nextTarget;
-      scene.environment = envRenderTarget.texture;
-      scene.environmentIntensity = 0.88;
-      // Rotate sunset_forest HDRI so its brightest warm disc sits right-rear (+X, -Z), matching sunDir.
-      scene.environmentRotation.set(0, -0.78, 0);
-      hdriActive = true;
-      hemiLight.intensity = 0.26;
-      return true;
-    } catch (err) {
-      console.warn('[renderer] Failed to load HDRI environment; keeping hemisphere fallback.', err);
-      hdriActive = false;
-      return false;
+      hdriActive = envRenderTargets.size > 0;
+      if (hdriActive) {
+        const initial: MoodPresetId = envRenderTargets.has('dusk')
+          ? 'dusk'
+          : (envRenderTargets.keys().next().value as MoodPresetId);
+        setEnvironmentPreset(initial, 1.0);
+        hemiLight.intensity = 0.26;
+      }
+      return envRenderTargets.size;
     } finally {
       pmrem.dispose();
     }
+  };
+
+  const setEnvironmentPreset = (id: MoodPresetId, scale = 1.0) => {
+    envIntensityScale = scale;
+    const rt = envRenderTargets.get(id);
+    if (rt) {
+      if (activeEnvId !== id || scene.environment !== rt.texture) {
+        scene.environment = rt.texture;
+        activeEnvId = id;
+      }
+      const preset = MOOD_PRESETS[id];
+      scene.environmentRotation.set(0, preset.envRotationY, 0);
+      scene.environmentIntensity = preset.envIntensity * envIntensityScale;
+      hdriActive = true;
+    }
+  };
+
+  const setExposureScale = (scale: number) => {
+    exposureScale = scale;
   };
 
   let lastSunKey = '';
@@ -173,12 +211,6 @@ export function createSceneRenderer(
     const sx = mood.sunDir[0] * 32;
     const sy = Math.max(8, mood.sunDir[1] * 36);
     const sz = mood.sunDir[2] * 32;
-    const sunKey = `${sx.toFixed(2)},${sy.toFixed(2)},${sz.toFixed(2)}`;
-    if (lastSunKey && sunKey !== lastSunKey) {
-      renderer.shadowMap.needsUpdate = true;
-    }
-    lastSunKey = sunKey;
-
     sunLight.position.set(sx, sy, sz);
     sunLight.color.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
     sunLight.intensity = hdriActive ? mood.sunIntensity * 1.18 : mood.sunIntensity;
@@ -187,10 +219,18 @@ export function createSceneRenderer(
     hemiLight.groundColor.setRGB(mood.hemiGround.r, mood.hemiGround.g, mood.hemiGround.b);
     hemiLight.intensity = hdriActive ? mood.hemiIntensity * 0.34 : mood.hemiIntensity;
 
-    renderer.toneMappingExposure = mood.exposure;
-    if (enableBloom) {
-      composerHandle.bloomPass.strength = 0.18 + mood.lanternIntensity * 0.04;
+    if (activeEnvId) {
+      scene.environmentIntensity = MOOD_PRESETS[activeEnvId].envIntensity * envIntensityScale;
     }
+
+    renderer.toneMappingExposure = mood.exposure * exposureScale;
+    if (enableBloom) {
+      composerHandle.bloomPass.strength = 0.18 + Math.min(0.14, mood.lanternIntensity * 0.036);
+    }
+
+    // Track sun key without forcing continuous per-frame shadow re-bakes; mood switch triggers once at trough.
+    const sunKey = `${sx.toFixed(1)},${sy.toFixed(1)},${sz.toFixed(1)}`;
+    if (!lastSunKey) lastSunKey = sunKey;
   };
 
   const resize = (w: number, h: number) => {
@@ -240,7 +280,8 @@ export function createSceneRenderer(
   const dispose = () => {
     renderer.render = origRender;
     composerHandle.dispose();
-    envRenderTarget?.dispose();
+    for (const rt of envRenderTargets.values()) rt.dispose();
+    envRenderTargets.clear();
     renderer.dispose();
   };
 
@@ -248,7 +289,9 @@ export function createSceneRenderer(
     renderer,
     scene,
     camera,
-    loadEnvironmentHDRI,
+    loadEnvironmentHDRIs,
+    setEnvironmentPreset,
+    setExposureScale,
     requestShadowUpdate,
     applyMood,
     resize,
