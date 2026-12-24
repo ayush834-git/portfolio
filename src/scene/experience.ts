@@ -1,29 +1,38 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Cache, Euler, Quaternion, Vector3 } from 'three';
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import { computeAxisReadout, dampScalar, sampleRailPose, type AxisTelemetry } from './cameraMath.ts';
+import { ExploreController, type CameraMode } from './controls/exploreController.ts';
 import { computeAdaptiveUiPalette, evaluateMood, type MoodState } from './mood.ts';
-import { createSceneRenderer } from './renderer.ts';
+import { createSceneRenderer, type RenderStats } from './renderer.ts';
 import { createProceduralTextures } from './textures.ts';
 import { buildAtmosphere } from './world/atmosphere.ts';
 import { buildCabin, loadOptionalCabinGLB } from './world/cabin.ts';
 import { buildForest } from './world/forest.ts';
-import { buildTerrain } from './world/terrain.ts';
+import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 
 gsap.registerPlugin(ScrollTrigger);
+
+// Stage 1 locks lighting to Golden Hour (3000K) to match sunset_forest_2k.hdr cohesively.
+const GOLDEN_HOUR_T = 0.5;
 
 export interface FrameUpdate {
   progress: number;
   mood: MoodState;
   telemetry: AxisTelemetry;
+  mode: CameraMode;
+  fps: number;
+  stats: RenderStats;
 }
 
 export interface ExperienceController {
   scrollToProgress: (progress: number) => void;
   setScrollLocked: (locked: boolean) => void;
   setProgressManual: (progress: number) => void;
+  toggleExploreMode: () => CameraMode;
+  getExploreMode: () => CameraMode;
   destroy: () => void;
 }
 
@@ -35,36 +44,29 @@ export function createCabinExperience(
   onReady: () => void,
   onLoadProgress: (pct: number, message: string) => void
 ): ExperienceController {
+  Cache.enabled = true;
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  onLoadProgress(18, 'SYNTH · CEDAR, STONE & PINE BARK PBR');
+  onLoadProgress(12, 'INIT · WEBGL2, N8AO & ACES FILMIC PIPELINE');
   const textures = createProceduralTextures();
-
-  onLoadProgress(42, 'INIT · WEBGL2 & ACES FILMIC PIPELINE');
   const sceneRenderer = createSceneRenderer(canvas, config.sceneOptions.enableBloom);
-  const { scene, camera } = sceneRenderer;
+  const { scene, camera, renderer } = sceneRenderer;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  onLoadProgress(60, 'BUILD · TERRAIN, VALLEY & RIDGE SHADERS');
-  const terrain = buildTerrain(textures);
+  onLoadProgress(24, 'BUILD · TERRAIN, CABIN & FOREST RIGS');
+  const terrain = buildTerrain(textures, maxAniso);
   scene.add(terrain.group);
 
-  onLoadProgress(74, 'BUILD · TIMBER CABIN, PORCH & INTERIOR MAPPING');
-  const cabin = buildCabin(textures);
+  const cabin = buildCabin(textures, maxAniso);
   scene.add(cabin.group);
 
-  // Option 3 upgrade seam: load custom `.glb` cabin only if user configures one later
-  if (config.sceneOptions.cabinModelUrl) {
-    void loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup);
-  }
-
-  onLoadProgress(88, 'SCATTER · DOUGLAS-FIRS, FERNS & ATMOSPHERE');
-  const forest = buildForest(textures);
+  const forest = buildForest(textures, maxAniso);
   scene.add(forest.group);
 
   const atmosphere = buildAtmosphere(textures, cabin.chimneyTopWorld, cabin.lanternWorld);
   scene.add(atmosphere.group);
 
-  // Smooth Lenis virtual scroll wired straight into GSAP ticker
+  // Smooth Lenis virtual scroll wired into GSAP ticker (paused automatically in Explore mode).
   const lenis = new Lenis({
     duration: prefersReducedMotion ? 0.45 : 1.28,
     easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
@@ -76,13 +78,56 @@ export function createCabinExperience(
   let targetProgress = 0;
   let currentProgress = 0;
   let scrollVelocity = 0;
+  let currentMode: CameraMode = 'story';
+  let smoothedFps = 60;
+
+  const rootStyle = document.documentElement.style;
+  const blendVeil = document.getElementById('blend-veil');
+  let lastThemeDark: boolean | null = null;
+
+  const applyThemeTokens = (mood: MoodState) => {
+    const palette = computeAdaptiveUiPalette(mood.themeBlend);
+    rootStyle.setProperty('--ink', palette.ink);
+    rootStyle.setProperty('--ink-muted', palette.inkMuted);
+    rootStyle.setProperty('--accent', palette.accent);
+    rootStyle.setProperty('--hairline', palette.hairline);
+    rootStyle.setProperty('--glass-bg', palette.glassBg);
+    rootStyle.setProperty('--scrim-tint', palette.scrimTop);
+    if (lastThemeDark !== palette.isDark) {
+      lastThemeDark = palette.isDark;
+      document.body.dataset.themeMode = palette.isDark ? 'dark' : 'light';
+    }
+  };
+
+  const goldenMood = evaluateMood(GOLDEN_HOUR_T);
+  applyThemeTokens(goldenMood);
+
+  // Hybrid Story <-> Explore free-roam controller (E key or HUD button).
+  const exploreController = new ExploreController({
+    camera,
+    domElement: canvas,
+    getTerrainHeight: getGroundHeight,
+    scrollController: lenis,
+    bounds: {
+      maxRadius: 21,
+      eyeHeight: 1.65,
+      // Keep visitor outside enclosed cabin body, porch railings & firewood rack.
+      cabinMinX: -3.9,
+      cabinMaxX: 4.25,
+      cabinMinZ: -4.25,
+      cabinMaxZ: 4.55,
+    },
+    onModeChange: (mode) => {
+      currentMode = mode;
+      document.body.classList.toggle('is-exploring', mode === 'explore');
+    },
+  });
 
   lenis.on('scroll', (e) => {
     scrollVelocity = e.velocity;
     ScrollTrigger.update();
   });
 
-  const scrollState = { progress: 0 };
   const scrollTrigger = ScrollTrigger.create({
     trigger: scrollTrack,
     start: 'top top',
@@ -90,11 +135,10 @@ export function createCabinExperience(
     scrub: true,
     onUpdate: (self) => {
       targetProgress = self.progress;
-      scrollState.progress = self.progress;
     },
   });
 
-  // Mouse-look micro-parallax
+  // Subtle mouse-look micro-parallax in Story mode
   let mouseX = 0;
   let mouseY = 0;
   let smoothMouseX = 0;
@@ -112,24 +156,6 @@ export function createCabinExperience(
   };
   window.addEventListener('resize', onResize, { passive: true });
 
-  // Pre-compile shaders & warm frame 0 before lifting curtain
-  const initialMood = evaluateMood(0);
-  sceneRenderer.applyMood(initialMood, config.sceneOptions.fogDensityScale);
-  terrain.updateMood(initialMood);
-  cabin.update(0, initialMood);
-  atmosphere.update(0, 0.016, initialMood);
-
-  const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
-  camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);
-  camera.lookAt(initialPose.target.x, initialPose.target.y, initialPose.target.z);
-  camera.fov = initialPose.fov;
-  camera.updateProjectionMatrix();
-  sceneRenderer.render();
-
-  const blendVeil = document.getElementById('blend-veil');
-  const rootStyle = document.documentElement.style;
-  let lastThemeDark: boolean | null = null;
-
   const lookTarget = new Vector3();
   const rollQuat = new Quaternion();
   const rollEuler = new Euler();
@@ -138,71 +164,74 @@ export function createCabinExperience(
   let elapsed = 0;
   let lastTime = performance.now() / 1000;
   let manualOverride = false;
-
-  const applyThemeTokens = (mood: MoodState) => {
-    const palette = computeAdaptiveUiPalette(mood.themeBlend);
-    rootStyle.setProperty('--ink', palette.ink);
-    rootStyle.setProperty('--ink-muted', palette.inkMuted);
-    rootStyle.setProperty('--accent', palette.accent);
-    rootStyle.setProperty('--hairline', palette.hairline);
-    rootStyle.setProperty('--glass-bg', palette.glassBg);
-    rootStyle.setProperty('--scrim-tint', palette.scrimTop);
-    if (lastThemeDark !== palette.isDark) {
-      lastThemeDark = palette.isDark;
-      document.body.dataset.themeMode = palette.isDark ? 'dark' : 'light';
-    }
-  };
+  let destroyed = false;
+  let tickerAttached = false;
 
   const tickerFn = (timeSec: number) => {
-    lenis.raf(timeSec * 1000);
+    if (destroyed) return;
     const dt = Math.min(0.05, Math.max(0.001, timeSec - lastTime));
     lastTime = timeSec;
     elapsed += dt;
 
-    const dampFactor = prefersReducedMotion ? 16 : 6.2;
-    if (!manualOverride) {
-      currentProgress = dampScalar(currentProgress, targetProgress, dampFactor, dt);
-    }
-    smoothMouseX = dampScalar(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt);
-    smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
-    scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
+    const instFps = 1 / dt;
+    smoothedFps = smoothedFps * 0.92 + instFps * 0.08;
 
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    const pose = sampleRailPose(currentProgress, aspect);
-    const mood = evaluateMood(currentProgress);
+    const mood = goldenMood;
+    let pose = sampleRailPose(currentProgress, aspect);
+
+    if (exploreController.isExploring()) {
+      exploreController.update(dt);
+      pose = {
+        ...pose,
+        position: {
+          x: camera.position.x,
+          y: camera.position.y,
+          z: camera.position.z,
+        },
+      };
+    } else {
+      lenis.raf(timeSec * 1000);
+      const dampFactor = prefersReducedMotion ? 16 : 6.2;
+      if (!manualOverride) {
+        currentProgress = dampScalar(currentProgress, targetProgress, dampFactor, dt);
+      }
+      smoothMouseX = dampScalar(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt);
+      smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
+      scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
+
+      pose = sampleRailPose(currentProgress, aspect);
+
+      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * 0.08;
+      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * 0.05;
+      camera.position.set(
+        pose.position.x + smoothMouseX * 0.42 + breatheX,
+        pose.position.y - smoothMouseY * 0.24 + breatheY,
+        pose.position.z
+      );
+      lookTarget.set(
+        pose.target.x + smoothMouseX * 0.28,
+        pose.target.y - smoothMouseY * 0.16,
+        pose.target.z
+      );
+      camera.lookAt(lookTarget);
+
+      if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
+        rollEuler.set(0, 0, (pose.rollDeg * Math.PI) / 180);
+        rollQuat.setFromAxisAngle(zAxis, rollEuler.z);
+        camera.quaternion.multiply(rollQuat);
+      }
+
+      const velocityKick = prefersReducedMotion ? 0 : Math.min(2.6, Math.abs(scrollVelocity) * 0.032);
+      const nextFov = pose.fov + velocityKick;
+      if (Math.abs(camera.fov - nextFov) > 0.02) {
+        camera.fov = dampScalar(camera.fov, nextFov, 9.0, dt);
+        camera.updateProjectionMatrix();
+      }
+    }
+
     const telemetry = computeAxisReadout(currentProgress, pose);
 
-    // Layer subtle mouse-look + breathing handheld micro-motion on top of spline pose
-    const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * 0.08;
-    const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * 0.05;
-    camera.position.set(
-      pose.position.x + smoothMouseX * 0.42 + breatheX,
-      pose.position.y - smoothMouseY * 0.24 + breatheY,
-      pose.position.z
-    );
-    lookTarget.set(
-      pose.target.x + smoothMouseX * 0.28,
-      pose.target.y - smoothMouseY * 0.16,
-      pose.target.z
-    );
-    camera.lookAt(lookTarget);
-
-    // Apply Steadicam Dutch roll strictly during axis-switch transitions
-    if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
-      rollEuler.set(0, 0, (pose.rollDeg * Math.PI) / 180);
-      rollQuat.setFromAxisAngle(zAxis, rollEuler.z);
-      camera.quaternion.multiply(rollQuat);
-    }
-
-    // Subtle velocity dolly-FOV kick
-    const velocityKick = prefersReducedMotion ? 0 : Math.min(2.6, Math.abs(scrollVelocity) * 0.032);
-    const nextFov = pose.fov + velocityKick;
-    if (Math.abs(camera.fov - nextFov) > 0.02) {
-      camera.fov = dampScalar(camera.fov, nextFov, 9.0, dt);
-      camera.updateProjectionMatrix();
-    }
-
-    // Update all unified world & mood shaders
     sceneRenderer.applyMood(mood, config.sceneOptions.fogDensityScale);
     terrain.updateMood(mood);
     cabin.update(elapsed, mood);
@@ -211,21 +240,84 @@ export function createCabinExperience(
     applyThemeTokens(mood);
 
     if (blendVeil) {
-      blendVeil.style.opacity = (telemetry.blendPulse * 0.26).toFixed(3);
+      blendVeil.style.opacity = exploreController.isExploring()
+        ? '0'
+        : (telemetry.blendPulse * 0.22).toFixed(3);
     }
 
-    sceneRenderer.render();
-    onFrame({ progress: currentProgress, mood, telemetry });
+    sceneRenderer.render(dt);
+    const stats = sceneRenderer.getStats();
+
+    (window as unknown as Record<string, unknown>).__CABIN_DEBUG__ = {
+      mode: currentMode,
+      progress: Number(currentProgress.toFixed(3)),
+      fps: Math.round(smoothedFps),
+      drawCalls: stats.drawCalls,
+      triangles: stats.triangles,
+      geometries: stats.geometries,
+      textures: stats.textures,
+      camera: {
+        x: Number(camera.position.x.toFixed(2)),
+        y: Number(camera.position.y.toFixed(2)),
+        z: Number(camera.position.z.toFixed(2)),
+      },
+    };
+
+    onFrame({
+      progress: currentProgress,
+      mood,
+      telemetry,
+      mode: currentMode,
+      fps: smoothedFps,
+      stats,
+    });
   };
 
-  gsap.ticker.add(tickerFn);
-  gsap.ticker.lagSmoothing(0);
+  // Await HDRI + all scanned 2K PBR maps + all 4 Meshopt GLB props before hiding Preloader.
+  const bootstrapAssets = async () => {
+    onLoadProgress(38, 'LOAD · SUNSET_FOREST 2K HDRI ENVIRONMENT');
+    await sceneRenderer.loadEnvironmentHDRI('./env/sunset_forest_2k.hdr');
+    if (destroyed) return;
 
-  onLoadProgress(100, 'READY · TRAILHEAD');
-  // Yield one tick so curtain transition animates crisply
-  requestAnimationFrame(() => onReady());
+    onLoadProgress(68, 'LOAD · SCANNED 2K PBR & MESHOPT CC0 PROPS');
+    const loads: Array<Promise<unknown>> = [terrain.ready, cabin.ready, forest.ready];
+    if (config.sceneOptions.cabinModelUrl) {
+      loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
+    }
+    await Promise.all(loads);
+    if (destroyed) return;
+
+    onLoadProgress(92, 'COMPILE · GOLDEN-HOUR SHADERS & N8AO');
+    sceneRenderer.applyMood(goldenMood, config.sceneOptions.fogDensityScale);
+    terrain.updateMood(goldenMood);
+    cabin.update(0, goldenMood);
+    atmosphere.update(0, 0.016, goldenMood);
+
+    const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
+    camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);
+    camera.lookAt(initialPose.target.x, initialPose.target.y, initialPose.target.z);
+    camera.fov = initialPose.fov;
+    camera.updateProjectionMatrix();
+    renderer.compile(scene, camera);
+    sceneRenderer.render(0.016);
+
+    lastTime = performance.now() / 1000;
+    gsap.ticker.add(tickerFn);
+    gsap.ticker.lagSmoothing(0);
+    tickerAttached = true;
+
+    onLoadProgress(100, 'READY · GOLDEN-HOUR CLEARING');
+    requestAnimationFrame(() => {
+      if (!destroyed) onReady();
+    });
+  };
+
+  void bootstrapAssets();
 
   const scrollToProgress = (progress: number) => {
+    if (exploreController.isExploring()) {
+      exploreController.setMode('story');
+    }
     manualOverride = false;
     const clamped = Math.max(0, Math.min(1, progress));
     const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
@@ -241,35 +333,49 @@ export function createCabinExperience(
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
-      lenis.start();
+      if (!exploreController.isExploring()) lenis.start();
     }
   };
 
   const setProgressManual = (progress: number) => {
+    if (exploreController.isExploring()) {
+      exploreController.setMode('story');
+    }
     manualOverride = true;
     const clamped = Math.max(0, Math.min(1, progress));
     currentProgress = clamped;
     targetProgress = clamped;
-    const immediateMood = evaluateMood(clamped);
-    applyThemeTokens(immediateMood);
+    applyThemeTokens(goldenMood);
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const pose = sampleRailPose(clamped, aspect);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
     camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     camera.fov = pose.fov;
     camera.updateProjectionMatrix();
-    sceneRenderer.applyMood(immediateMood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(immediateMood);
-    cabin.update(elapsed, immediateMood);
-    atmosphere.update(elapsed, 0.016, immediateMood);
-    sceneRenderer.render();
-    onFrame({ progress: clamped, mood: immediateMood, telemetry: computeAxisReadout(clamped, pose) });
+    sceneRenderer.applyMood(goldenMood, config.sceneOptions.fogDensityScale);
+    terrain.updateMood(goldenMood);
+    cabin.update(elapsed, goldenMood);
+    atmosphere.update(elapsed, 0.016, goldenMood);
+    sceneRenderer.render(0.016);
+    onFrame({
+      progress: clamped,
+      mood: goldenMood,
+      telemetry: computeAxisReadout(clamped, pose),
+      mode: currentMode,
+      fps: smoothedFps,
+      stats: sceneRenderer.getStats(),
+    });
   };
 
+  const toggleExploreMode = (): CameraMode => exploreController.toggleMode();
+  const getExploreMode = (): CameraMode => exploreController.getMode();
+
   const destroy = () => {
-    gsap.ticker.remove(tickerFn);
+    destroyed = true;
+    if (tickerAttached) gsap.ticker.remove(tickerFn);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('resize', onResize);
+    exploreController.dispose();
     scrollTrigger.kill();
     lenis.destroy();
     terrain.dispose();
@@ -280,5 +386,12 @@ export function createCabinExperience(
     sceneRenderer.dispose();
   };
 
-  return { scrollToProgress, setScrollLocked, setProgressManual, destroy };
+  return {
+    scrollToProgress,
+    setScrollLocked,
+    setProgressManual,
+    toggleExploreMode,
+    getExploreMode,
+    destroy,
+  };
 }

@@ -6,15 +6,23 @@ export class Hud {
   private readonly statusText: HTMLElement | null;
   private readonly telemetryEl: HTMLElement | null;
   private readonly railFill: HTMLElement | null;
+  private readonly exploreBtn: HTMLButtonElement | null;
+  private readonly exploreHint: HTMLElement | null;
   private readonly railButtons = new Map<string, HTMLButtonElement>();
   private readonly navButtons = new Map<string, HTMLButtonElement>();
   private lastChapterId = '';
   private lastTelemetryKey = '';
+  private lastMode = '';
 
-  constructor(config: PortfolioConfig, onNavigate: (anchorProgress: number) => void) {
+  constructor(
+    config: PortfolioConfig,
+    onNavigate: (anchorProgress: number) => void,
+    onToggleExplore?: () => void
+  ) {
     const topbar = document.getElementById('hud-topbar');
     const rail = document.getElementById('hud-rail');
     this.telemetryEl = document.getElementById('hud-telemetry');
+    this.exploreHint = document.getElementById('explore-hint');
 
     if (topbar) {
       const navButtonsHtml = CHAPTERS.slice(1)
@@ -31,10 +39,13 @@ export class Hud {
         </button>
         <div class="hud-center-status" aria-hidden="true">
           <span class="hud-dot"></span>
-          <span id="hud-status-text">01 / APPROACH · DAWN MIST</span>
+          <span id="hud-status-text">01 / APPROACH · GOLDEN HOUR</span>
         </div>
         <nav class="hud-nav" aria-label="Primary sections">
           ${navButtonsHtml}
+          <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
+            Explore
+          </button>
         </nav>
       `;
 
@@ -46,6 +57,10 @@ export class Hud {
           this.navButtons.set(ch.id, btn);
         }
       }
+      this.exploreBtn = topbar.querySelector<HTMLButtonElement>('#hud-explore-toggle');
+      this.exploreBtn?.addEventListener('click', () => onToggleExplore?.());
+    } else {
+      this.exploreBtn = null;
     }
 
     if (rail) {
@@ -81,6 +96,19 @@ export class Hud {
 
   public update(frame: FrameUpdate): void {
     const ch = getActiveChapter(frame.progress);
+    const exploring = frame.mode === 'explore';
+
+    if (this.lastMode !== frame.mode) {
+      this.lastMode = frame.mode;
+      if (this.exploreBtn) {
+        this.exploreBtn.textContent = exploring ? 'Story' : 'Explore';
+        this.exploreBtn.setAttribute('aria-pressed', String(exploring));
+        this.exploreBtn.classList.toggle('is-active', exploring);
+      }
+      if (this.exploreHint) {
+        this.exploreHint.hidden = !exploring;
+      }
+    }
 
     if (this.railFill) {
       this.railFill.style.height = `${(frame.progress * 100).toFixed(1)}%`;
@@ -99,7 +127,9 @@ export class Hud {
 
     if (this.statusText) {
       const idx = String(CHAPTERS.findIndex((c) => c.id === ch.id) + 1).padStart(2, '0');
-      const next = `${idx} / ${ch.title.toUpperCase()} · ${frame.mood.label.toUpperCase()}`;
+      const next = exploring
+        ? 'FREE ROAM · GOLDEN HOUR CLEARING'
+        : `${idx} / ${ch.title.toUpperCase()} · ${frame.mood.label.toUpperCase()}`;
       if (this.statusText.textContent !== next) {
         this.statusText.textContent = next;
       }
@@ -107,10 +137,21 @@ export class Hud {
 
     if (this.telemetryEl) {
       const t = frame.telemetry;
-      const key = `${t.axisCode}-${t.elevationM}-${t.headingDeg}-${t.progressPct}`;
+      const fpsInt = Math.round(frame.fps);
+      const key = `${frame.mode}-${t.axisCode}-${t.elevationM}-${t.headingDeg}-${t.progressPct}-${fpsInt}`;
       if (key !== this.lastTelemetryKey) {
         this.lastTelemetryKey = key;
-        this.telemetryEl.innerHTML = `
+        this.telemetryEl.innerHTML = exploring
+          ? `
+          <span><strong>FREE ROAM</strong></span>
+          <span class="hud-sep">·</span>
+          <span>Y ${t.elevationM.toFixed(1)}M</span>
+          <span class="hud-sep">·</span>
+          <span>HDG ${String(t.headingDeg).padStart(3, '0')}°</span>
+          <span class="hud-sep">·</span>
+          <span>${fpsInt} FPS</span>
+        `
+          : `
           <span><strong>${t.axisLabel}</strong></span>
           <span class="hud-sep">·</span>
           <span>Y ${t.elevationM.toFixed(1)}M</span>

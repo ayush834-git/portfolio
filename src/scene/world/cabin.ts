@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  Box3,
   BoxGeometry,
   Color,
   CylinderGeometry,
@@ -14,8 +15,12 @@ import {
   ShaderMaterial,
   Shape,
   SphereGeometry,
+  Texture,
   Vector3,
 } from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodState } from '../mood.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
@@ -25,6 +30,7 @@ export interface CabinRig {
   anchorGroup: Group;
   chimneyTopWorld: Vector3;
   lanternWorld: Vector3;
+  ready: Promise<void>;
   update: (time: number, mood: MoodState) => void;
   dispose: () => void;
 }
@@ -121,29 +127,31 @@ function createInteriorWindowMaterial(variant: number): ShaderMaterial {
         float silhouette = 1.0;
         if (isBack > 0.5) {
           if (uVariant < 0.5) {
-            float shelves = step(0.14, abs(fract(hit.y * 5.2) - 0.5));
-            float books = step(0.35, hash(vec2(floor(hit.x * 20.0), floor(hit.y * 5.2))));
-            float shelfArea = step(-0.42, hit.x) * step(hit.x, 0.08) * step(-0.42, hit.y) * step(hit.y, 0.36);
-            silhouette = mix(1.0, mix(0.28, 0.55, shelves * books), shelfArea);
+            // Soft out-of-focus bookshelf bands behind frosted/warm glass
+            float shelves = 0.68 + 0.32 * smoothstep(0.06, 0.18, abs(fract(hit.y * 4.5) - 0.5));
+            float books = 0.78 + 0.22 * hash(vec2(floor(hit.x * 16.0), floor(hit.y * 4.5)));
+            float shelfArea = smoothstep(-0.46, -0.34, hit.x) * smoothstep(0.14, 0.02, hit.x)
+                            * smoothstep(-0.46, -0.34, hit.y) * smoothstep(0.42, 0.28, hit.y);
+            silhouette = mix(1.0, 0.58 * shelves * books, shelfArea);
           } else {
-            // Brass lamp shade glow cone & subtle desk line
-            float shade = smoothstep(0.08, 0.02, length(vec2((hit.x - lampCenter.x) * 1.2, hit.y - lampCenter.y - 0.08)));
-            room += vec3(1.85, 1.28, 0.65) * shade * 1.2;
-            float desk = step(hit.y, -0.22) * step(-0.35, hit.x) * step(hit.x, 0.38);
-            silhouette = mix(1.0, 0.34, desk);
+            // Brass lamp shade glow cone & soft desk horizon
+            float shade = smoothstep(0.12, 0.015, length(vec2((hit.x - lampCenter.x) * 1.15, hit.y - lampCenter.y - 0.08)));
+            room += vec3(1.15, 0.72, 0.32) * shade * 0.85;
+            float desk = smoothstep(-0.18, -0.26, hit.y) * smoothstep(-0.42, -0.30, hit.x) * smoothstep(0.44, 0.32, hit.x);
+            silhouette = mix(1.0, 0.62, desk);
           }
         }
 
-        vec3 warmBounce = vec3(1.38, 0.78, 0.32) * (0.28 + 1.35 * lampFalloff) * silhouette * flicker;
-        // Soft edge AO near frame
-        float edgeAO = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x)
-                     * smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-        vec3 interior = (room * 0.45 + warmBounce) * uGlow * (0.68 + 0.32 * edgeAO);
+        vec3 warmBounce = vec3(1.18, 0.62, 0.24) * (0.24 + 1.05 * lampFalloff) * silhouette * flicker;
+        // Soft edge AO near frame + curtain-like corner warmth
+        float edgeAO = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x)
+                     * smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+        vec3 interior = (room * 0.42 + warmBounce * 0.78) * uGlow * (0.58 + 0.42 * edgeAO);
 
         // Glass Fresnel reflecting cool sky/twilight exterior (clamp avoids pow(0) NaN!)
         vec3 V = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(max(1.0 - max(dot(normalize(vWorldNormal), V), 0.0), 0.0001), 3.0);
-        vec3 finalCol = mix(interior, uSkyTint * 0.7, fresnel * 0.42);
+        vec3 finalCol = mix(interior, uSkyTint * 0.72, fresnel * 0.46);
 
         gl_FragColor = vec4(clamp(finalCol, 0.0, 5.0), 1.0);
       }
@@ -194,13 +202,59 @@ function addMullionedWindow(
   parent.add(win);
 }
 
-/** Option 3 upgrade hook: swap procedural cabin with a Blender `.glb` seamlessly */
+async function createMeshoptGLTFLoader(): Promise<GLTFLoader> {
+  const { GLTFLoader: Loader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const loader = new Loader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return loader;
+}
+
+async function loadMeshoptProp(url: string, loader: GLTFLoader): Promise<Group | null> {
+  try {
+    const gltf = await loader.loadAsync(url);
+    const root = gltf.scene;
+    ensureAoUvOnObject(root);
+    root.traverse((child) => {
+      if ((child as Mesh).isMesh) {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      }
+    });
+    return root;
+  } catch (err) {
+    console.warn(`[cabin] Failed to load CC0 prop ${url}.`, err);
+    return null;
+  }
+}
+
+/** Scales and aligns a loaded prop so its bounding-box anchor sits cleanly flush. */
+function fitPropToTargetHeight(
+  obj: Group,
+  targetHeight: number,
+  align: 'bottom' | 'top' = 'bottom'
+): { width: number; height: number; depth: number } {
+  obj.updateMatrixWorld(true);
+  const rawBox = new Box3().setFromObject(obj);
+  const rawSize = rawBox.getSize(new Vector3());
+  const scale = rawSize.y > 0.0001 ? targetHeight / rawSize.y : 1;
+  obj.scale.setScalar(scale);
+  obj.updateMatrixWorld(true);
+
+  const box = new Box3().setFromObject(obj);
+  const center = box.getCenter(new Vector3());
+  const size = box.getSize(new Vector3());
+  const yShift = align === 'top' ? -box.max.y : -box.min.y;
+  obj.position.set(-center.x, yShift, -center.z);
+  return { width: size.x, height: size.y, depth: size.z };
+}
+
+/** Option 3 upgrade hook: swap procedural cabin with a Meshopt/Blender `.glb` seamlessly */
 export async function loadOptionalCabinGLB(url: string, anchorGroup: Group): Promise<boolean> {
   try {
-    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-    const loader = new GLTFLoader();
+    const loader = await createMeshoptGLTFLoader();
     const gltf = await loader.loadAsync(url);
     anchorGroup.clear();
+    ensureAoUvOnObject(gltf.scene);
     gltf.scene.traverse((child) => {
       if ((child as Mesh).isMesh) {
         child.castShadow = true;
@@ -210,12 +264,47 @@ export async function loadOptionalCabinGLB(url: string, anchorGroup: Group): Pro
     anchorGroup.add(gltf.scene);
     return true;
   } catch (err) {
-    console.warn('[cabin] Optional GLB cabin failed to load; keeping procedural cabin.', err);
+    console.warn('[cabin] Optional GLB cabin failed to load; keeping upgraded cabin.', err);
     return false;
   }
 }
 
-export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
+function applyRepeatVariant(
+  target: MeshStandardMaterial,
+  source: MeshStandardMaterial,
+  rx: number,
+  ry: number,
+  clonedTextures: Texture[],
+  tintHex?: string
+): void {
+  const cloneTex = (t: Texture | null): Texture | null => {
+    if (!t) return null;
+    const c = t.clone();
+    c.repeat.set(rx, ry);
+    c.needsUpdate = true;
+    clonedTextures.push(c);
+    return c;
+  };
+  const map = cloneTex(source.map);
+  const normalMap = cloneTex(source.normalMap);
+  const arm = cloneTex(source.roughnessMap);
+  if (map) {
+    target.map = map;
+    target.color.set(tintHex ?? '#ffffff');
+  }
+  if (normalMap) target.normalMap = normalMap;
+  if (arm) {
+    target.aoMap = arm;
+    target.roughnessMap = arm;
+    target.metalnessMap = arm;
+  }
+  target.needsUpdate = true;
+}
+
+export function buildCabin(
+  textures: ProceduralTextureLibrary,
+  maxAnisotropy = 8
+): CabinRig {
   const group = new Group();
   group.name = 'cabin-root';
   const groundY = getGroundHeight(0, 0);
@@ -225,35 +314,41 @@ export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
   anchorGroup.name = 'cabin-anchor';
   group.add(anchorGroup);
 
-  const cedarMat = new MeshStandardMaterial({
-    map: textures.cedarSiding.map,
-    bumpMap: textures.cedarSiding.bumpMap,
-    bumpScale: 0.045,
-    roughnessMap: textures.cedarSiding.roughnessMap,
-    roughness: 0.86,
-    metalness: 0.02,
+  const clonedTextures: Texture[] = [];
+
+  const planksPbr = createPbrMaterial({
+    slug: 'weathered_brown_planks',
+    basePath: './textures',
+    repeat: [2.4, 1.4],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.15,
+    normalScale: 1.2,
+    fallbackColor: '#6b4d34',
   });
+  const cedarMat = planksPbr.material;
 
   const deckMat = new MeshStandardMaterial({
-    map: textures.porchDeck.map,
-    bumpMap: textures.porchDeck.bumpMap,
-    bumpScale: 0.04,
-    roughnessMap: textures.porchDeck.roughnessMap,
-    roughness: 0.9,
-    metalness: 0.02,
+    color: new Color('#5e432d'),
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.2,
   });
+  deckMat.normalScale.set(1.15, 1.15);
 
+  // Milled dark-stained timber for door, porch posts, balusters, truss & Adirondack chair
+  // (keeps rough knotted_pine_bark strictly on forest trunks & firewood logs).
   const beamMat = new MeshStandardMaterial({
-    color: new Color('#553b27'),
-    map: textures.cedarSiding.map,
-    bumpMap: textures.cedarSiding.bumpMap,
-    bumpScale: 0.035,
-    roughness: 0.84,
-    metalness: 0.02,
+    color: new Color('#583d29'),
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.12,
   });
+  beamMat.normalScale.set(0.88, 0.88);
 
   const trimMat = new MeshStandardMaterial({
-    color: new Color('#2c332c'),
+    color: new Color('#262b26'),
     roughness: 0.72,
     metalness: 0.06,
   });
@@ -273,29 +368,40 @@ export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
     metalness: 0.02,
   });
 
-  const makeStoneMat = (rx: number, ry: number) => {
-    const map = textures.stoneWall.map.clone();
-    map.repeat.set(rx, ry);
-    map.needsUpdate = true;
-    const bumpMap = textures.stoneWall.bumpMap.clone();
-    bumpMap.repeat.set(rx, ry);
-    bumpMap.needsUpdate = true;
-    const roughnessMap = textures.stoneWall.roughnessMap.clone();
-    roughnessMap.repeat.set(rx, ry);
-    roughnessMap.needsUpdate = true;
-    return new MeshStandardMaterial({
-      map,
-      bumpMap,
-      bumpScale: 0.085,
-      roughnessMap,
-      roughness: 0.96,
-      metalness: 0.01,
+  const stonePbr = createPbrMaterial({
+    slug: 'rock_wall_02',
+    basePath: './textures',
+    repeat: [2.8, 0.75],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.2,
+    normalScale: 1.35,
+    fallbackColor: '#66615a',
+  });
+  const stonePlinthMat = stonePbr.material;
+
+  const makeStoneVariant = () => {
+    const m = new MeshStandardMaterial({
+      color: new Color('#66615a'),
+      roughness: 1.0,
+      metalness: 0.0,
+      aoMapIntensity: 1.2,
     });
+    m.normalScale.set(1.35, 1.35);
+    return m;
   };
-  const stonePlinthMat = makeStoneMat(2.8, 0.52);
-  const stonePierMat = makeStoneMat(0.62, 0.62);
-  const stoneChimneyMat = makeStoneMat(0.75, 2.85);
-  const stoneCapMat = makeStoneMat(0.85, 0.4);
+  const stonePierMat = makeStoneVariant();
+  const stoneChimneyMat = makeStoneVariant();
+  const stoneCapMat = makeStoneVariant();
+
+  const pbrReady = Promise.all([planksPbr.ready, stonePbr.ready]).then(() => {
+    applyRepeatVariant(deckMat, cedarMat, 3.2, 1.4, clonedTextures, '#d6c0a8');
+    applyRepeatVariant(beamMat, cedarMat, 1.6, 1.0, clonedTextures, '#7b5c43');
+    applyRepeatVariant(stonePierMat, stonePlinthMat, 0.65, 0.65, clonedTextures);
+    applyRepeatVariant(stoneChimneyMat, stonePlinthMat, 0.8, 2.8, clonedTextures);
+    applyRepeatVariant(stoneCapMat, stonePlinthMat, 0.9, 0.4, clonedTextures);
+  });
 
   const winMatLeft = createInteriorWindowMaterial(0.0);
   const winMatRight = createInteriorWindowMaterial(1.0);
@@ -713,6 +819,107 @@ export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
   }
   anchorGroup.add(rack);
 
+  const propsGroup = new Group();
+  propsGroup.name = 'cc0-stage1-props';
+  group.add(propsGroup);
+
+  const loadProps = async () => {
+    const gltfLoader = await createMeshoptGLTFLoader();
+    const [lanternGlb, stoolGlb, fernGlb, rocksGlb] = await Promise.all([
+      loadMeshoptProp('./models/Lantern_01.glb', gltfLoader),
+      loadMeshoptProp('./models/wooden_stool_01.glb', gltfLoader),
+      loadMeshoptProp('./models/fern_02.glb', gltfLoader),
+      loadMeshoptProp('./models/rock_moss_set_01.glb', gltfLoader),
+    ]);
+
+    // 1. Replace blocky hanging lantern housing with photographed Poly Haven Lantern_01.glb
+    if (lanternGlb) {
+      hood.visible = false;
+      baseCap.visible = false;
+      glassCore.scale.setScalar(0.55);
+      glassCore.position.y = -0.68;
+      const lanternWrap = new Group();
+      lanternWrap.position.y = -0.46;
+      fitPropToTargetHeight(lanternGlb, 0.44, 'top');
+      lanternWrap.add(lanternGlb);
+      lanternPivot.add(lanternWrap);
+    }
+
+    // 2. Replace primitive porch stool with Poly Haven wooden_stool_01.glb + flush ceramic mug
+    if (stoolGlb) {
+      stool.visible = false;
+      const warmTint = new Color('#c2a586');
+      stoolGlb.traverse((child) => {
+        const mesh = child as Mesh;
+        if (mesh.isMesh && mesh.material instanceof MeshStandardMaterial) {
+          mesh.material.color.multiply(warmTint);
+          mesh.material.roughness = Math.min(1, mesh.material.roughness * 1.08);
+        }
+      });
+      const stoolWrap = new Group();
+      stoolWrap.position.set(-1.38, deckY + 0.07, frontWallZ + 1.46);
+      stoolWrap.rotation.y = 0.35;
+      const fitted = fitPropToTargetHeight(stoolGlb, 0.44, 'bottom');
+      stoolWrap.add(stoolGlb);
+
+      const mugClone = mug.clone();
+      mugClone.position.set(-0.04, fitted.height + 0.0475, 0.02);
+      stoolWrap.add(mugClone);
+      propsGroup.add(stoolWrap);
+    }
+
+    // 3. Hero fern_02.glb clumps hugging porch plinth, steps, and trail edges
+    if (fernGlb) {
+      const fernSpots: Array<[number, number, number, number]> = [
+        [-3.95, 2.95, 0.56, 0.4],
+        [-4.25, 1.35, 0.48, 1.9],
+        [3.85, 2.6, 0.62, 2.5],
+        [4.15, 0.85, 0.52, 0.8],
+        [-2.75, 4.95, 0.5, 1.2],
+        [1.95, 4.85, 0.58, 3.4],
+        [-3.3, 5.85, 0.64, 0.7],
+        [3.55, 6.2, 0.55, 4.1],
+        [-1.85, 8.2, 0.54, 2.2],
+        [2.65, 8.8, 0.6, 5.0],
+      ];
+      for (const [fx, fz, h, rotY] of fernSpots) {
+        const wrapper = new Group();
+        const clone = fernGlb.clone(true);
+        fitPropToTargetHeight(clone, h, 'bottom');
+        wrapper.add(clone);
+        wrapper.position.set(fx, getGroundHeight(fx, fz) - groundY - 0.02, fz);
+        wrapper.rotation.y = rotY;
+        propsGroup.add(wrapper);
+      }
+    }
+
+    // 4. Hero mossy rock sets anchoring porch corners, chimney base, and clearing edge
+    if (rocksGlb) {
+      const rockSpots: Array<[number, number, number, number]> = [
+        [-4.6, 4.2, 0.68, 0.5],
+        [4.7, 3.6, 0.74, 2.1],
+        [4.55, -2.2, 0.82, 3.6],
+        [-5.2, -1.6, 0.72, 1.4],
+        [2.85, 6.9, 0.48, 0.9],
+        [-3.45, 7.6, 0.52, 4.4],
+      ];
+      for (const [rx, rz, h, rotY] of rockSpots) {
+        const wrapper = new Group();
+        const clone = rocksGlb.clone(true);
+        fitPropToTargetHeight(clone, h, 'bottom');
+        wrapper.add(clone);
+        wrapper.position.set(rx, getGroundHeight(rx, rz) - groundY - 0.06, rz);
+        wrapper.rotation.y = rotY;
+        propsGroup.add(wrapper);
+      }
+    }
+  };
+
+  // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
+  ensureAoUvOnObject(anchorGroup);
+
+  const ready = Promise.all([pbrReady, loadProps()]).then(() => undefined);
+
   const chimneyTopWorld = new Vector3(bodyW / 2 - 0.15, groundY + deckY + wallH + ridgeExtra + 1.38, bodyZ - 0.9);
   const lanternWorld = new Vector3(0.18, groundY + deckY + wallH - 0.72, frontWallZ + 1.15);
 
@@ -722,18 +929,18 @@ export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
     lanternPivot.rotation.x = Math.cos(time * 0.92) * 0.018;
 
     const flicker = 0.92 + 0.08 * Math.sin(time * 5.8) * Math.sin(time * 2.9 + 1.1);
-    // Keep gentle warm amber bounce on underside porch rafters even during Dawn/Morning
-    lanternLight.intensity = (0.75 + mood.lanternIntensity * 4.4) * flicker;
-    doorLight.intensity = (0.4 + mood.doorLightIntensity * 2.0) * flicker;
+    // Warm amber bounce on underside porch rafters matching golden-hour mood
+    lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker;
+    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker;
 
-    const glowScale = 0.45 + mood.lanternIntensity * 0.72;
-    glassMat.color.setRGB(2.6 * glowScale, 1.55 * glowScale, 0.62 * glowScale);
+    const glowScale = 0.5 + mood.lanternIntensity * 0.72;
+    glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
     wedgeMat.opacity = Math.min(0.22, mood.doorLightIntensity * 0.062);
 
     const skyTint = new Color(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
       mat.uniforms.uTime!.value = time;
-      mat.uniforms.uGlow!.value = mood.windowGlow * 1.12;
+      mat.uniforms.uGlow!.value = mood.windowGlow * 0.86;
       mat.uniforms.uSkyTint!.value.copy(skyTint);
     }
   };
@@ -743,14 +950,17 @@ export function buildCabin(textures: ProceduralTextureLibrary): CabinRig {
       const m = obj as Mesh;
       if (m.geometry) m.geometry.dispose();
     });
+    for (const tex of clonedTextures) tex.dispose();
+    planksPbr.dispose();
+    stonePbr.dispose();
     for (const mat of [
-      cedarMat, deckMat, beamMat, trimMat, ironMat, shingleMat,
-      stonePlinthMat, stonePierMat, stoneChimneyMat, stoneCapMat,
+      deckMat, beamMat, trimMat, ironMat, shingleMat,
+      stonePierMat, stoneChimneyMat, stoneCapMat,
       winMatLeft, winMatRight, winMatSide, wedgeMat, glassMat, logMat, logEndMat,
     ]) {
       mat.dispose();
     }
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, ready, update, dispose };
 }

@@ -1,0 +1,22 @@
+{
+  "weathered_brown_planks": {
+    "diffuse": "/textures/weathered_brown_planks/diffuse.jpg",
+    "nor_gl": "/textures/weathered_brown_planks/nor_gl.jpg",
+    "arm": "/textures/weathered_brown_planks/arm.jpg"
+  },
+  "rock_wall_02": {
+    "diffuse": "/textures/rock_wall_02/diffuse.jpg",
+    "nor_gl": "/textures/rock_wall_02/nor_gl.jpg",
+    "arm": "/textures/rock_wall_02/arm.jpg"
+  },
+  "forest_leaves_02": {
+    "diffuse": "/textures/forest_leaves_02/diffuse.jpg",
+    "nor_gl": "/textures/forest_leaves_02/nor_gl.jpg",
+    "arm": "/textures/forest_leaves_02/arm.jpg"
+  },
+  "knotted_pine_bark": {
+    "diffuse": "/textures/knotted_pine_bark/diffuse.jpg",
+    "nor_gl": "/textures/knotted_pine_bark/nor_gl.jpg",
+    "arm": "/textures/knotted_pine_bark/arm.jpg"
+  }
+}

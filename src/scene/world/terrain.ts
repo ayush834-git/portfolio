@@ -5,12 +5,12 @@ import {
   Float32BufferAttribute,
   Group,
   Mesh,
-  MeshStandardMaterial,
   PlaneGeometry,
   ShaderMaterial,
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
+import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 
 /** Winding dirt trail center X as a function of Z (+Z approaches cabin porch stairs) */
@@ -48,6 +48,7 @@ export function getGroundHeight(x: number, z: number): number {
 
 export interface TerrainRig {
   group: Group;
+  ready: Promise<void>;
   updateMood: (mood: MoodState) => void;
   dispose: () => void;
 }
@@ -144,7 +145,10 @@ function createRidgeRing(
   return { mesh, material };
 }
 
-export function buildTerrain(textures: ProceduralTextureLibrary): TerrainRig {
+export function buildTerrain(
+  _textures: ProceduralTextureLibrary,
+  maxAnisotropy = 8
+): TerrainRig {
   const group = new Group();
   group.name = 'terrain';
 
@@ -155,9 +159,10 @@ export function buildTerrain(textures: ProceduralTextureLibrary): TerrainRig {
 
   const pos = geo.attributes.position!;
   const colors = new Float32Array(pos.count * 3);
-  const mossColor = new Color('#4f633e');
-  const needleColor = new Color('#524837');
-  const trailColor = new Color('#85684e');
+  // Subtle tint multipliers so scanned forest_leaves_02 albedo stays crisp and rich.
+  const clearingColor = new Color('#c2c7a8');
+  const needleColor = new Color('#b4a48d');
+  const trailColor = new Color('#d6bc98');
   const tmpColor = new Color();
 
   for (let i = 0; i < pos.count; i++) {
@@ -172,8 +177,8 @@ export function buildTerrain(textures: ProceduralTextureLibrary): TerrainRig {
         ? Math.max(0, Math.min(1, 1 - (trailDx - 0.55) / 1.15))
         : 0;
     const pineMix = Math.max(0, Math.min(1, (Math.hypot(x, z) - 9) / 20));
-    tmpColor.copy(mossColor).lerp(needleColor, pineMix * 0.65);
-    tmpColor.lerp(trailColor, trailMask * 0.88);
+    tmpColor.copy(clearingColor).lerp(needleColor, pineMix * 0.6);
+    tmpColor.lerp(trailColor, trailMask * 0.8);
     colors[i * 3] = tmpColor.r;
     colors[i * 3 + 1] = tmpColor.g;
     colors[i * 3 + 2] = tmpColor.b;
@@ -181,18 +186,22 @@ export function buildTerrain(textures: ProceduralTextureLibrary): TerrainRig {
 
   geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
+  ensureAoUv(geo);
 
-  const groundMat = new MeshStandardMaterial({
-    map: textures.ground.map,
-    bumpMap: textures.ground.bumpMap,
-    bumpScale: 0.14,
-    roughnessMap: textures.ground.roughnessMap,
-    roughness: 0.94,
+  const floorPbr = createPbrMaterial({
+    slug: 'forest_leaves_02',
+    basePath: './textures',
+    repeat: [28, 28],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
     metalness: 0.0,
-    vertexColors: true,
+    aoMapIntensity: 1.12,
+    normalScale: 1.35,
+    fallbackColor: '#4c4132',
   });
+  floorPbr.material.vertexColors = true;
 
-  const groundMesh = new Mesh(geo, groundMat);
+  const groundMesh = new Mesh(geo, floorPbr.material);
   groundMesh.receiveShadow = true;
   groundMesh.name = 'forest-floor';
   group.add(groundMesh);
@@ -223,12 +232,12 @@ export function buildTerrain(textures: ProceduralTextureLibrary): TerrainRig {
 
   const dispose = () => {
     geo.dispose();
-    groundMat.dispose();
+    floorPbr.dispose();
     for (const r of ridges) {
       r.mesh.geometry.dispose();
       r.material.dispose();
     }
   };
 
-  return { group, updateMood, dispose };
+  return { group, ready: floorPbr.ready, updateMood, dispose };
 }

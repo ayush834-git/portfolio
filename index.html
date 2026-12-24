@@ -8,6 +8,11 @@
       content="A 3D scroll-driven creative software engineering & CS portfolio set inside a cedar forest cabin — built with Three.js, GLSL shaders, GSAP ScrollTrigger, and Lenis."
     />
     <title>Timber &amp; Code — Portfolio</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310161c'/%3E%3Cpath d='M6 17L16 8l10 9v9H6z' fill='none' stroke='%23ebb15a' stroke-width='2'/%3E%3Crect x='13.5' y='19' width='5' height='7' fill='%23ebb15a'/%3E%3C/svg%3E"
+    />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -44,7 +49,7 @@
         <div class="preloader-track">
           <div class="preloader-bar" id="preloader-bar"></div>
         </div>
-        <div class="preloader-log mono-label" id="preloader-log">INIT · PROCEDURAL TERRAIN &amp; SHADERS</div>
+        <div class="preloader-log mono-label" id="preloader-log">INIT · HDRI, SCANNED PBR &amp; MESHOPT PROPS</div>
       </div>
     </div>
 
@@ -52,6 +57,15 @@
     <header class="hud-topbar" id="hud-topbar"></header>
     <nav class="hud-rail" id="hud-rail" aria-label="Scroll chapters"></nav>
     <aside class="hud-telemetry" id="hud-telemetry" aria-hidden="true"></aside>
+    <aside class="explore-hint" id="explore-hint" hidden>
+      <span>WASD / Arrows</span> Move
+      <span class="hud-sep">·</span>
+      <span>Shift</span> Sprint
+      <span class="hud-sep">·</span>
+      <span>Drag</span> Look
+      <span class="hud-sep">·</span>
+      <span>E</span> Story
+    </aside>
 
     <!-- Accessible Scroll-Synced Editorial Overlay -->
     <main id="chapters-root" class="chapters-overlay"></main>

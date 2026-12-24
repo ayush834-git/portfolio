@@ -30,7 +30,9 @@ function copyEmail(email: string): void {
   }
 }
 
-function setupDebugPanel(controller: ExperienceController): ((p: number, label: string) => void) | null {
+function setupDebugPanel(
+  controller: ExperienceController
+): ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null {
   const params = new URLSearchParams(window.location.search);
   if (params.get('debug') !== '1') return null;
 
@@ -38,11 +40,13 @@ function setupDebugPanel(controller: ExperienceController): ((p: number, label: 
   if (!panel) return null;
   panel.hidden = params.get('clean') === '1';
   panel.innerHTML = `
-    <div id="debug-readout">t=0.00 · Dawn Mist</div>
+    <div id="debug-readout">t=0.00 · Golden Hour</div>
+    <div id="debug-perf" style="opacity:0.75;margin-top:0.25rem;">fps=— · dc=— · tris=—</div>
     <input id="debug-scrubber" type="range" min="0" max="1" step="0.002" value="0" aria-label="Debug scroll progress" />
   `;
   const scrubber = panel.querySelector<HTMLInputElement>('#debug-scrubber')!;
   const readout = panel.querySelector<HTMLElement>('#debug-readout')!;
+  const perf = panel.querySelector<HTMLElement>('#debug-perf')!;
   const initialT = params.get('t');
   if (initialT !== null && Number.isFinite(Number(initialT))) {
     const tVal = Math.max(0, Math.min(1, Number(initialT)));
@@ -53,8 +57,9 @@ function setupDebugPanel(controller: ExperienceController): ((p: number, label: 
     controller.setProgressManual(Number(scrubber.value));
   });
 
-  return (p: number, label: string) => {
+  return (p: number, label: string, fps = 0, calls = 0, tris = 0) => {
     readout.textContent = `t=${p.toFixed(3)} · ${label}`;
+    perf.textContent = `fps=${Math.round(fps)} · dc=${calls} · tris=${Math.round(tris / 1000)}k`;
     if (document.activeElement !== scrubber) {
       scrubber.value = String(p);
     }
@@ -78,7 +83,7 @@ function boot(): void {
   const scrollTrack = document.getElementById('scroll-track');
 
   let experience: ExperienceController | null = null;
-  let updateDebug: ((p: number, label: string) => void) | null = null;
+  let updateDebug: ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null = null;
 
   const drawer = new ProjectDrawer((locked) => {
     experience?.setScrollLocked(locked);
@@ -93,7 +98,9 @@ function boot(): void {
     }
   };
 
-  const hud = new Hud(PORTFOLIO, navigate);
+  const hud = new Hud(PORTFOLIO, navigate, () => {
+    experience?.toggleExploreMode();
+  });
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
@@ -128,7 +135,13 @@ function boot(): void {
       (frame) => {
         hud.update(frame);
         overlay.update(frame.progress);
-        updateDebug?.(frame.progress, frame.mood.label);
+        updateDebug?.(
+          frame.progress,
+          frame.mode === 'explore' ? 'Explore' : frame.mood.label,
+          frame.fps,
+          frame.stats.drawCalls,
+          frame.stats.triangles
+        );
       },
       () => preloader.hide(),
       (pct, message) => preloader.setProgress(pct, message)
