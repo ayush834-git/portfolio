@@ -1,4 +1,6 @@
-export type ChapterId = 'approach' | 'threshold' | 'craft' | 'canopy' | 'hearth';
+export type ChapterId = 'approach' | 'threshold' | 'craft' | 'desk' | 'hearth' | 'gallery';
+
+export type ChapterZone = 'exterior' | 'interior';
 
 export interface ChapterDefinition {
   id: ChapterId;
@@ -7,13 +9,17 @@ export interface ChapterDefinition {
   navLabel: string;
   axisCode: string;
   axisLabel: string;
-  /** Scroll range in [0, 1], contiguous across all chapters */
+  zone: ChapterZone;
+  /** Scroll range in [0, 1], contiguous across all 6 stops */
   range: readonly [number, number];
   /** Target scroll stop for nav dot clicks */
   anchor: number;
-  /** Horizontal negative-space side where text comfortably sits */
   align: 'left' | 'right' | 'center';
 }
+
+export const DOOR_THRESHOLD_OPEN_START = 0.28;
+export const DOOR_SWAP_T = 0.33;
+export const DOOR_THRESHOLD_OPEN_END = 0.34;
 
 export const CHAPTERS: readonly ChapterDefinition[] = [
   {
@@ -22,53 +28,70 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     title: 'Approach',
     navLabel: 'Home',
     axisCode: 'Z-AXIS',
-    axisLabel: 'Z-AXIS · DOLLY IN',
-    range: [0.0, 0.19],
+    axisLabel: 'EXT · TRAIL APPROACH',
+    zone: 'exterior',
+    range: [0.0, 0.16],
     anchor: 0.0,
     align: 'left',
   },
   {
     id: 'threshold',
     roman: 'II',
-    title: 'Threshold',
-    navLabel: 'About',
-    axisCode: 'X-AXIS',
-    axisLabel: 'X-AXIS · LATERAL TRACK',
-    range: [0.19, 0.39],
-    anchor: 0.285,
-    align: 'right',
+    title: 'Contact',
+    navLabel: 'Contact',
+    axisCode: 'PORCH',
+    axisLabel: 'EXT · PORCH NAMEPLATE',
+    zone: 'exterior',
+    range: [0.16, 0.32],
+    anchor: 0.24,
+    align: 'left',
   },
   {
     id: 'craft',
     roman: 'III',
-    title: 'Craft',
+    title: 'Work',
     navLabel: 'Work',
-    axisCode: 'ORBIT',
-    axisLabel: 'ORBIT · AXIS SWITCH 90°',
-    range: [0.39, 0.63],
-    anchor: 0.505,
+    axisCode: 'NORTH',
+    axisLabel: 'INT · CRAFT WALL',
+    zone: 'interior',
+    range: [0.32, 0.52],
+    anchor: 0.45,
     align: 'left',
   },
   {
-    id: 'canopy',
+    id: 'desk',
     roman: 'IV',
-    title: 'Canopy',
-    navLabel: 'Process',
-    axisCode: 'Y-AXIS',
-    axisLabel: 'Y-AXIS · ELEVATED CRANE',
-    range: [0.63, 0.82],
-    anchor: 0.725,
+    title: 'Desk',
+    navLabel: 'Desk',
+    axisCode: 'EAST',
+    axisLabel: 'INT · STUDY & TEA',
+    zone: 'interior',
+    range: [0.52, 0.7],
+    anchor: 0.61,
     align: 'left',
   },
   {
     id: 'hearth',
     roman: 'V',
-    title: 'Hearth',
-    navLabel: 'Contact',
-    axisCode: 'Z-AXIS',
-    axisLabel: 'Z-AXIS · RETURN TO PORCH',
-    range: [0.82, 1.0],
-    anchor: 0.96,
+    title: 'Process',
+    navLabel: 'Process',
+    axisCode: 'WEST',
+    axisLabel: 'INT · HEARTH STUDIO',
+    zone: 'interior',
+    range: [0.7, 0.85],
+    anchor: 0.775,
+    align: 'right',
+  },
+  {
+    id: 'gallery',
+    roman: 'VI',
+    title: 'Gallery',
+    navLabel: 'Gallery',
+    axisCode: 'SOUTH',
+    axisLabel: 'INT · GALLERY WALL',
+    zone: 'interior',
+    range: [0.85, 1.0],
+    anchor: 0.94,
     align: 'right',
   },
 ];
@@ -85,21 +108,20 @@ export function getActiveChapter(progress: number): ChapterDefinition {
   return CHAPTERS[0]!;
 }
 
-/** Smooth 0→1→0 visibility envelope for a chapter's DOM panel */
-export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.04): number {
+/** Smooth 0->1->0 visibility envelope for a chapter's DOM panel */
+export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.032): number {
   const [start, end] = chapter.range;
   const t = Math.max(0, Math.min(1, progress));
 
-  // Keep Approach legible at t = 0 and Hearth legible at t = 1
   const fadeIn =
     start <= 0.001
       ? 1
-      : smoothstep(start - feather * 0.35, start + feather * 0.9, t);
+      : smoothstep(start - feather * 0.3, start + feather * 0.85, t);
 
   const fadeOut =
     end >= 0.999
       ? 1
-      : 1 - smoothstep(end - feather * 0.9, end + feather * 0.35, t);
+      : 1 - smoothstep(end - feather * 0.85, end + feather * 0.3, t);
 
   return Math.max(0, Math.min(1, fadeIn * fadeOut));
 }

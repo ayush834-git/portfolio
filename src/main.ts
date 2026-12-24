@@ -1,8 +1,10 @@
 import './styles/main.css';
+import { BLOG_ENTRIES } from './config/blog.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
 import { createCabinExperience, type ExperienceController } from './scene/experience.ts';
 import { isWebGLAvailable } from './scene/renderer.ts';
 import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
+import { ContentModal } from './ui/ContentModal.ts';
 import { Hud } from './ui/Hud.ts';
 import { Preloader } from './ui/Preloader.ts';
 import { ProjectDrawer } from './ui/ProjectDrawer.ts';
@@ -15,7 +17,7 @@ function showToast(message: string): void {
   window.clearTimeout(Number(el.dataset.timer || '0'));
   const timer = window.setTimeout(() => {
     el.classList.remove('is-visible');
-  }, 2400);
+  }, 2800);
   el.dataset.timer = String(timer);
 }
 
@@ -30,6 +32,14 @@ function copyEmail(email: string): void {
   }
 }
 
+function handleResumeClick(): void {
+  if (PORTFOLIO.owner.resumeUrl) {
+    window.open(PORTFOLIO.owner.resumeUrl, '_blank', 'noreferrer');
+  } else {
+    showToast('Drop public/resume.pdf and set owner.resumeUrl to enable download');
+  }
+}
+
 function setupDebugPanel(
   controller: ExperienceController
 ): ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null {
@@ -40,7 +50,7 @@ function setupDebugPanel(
   if (!panel) return null;
   panel.hidden = params.get('clean') === '1';
   panel.innerHTML = `
-    <div id="debug-readout">t=0.00 · Golden Hour</div>
+    <div id="debug-readout">t=0.00 · Golden Dusk</div>
     <div id="debug-perf" style="opacity:0.75;margin-top:0.25rem;">fps=— · dc=— · tris=—</div>
     <input id="debug-scrubber" type="range" min="0" max="1" step="0.002" value="0" aria-label="Debug scroll progress" />
   `;
@@ -88,6 +98,9 @@ function boot(): void {
   const drawer = new ProjectDrawer((locked) => {
     experience?.setScrollLocked(locked);
   });
+  const modal = new ContentModal((locked) => {
+    experience?.setScrollLocked(locked);
+  });
 
   const navigate = (progress: number) => {
     if (experience) {
@@ -107,6 +120,9 @@ function boot(): void {
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
+    onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
+    onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
+    onResumeClick: handleResumeClick,
     onCopyEmail: () => copyEmail(PORTFOLIO.owner.email),
   });
   overlay.update(0);
@@ -116,8 +132,6 @@ function boot(): void {
     if (fallback) fallback.hidden = false;
     document.body.dataset.themeMode = 'dark';
     preloader.hide();
-
-    // Keep full portfolio browsable via native scroll even without WebGL
     window.addEventListener(
       'scroll',
       () => {
@@ -140,20 +154,34 @@ function boot(): void {
         overlay.update(frame.progress);
         updateDebug?.(
           frame.progress,
-          frame.mode === 'explore' ? `Explore · ${frame.moodId}` : frame.mood.label,
+          `${frame.zone === 'interior' ? 'INT' : 'EXT'} · ${frame.mode === 'explore' ? 'Explore' : frame.moodId}`,
           frame.fps,
           frame.stats.drawCalls,
           frame.stats.triangles
         );
       },
       () => preloader.hide(),
-      (pct, message) => preloader.setProgress(pct, message)
+      (pct, message) => preloader.setProgress(pct, message),
+      (payload) => {
+        if (payload.kind === 'project') {
+          const dummyBtn = document.createElement('button');
+          drawer.open(payload.project, dummyBtn);
+        } else if (payload.kind === 'blog') {
+          modal.openBlog(BLOG_ENTRIES);
+        } else if (payload.kind === 'resume') {
+          handleResumeClick();
+        } else if (payload.kind === 'gallery') {
+          modal.openGallery(payload.item);
+        } else if (payload.kind === 'contact') {
+          modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
+        }
+      }
     );
     updateDebug = setupDebugPanel(experience);
 
-    // Optional keyboard chapter navigation when drawer is closed
     window.addEventListener('beforeunload', () => {
       drawer.destroy();
+      modal.destroy();
       experience?.destroy();
     });
   } catch (err) {

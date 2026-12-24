@@ -1,5 +1,11 @@
-import { CatmullRomCurve3, Vector3 } from 'three';
-import { getActiveChapter } from '../config/chapters.ts';
+import { Vector3 } from 'three';
+import {
+  DOOR_SWAP_T,
+  DOOR_THRESHOLD_OPEN_END,
+  DOOR_THRESHOLD_OPEN_START,
+  getActiveChapter,
+  smoothstep,
+} from '../config/chapters.ts';
 
 export interface CameraPose {
   position: { x: number; y: number; z: number };
@@ -17,116 +23,148 @@ export interface AxisTelemetry {
   blendPulse: number;
 }
 
-/**
- * 5-act camera spline around the cabin (centered at origin, porch facing +Z).
- * Evenly balanced arc spacing so every chapter anchor lands squarely on its hero frame:
- *  0.00  Act I   Dawn Approach (Z dolly along trail, cabin framed right-of-center)
- *  0.285 Act II  Morning Threshold (X track, cabin framed left, open mist right for About)
- *  0.505 Act III Golden Hour Orbit (90° switch to +X side elevation, cabin right, Work left!)
- *  0.725 Act IV  Blue Hour Canopy (Y crane above smoking chimney looking over clearing & valley)
- *  0.96  Act V   Twilight Hearth (intimate Z return, porch lantern & ajar door LEFT, Contact RIGHT!)
- */
-const CAM_POINTS = [
-  new Vector3(-1.3, 2.25, 20.6),   // I   — Dawn approach
-  new Vector3(-3.4, 2.2, 16.0),    // I→II
-  new Vector3(-5.8, 2.35, 13.0),   // II  — Morning porch X-track (entire cabin clearly visible LEFT!)
-  new Vector3(3.4, 2.65, 12.6),    // II→III
-  new Vector3(11.6, 3.1, 10.6),    // III — Wide Golden Hour corner orbit
-  new Vector3(15.6, 3.35, 4.6),    // III — 90° side elevation (firewood + side lamp + god rays!)
-  new Vector3(14.8, 6.2, -5.2),    // III→IV — Lift around chimney side
-  new Vector3(11.4, 10.8, -13.2),  // IV  — Elevated Y-axis canopy reveal over roof & valley
-  new Vector3(1.8, 5.2, 12.4),     // IV→V — Smooth swoop back across front clearing
-  new Vector3(-1.6, 2.2, 10.6),    // V   — Firmly grounded at eye level on front porch trail!
-  new Vector3(-1.8, 2.15, 9.6),    // V   — Final intimate Hearth anchor (t = 1.0)
-];
-
-const LOOK_POINTS = [
-  new Vector3(1.6, 2.8, 0.4),      // I   — Cabin slightly right, open dawn sky left
-  new Vector3(1.3, 2.6, 0.8),      // I→II
-  new Vector3(1.2, 2.35, 1.3),     // II  — Cabin framed clearly LEFT, About text over misty pines RIGHT
-  new Vector3(0.4, 2.4, 1.4),      // II→III
-  new Vector3(0.4, 2.5, 0.8),      // III — Frame corner & front porch
-  new Vector3(-1.2, 2.45, 0.2),    // III — Side wall + firewood clearly visible RIGHT of Work grid!
-  new Vector3(-0.2, 2.8, -0.4),    // III→IV
-  new Vector3(-1.8, 2.2, 2.0),     // IV  — Look diagonally across smoking chimney into valley & porch light
-  new Vector3(0.6, 2.3, 2.2),      // IV→V
-  new Vector3(1.9, 2.15, 2.1),     // V   — Cabin glowing LEFT, quiet dark pines RIGHT for Contact CTA!
-  new Vector3(2.1, 2.15, 2.0),     // V
-];
-
-const CAM_CURVE = new CatmullRomCurve3(CAM_POINTS, false, 'centripetal', 0.5);
-const LOOK_CURVE = new CatmullRomCurve3(LOOK_POINTS, false, 'centripetal', 0.5);
-
-const _pos = new Vector3();
-const _target = new Vector3();
-
-/** Base FOV progression adds subtle dolly-zoom feel across acts */
-function baseFov(t: number): number {
-  const approach = 46 - 4.5 * smoothRange(0, 0.22, t);
-  const orbitWide = 3.5 * bellCurve(0.48, 0.14, t);
-  const canopyWide = 5.5 * bellCurve(0.73, 0.13, t);
-  const hearthTight = -4.2 * smoothRange(0.84, 1.0, t);
-  return approach + orbitWide + canopyWide + hearthTight;
+function lerp(a: number, b: number, u: number): number {
+  return a + (b - a) * u;
 }
 
-/** Subtle Steadicam Dutch roll strictly during axis-switch arcs */
-function computeRollDeg(t: number): number {
-  const orbitSwitch = 1.9 * Math.sin((t - 0.36) * Math.PI * 5.0) * bellCurve(0.44, 0.08, t);
-  const craneDive = -1.6 * bellCurve(0.79, 0.08, t);
-  return orbitSwitch + craneDive;
+function lerpVec(a: readonly [number, number, number], b: readonly [number, number, number], u: number): [number, number, number] {
+  return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
 }
 
-/** Gentle mist/exposure blend pulse right at major axis transitions */
+/** 0..1 physical door-open progress around doorway threshold (t = 0.28 -> 0.34). */
+export function getDoorOpenFactor(progress: number): number {
+  return smoothstep(DOOR_THRESHOLD_OPEN_START, DOOR_THRESHOLD_OPEN_END, progress);
+}
+
+/** 0..1 warm doorway crossfade envelope centered cleanly at DOOR_SWAP_T (0.33). */
 export function computeBlendPulse(t: number): number {
-  const p1 = bellCurve(0.39, 0.055, t) * 0.45;
-  const p2 = bellCurve(0.63, 0.055, t) * 0.55;
-  const p3 = bellCurve(0.82, 0.05, t) * 0.42;
-  return Math.max(0, Math.min(1, p1 + p2 + p3));
-}
-
-function smoothRange(a: number, b: number, x: number): number {
-  const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return u * u * (3 - 2 * u);
-}
-
-function bellCurve(center: number, width: number, x: number): number {
-  const d = (x - center) / width;
+  const d = (t - DOOR_SWAP_T) / 0.032;
   return Math.exp(-d * d);
 }
 
+export function isInteriorProgress(progress: number): boolean {
+  return progress >= DOOR_SWAP_T;
+}
+
+interface StopSegment {
+  t0: number;
+  t1: number;
+  pos0: readonly [number, number, number];
+  pos1: readonly [number, number, number];
+  look0: readonly [number, number, number];
+  look1: readonly [number, number, number];
+  fov0: number;
+  fov1: number;
+}
+
 /**
- * Samples the 3D camera rail at normalized scroll `progress` in [0, 1],
- * widening FOV and backing out slightly on narrow portrait screens so the cabin stays framed.
+ * Exact 6-stop camera choreography:
+ *  01 Approach (Exterior)      t=0.00->0.16
+ *  02 Porch Nameplate/Contact  t=0.16->0.34 (door opens 0.28->0.34, swap to Interior at 0.33)
+ *  03 Craft Wall / Work        t=0.34->0.52 (Interior)
+ *  04 Study Desk / Blog+Resume t=0.52->0.70 (Interior)
+ *  05 Hearth / Process         t=0.70->0.85 (Interior)
+ *  06 Gallery Wall             t=0.85->1.00 (Interior)
  */
+const SEGMENTS: readonly StopSegment[] = [
+  {
+    t0: 0.0,
+    t1: 0.16,
+    pos0: [0.0, 2.2, 14.5],
+    pos1: [0.0, 1.95, 7.2],
+    look0: [0.0, 2.3, 0.5],
+    look1: [0.0, 2.2, 0.8],
+    fov0: 46,
+    fov1: 44,
+  },
+  {
+    t0: 0.16,
+    t1: 0.33,
+    pos0: [-0.6, 1.85, 4.4],
+    pos1: [0.55, 1.78, 3.0],
+    look0: [0.75, 1.85, 1.82],
+    look1: [0.95, 1.82, 1.82],
+    fov0: 44,
+    fov1: 42,
+  },
+  {
+    t0: 0.33,
+    t1: 0.52,
+    pos0: [0.0, 1.75, 3.6],
+    pos1: [0.0, 1.85, -1.1],
+    look0: [0.0, 1.95, -5.4],
+    look1: [0.0, 1.95, -5.4],
+    fov0: 48,
+    fov1: 46,
+  },
+  {
+    t0: 0.52,
+    t1: 0.7,
+    pos0: [0.0, 1.85, -1.1],
+    pos1: [2.3, 1.68, 0.9],
+    look0: [2.6, 1.4, -2.1],
+    look1: [5.2, 1.08, 0.45],
+    fov0: 46,
+    fov1: 45,
+  },
+  {
+    t0: 0.7,
+    t1: 0.85,
+    pos0: [2.3, 1.68, 0.9],
+    pos1: [0.35, 1.78, -0.35],
+    look0: [-2.2, 1.5, -0.2],
+    look1: [-6.15, 1.52, -0.35],
+    fov0: 45,
+    fov1: 49,
+  },
+  {
+    t0: 0.85,
+    t1: 1.0,
+    pos0: [0.35, 1.78, -0.35],
+    pos1: [-3.4, 1.82, 1.8],
+    look0: [-3.4, 1.8, 3.2],
+    look1: [-3.5, 1.92, 5.35],
+    fov0: 49,
+    fov1: 47,
+  },
+];
+
 export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const t = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 16 / 9;
 
-  CAM_CURVE.getPointAt(t, _pos);
-  LOOK_CURVE.getPointAt(t, _target);
-
-  // Portrait/mobile adaptation: widen vertical FOV gently & step slightly backward along look ray
-  const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
-  const pullBack = narrowFactor * 3.8;
-
-  if (pullBack > 0.001) {
-    const dirX = _pos.x - _target.x;
-    const dirY = _pos.y - _target.y;
-    const dirZ = _pos.z - _target.z;
-    const len = Math.hypot(dirX, dirY, dirZ) || 1;
-    _pos.x += (dirX / len) * pullBack;
-    _pos.y += (dirY / len) * pullBack * 0.45;
-    _pos.z += (dirZ / len) * pullBack;
+  let seg = SEGMENTS[0]!;
+  for (let i = 0; i < SEGMENTS.length; i++) {
+    const s = SEGMENTS[i]!;
+    if (t >= s.t0 && (t <= s.t1 || i === SEGMENTS.length - 1)) {
+      seg = s;
+      break;
+    }
   }
 
-  // Clamp ground clearance so extreme aspects never clip into terrain
+  const rawU = (t - seg.t0) / Math.max(0.0001, seg.t1 - seg.t0);
+  const u = smoothstep(0, 1, rawU);
+
+  const pArr = lerpVec(seg.pos0, seg.pos1, u);
+  const lArr = lerpVec(seg.look0, seg.look1, u);
+
+  const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
+  const pullBack = narrowFactor * 1.4;
+  const _pos = new Vector3(pArr[0], pArr[1], pArr[2]);
+  const _target = new Vector3(lArr[0], lArr[1], lArr[2]);
+
+  if (pullBack > 0.001) {
+    const dir = _pos.clone().sub(_target).normalize();
+    _pos.addScaledVector(dir, pullBack);
+  }
+
   const safeY = Math.max(1.45, _pos.y);
 
   return {
     position: { x: _pos.x, y: safeY, z: _pos.z },
     target: { x: _target.x, y: _target.y, z: _target.z },
-    fov: baseFov(t) + narrowFactor * 12,
-    rollDeg: computeRollDeg(t),
+    fov: lerp(seg.fov0, seg.fov1, u) + narrowFactor * 11,
+    rollDeg: 0,
   };
 }
 

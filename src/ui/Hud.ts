@@ -133,6 +133,15 @@ export class Hud {
       }
     }
 
+    if (this.exploreHint) {
+      const zoneAction = frame.zone === 'interior' ? 'Step Outside' : 'Step Inside';
+      const nextHint = `<span>WASD</span> Move <span class="hud-sep">·</span> <span>Shift</span> Sprint <span class="hud-sep">·</span> <span>Drag</span> Look <span class="hud-sep">·</span> <span>F</span> ${zoneAction} <span class="hud-sep">·</span> <span>E</span> Story`;
+      if (this.exploreHint.dataset.zone !== frame.zone) {
+        this.exploreHint.dataset.zone = frame.zone;
+        this.exploreHint.innerHTML = nextHint;
+      }
+    }
+
     if (this.lastMode !== frame.mode) {
       this.lastMode = frame.mode;
       if (this.exploreBtn) {

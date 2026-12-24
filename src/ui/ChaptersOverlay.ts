@@ -10,6 +10,11 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+/**
+ * Spatial 6-stop editorial overlay:
+ *  - Leaves the vaulted 3D Craft Wall, Study Desk, Hearth & Gallery fully unobstructed!
+ *  - Provides subtle side/corner cues + fast buttons for recruiters and keyboard users.
+ */
 export class ChaptersOverlay {
   private readonly panels = new Map<ChapterId, HTMLElement>();
 
@@ -18,28 +23,19 @@ export class ChaptersOverlay {
     actions: {
       onScrollTo: (progress: number) => void;
       onOpenProject: (project: ProjectItem, trigger: HTMLButtonElement) => void;
+      onOpenContact: () => void;
+      onOpenBlog: () => void;
+      onResumeClick: () => void;
       onCopyEmail: () => void;
     }
   ) {
     const root = document.getElementById('chapters-root');
     if (!root) return;
 
-    const projectsHtml = config.projects
+    const projectPills = config.projects
       .map(
-        (p) => `
-        <button type="button" class="project-card" data-project-id="${escapeHtml(p.id)}">
-          <div class="project-card-media">
-            <img src="${escapeHtml(p.plateImage)}" alt="${escapeHtml(p.plateAlt)}" loading="eager" decoding="async" />
-            <span class="project-card-index">${escapeHtml(p.index)} / ${escapeHtml(p.year)}</span>
-          </div>
-          <div class="project-card-body">
-            <div>
-              <div class="project-card-title">${escapeHtml(p.title)}</div>
-              <div class="project-card-sub">${escapeHtml(p.subtitle)}</div>
-            </div>
-            <span class="project-card-arrow">Case Study →</span>
-          </div>
-        </button>`
+        (p) =>
+          `<button type="button" class="mini-chip" data-project-id="${escapeHtml(p.id)}">${escapeHtml(p.index)} · ${escapeHtml(p.title)}</button>`
       )
       .join('');
 
@@ -57,29 +53,8 @@ export class ChaptersOverlay {
       )
       .join('');
 
-    const processHtml = config.process
-      .map(
-        (s) => `
-        <div class="process-item">
-          <span class="mono-label">${escapeHtml(s.phase)}</span>
-          <strong>${escapeHtml(s.title)}</strong>
-          <p>${escapeHtml(s.detail)}</p>
-        </div>`
-      )
-      .join('');
-
-    const socialsHtml = config.owner.socials
-      .map(
-        (s) => `
-        <a class="social-link" href="${escapeHtml(s.href)}" ${s.href.startsWith('http') ? 'target="_blank" rel="noreferrer"' : ''}>
-          <span>${escapeHtml(s.label)}</span>
-          <span>${escapeHtml(s.handle)}</span>
-        </a>`
-      )
-      .join('');
-
     root.innerHTML = `
-      <!-- I. Approach (Dawn Mist) -->
+      <!-- 01. Approach (Exterior Trailhead) -->
       <section class="chapter-panel chapter-panel--left chapter-panel--approach" data-chapter="approach" aria-label="Introduction">
         <div class="chapter-content">
           <div class="eyebrow">${escapeHtml(config.hero.eyebrow)}</div>
@@ -87,70 +62,63 @@ export class ChaptersOverlay {
           <p class="lead-copy">${escapeHtml(config.hero.subline)}</p>
           <button type="button" class="scroll-cue" id="hero-scroll-cue">
             <span class="scroll-cue-line" aria-hidden="true"></span>
-            <span>Scroll along the trail</span>
+            <span>Walk toward the porch</span>
           </button>
         </div>
       </section>
 
-      <!-- II. Threshold (Morning Porch Track) -->
-      <section class="chapter-panel chapter-panel--right" data-chapter="threshold" aria-label="About">
-        <div class="chapter-content">
-          <div class="eyebrow">${escapeHtml(config.about.eyebrow)}</div>
-          <h2 class="section-title">${escapeHtml(config.about.heading)}</h2>
-          ${config.about.paragraphs.map((p) => `<p class="body-copy">${escapeHtml(p)}</p>`).join('')}
-          <dl class="facts-grid">
-            ${config.about.highlights
-              .map(
-                (h) => `
-              <div>
-                <dt class="fact-label">${escapeHtml(h.label)}</dt>
-                <dd class="fact-value">${escapeHtml(h.value)}</dd>
-              </div>`
-              )
-              .join('')}
-          </dl>
-        </div>
-      </section>
-
-      <!-- III. Craft (Golden Hour Side Orbit — Selected Work) -->
-      <section class="chapter-panel chapter-panel--left chapter-panel--craft" data-chapter="craft" aria-label="Selected Work">
-        <div class="chapter-content work-layout">
-          <div class="work-header">
-            <div>
-              <div class="eyebrow">03 / CRAFT · SELECTED WORK</div>
-              <h2 class="section-title">Built to <em>endure</em> scrutiny.</h2>
-            </div>
-            <span class="mono-label">[01 — 0${config.projects.length}] SAMPLE CASE STUDIES</span>
+      <!-- 02. Porch Nameplate / Contact (Exterior — docked bottom-right so brass plaque stays 100% clear!) -->
+      <section class="chapter-panel chapter-panel--right chapter-panel--corner" data-chapter="threshold" aria-label="Porch Contact">
+        <div class="chapter-content corner-card">
+          <div class="eyebrow">02 / PORCH · CONTACT</div>
+          <h2 class="corner-title">Click the brass <em>plaque</em>.</h2>
+          <p class="corner-copy">${escapeHtml(config.contact.note)}</p>
+          <div class="corner-actions">
+            <button type="button" class="btn-primary" id="porch-contact-btn">Open Contact Card</button>
+            <button type="button" class="btn-ghost" id="porch-copy-email">Copy Email</button>
           </div>
-          <div class="work-grid">${projectsHtml}</div>
         </div>
       </section>
 
-      <!-- IV. Canopy (Blue Hour Y-Axis Crane — Capabilities & Process) -->
-      <section class="chapter-panel chapter-panel--left" data-chapter="canopy" aria-label="Capabilities and Process">
-        <div class="chapter-content canopy-layout">
-          <div class="eyebrow">04 / CANOPY · CAPABILITIES</div>
-          <h2 class="section-title">From <em>memory layout</em> to motion.</h2>
+      <!-- 03. Craft Wall / Work (Interior — 3D frames unobstructed!) -->
+      <section class="chapter-panel chapter-panel--left chapter-panel--corner" data-chapter="craft" aria-label="Craft Wall Work">
+        <div class="chapter-content corner-card">
+          <div class="eyebrow">03 / CRAFT WALL · WORK</div>
+          <h2 class="corner-title">Built to <em>endure</em> scrutiny.</h2>
+          <p class="corner-copy">Click any framed project on the timber wall ahead, or jump straight to a case study:</p>
+          <div class="chip-row">${projectPills}</div>
+        </div>
+      </section>
+
+      <!-- 04. Study Desk & Tea (Interior — Blog + Resume) -->
+      <section class="chapter-panel chapter-panel--left chapter-panel--corner" data-chapter="desk" aria-label="Study Desk Blog and Resume">
+        <div class="chapter-content corner-card">
+          <div class="eyebrow">04 / STUDY DESK · BLOG &amp; RESUME</div>
+          <h2 class="corner-title">Field notes &amp; <em>tea</em>.</h2>
+          <p class="corner-copy">Click the open leather journal for build notes or the brass-clipped folio for the resume.</p>
+          <div class="corner-actions">
+            <button type="button" class="btn-primary" id="desk-blog-btn">Read Journal</button>
+            <button type="button" class="btn-ghost" id="desk-resume-btn">Resume PDF</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05. Hearth & Drafting Corner (Interior — Process docked bottom-right so stove, chair, cabinet, oil lamp & drafting board stay wide open!) -->
+      <section class="chapter-panel chapter-panel--right chapter-panel--corner" data-chapter="hearth" aria-label="Process and Capabilities">
+        <div class="chapter-content hearth-card">
+          <div class="eyebrow">05 / HEARTH · PROCESS</div>
+          <h2 class="corner-title">From <em>memory layout</em> to motion.</h2>
           <div class="cap-list">${capabilitiesHtml}</div>
-          <div class="process-strip">${processHtml}</div>
         </div>
       </section>
 
-      <!-- V. Hearth (Twilight Lantern Return — Contact) -->
-      <section class="chapter-panel chapter-panel--right" data-chapter="hearth" aria-label="Contact">
-        <div class="chapter-content">
-          <div class="eyebrow">${escapeHtml(config.contact.eyebrow)}</div>
-          <h2 class="section-title">${escapeHtml(config.contact.headlinePrefix)}<br /><em>${escapeHtml(config.contact.headlineItalic)}</em></h2>
-          <p class="lead-copy">${escapeHtml(config.contact.note)}</p>
-          <div class="contact-actions">
-            <button type="button" class="btn-primary" id="copy-email-btn">Copy Email · ${escapeHtml(config.owner.email)}</button>
-            <button type="button" class="btn-ghost" id="back-top-btn">Back to Trailhead ↑</button>
-          </div>
-          <div class="socials-list">${socialsHtml}</div>
-          <div class="contact-meta">
-            <span>${escapeHtml(config.owner.availability)}</span>
-            <span>${escapeHtml(config.owner.coordinates)}</span>
-          </div>
+      <!-- 06. Gallery Wall (Interior) -->
+      <section class="chapter-panel chapter-panel--right chapter-panel--corner" data-chapter="gallery" aria-label="Gallery Wall">
+        <div class="chapter-content corner-card">
+          <div class="eyebrow">06 / GALLERY WALL</div>
+          <h2 class="corner-title">Studies &amp; <em>moments</em>.</h2>
+          <p class="corner-copy">Click any framed painting on the South-West wall to inspect it up close. Swap in personal or hackathon photos via <code>src/config/gallery.ts</code>.</p>
+          <button type="button" class="btn-ghost" id="gallery-top-btn">Step Outside ↑</button>
         </div>
       </section>
     `;
@@ -163,8 +131,11 @@ export class ChaptersOverlay {
     root.querySelector('#hero-scroll-cue')?.addEventListener('click', () => {
       actions.onScrollTo(CHAPTERS[1]!.anchor);
     });
-    root.querySelector('#copy-email-btn')?.addEventListener('click', () => actions.onCopyEmail());
-    root.querySelector('#back-top-btn')?.addEventListener('click', () => actions.onScrollTo(0));
+    root.querySelector('#porch-contact-btn')?.addEventListener('click', actions.onOpenContact);
+    root.querySelector('#porch-copy-email')?.addEventListener('click', actions.onCopyEmail);
+    root.querySelector('#desk-blog-btn')?.addEventListener('click', actions.onOpenBlog);
+    root.querySelector('#desk-resume-btn')?.addEventListener('click', actions.onResumeClick);
+    root.querySelector('#gallery-top-btn')?.addEventListener('click', () => actions.onScrollTo(0));
 
     for (const project of config.projects) {
       const btn = root.querySelector<HTMLButtonElement>(`[data-project-id="${project.id}"]`);
@@ -178,9 +149,9 @@ export class ChaptersOverlay {
     for (const ch of CHAPTERS) {
       const panel = this.panels.get(ch.id);
       if (!panel) continue;
-      const opacity = getChapterOpacity(progress, ch, 0.042);
+      const opacity = getChapterOpacity(progress, ch, 0.032);
       const mid = (ch.range[0] + ch.range[1]) * 0.5;
-      const shiftY = Math.max(-22, Math.min(22, (mid - progress) * 90));
+      const shiftY = Math.max(-18, Math.min(18, (mid - progress) * 70));
 
       panel.style.opacity = opacity.toFixed(3);
       panel.style.transform = `translate3d(0, ${shiftY.toFixed(1)}px, 0)`;

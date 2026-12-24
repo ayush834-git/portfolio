@@ -1,10 +1,18 @@
 import * as THREE from 'three';
 
 export type CameraMode = 'story' | 'explore';
+export type ExploreZone = 'exterior' | 'interior';
 
 export interface ScrollControllerLike {
   stop: () => void;
   start: () => void;
+}
+
+export interface Aabb2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
 }
 
 export interface ExploreBounds {
@@ -16,34 +24,78 @@ export interface ExploreBounds {
   cabinMaxZ: number;
 }
 
+export interface InteriorExploreBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  eyeHeight: number;
+  obstacles: readonly Aabb2D[];
+}
+
 export interface ExploreControllerOptions {
   camera: THREE.PerspectiveCamera;
   domElement: HTMLElement | null;
   getTerrainHeight: (x: number, z: number) => number;
   scrollController?: ScrollControllerLike | null;
   bounds?: Partial<ExploreBounds>;
+  interiorBounds?: Partial<InteriorExploreBounds>;
   moveSpeed?: number;
   damping?: number;
   lookSensitivity?: number;
   onModeChange?: (mode: CameraMode) => void;
+  onZoneSwitchRequest?: () => void;
 }
 
 export const DEFAULT_EXPLORE_BOUNDS: ExploreBounds = {
   maxRadius: 22,
   eyeHeight: 1.65,
-  // Keep free-roam outside the enclosed cabin walls while allowing porch approach.
   cabinMinX: -3.2,
   cabinMaxX: 3.2,
   cabinMinZ: -2.8,
   cabinMaxZ: 2.0,
 };
 
+export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
+  minX: -5.8,
+  maxX: 5.8,
+  minZ: -4.2,
+  maxZ: 4.4,
+  eyeHeight: 1.68,
+  obstacles: [
+    // Study desk along East window
+    { minX: 4.35, maxX: 6.2, minZ: -0.9, maxZ: 1.85 },
+    // Masonry heater / hearth stove on West wall
+    { minX: -6.9, maxX: -5.2, minZ: -2.3, maxZ: -0.1 },
+    // Hearth lounge chair
+    { minX: -4.65, maxX: -3.35, minZ: -0.2, maxZ: 1.1 },
+  ],
+};
+
+function pushOutOfAabb(pos: THREE.Vector3, box: Aabb2D): void {
+  if (
+    pos.x > box.minX &&
+    pos.x < box.maxX &&
+    pos.z > box.minZ &&
+    pos.z < box.maxZ
+  ) {
+    const dxMin = Math.abs(pos.x - box.minX);
+    const dxMax = Math.abs(box.maxX - pos.x);
+    const dzMin = Math.abs(pos.z - box.minZ);
+    const dzMax = Math.abs(box.maxZ - pos.z);
+    const minEdge = Math.min(dxMin, dxMax, dzMin, dzMax);
+    if (minEdge === dxMin) pos.x = box.minX;
+    else if (minEdge === dxMax) pos.x = box.maxX;
+    else if (minEdge === dzMin) pos.z = box.minZ;
+    else pos.z = box.maxZ;
+  }
+}
+
 export function clampExplorePosition(
   pos: THREE.Vector3,
   getTerrainHeight: (x: number, z: number) => number,
-  bounds: ExploreBounds = DEFAULT_EXPLORE_BOUNDS,
+  bounds: ExploreBounds = DEFAULT_EXPLORE_BOUNDS
 ): THREE.Vector3 {
-  // Clamp radial distance to clearing bounds
   const distSq = pos.x * pos.x + pos.z * pos.z;
   const maxR = bounds.maxRadius;
   if (distSq > maxR * maxR) {
@@ -52,26 +104,27 @@ export function clampExplorePosition(
     pos.z *= scale;
   }
 
-  // Push outside solid cabin wall footprint if entered
-  if (
-    pos.x > bounds.cabinMinX &&
-    pos.x < bounds.cabinMaxX &&
-    pos.z > bounds.cabinMinZ &&
-    pos.z < bounds.cabinMaxZ
-  ) {
-    const dxMin = Math.abs(pos.x - bounds.cabinMinX);
-    const dxMax = Math.abs(bounds.cabinMaxX - pos.x);
-    const dzMin = Math.abs(pos.z - bounds.cabinMinZ);
-    const dzMax = Math.abs(bounds.cabinMaxZ - pos.z);
-    const minEdge = Math.min(dxMin, dxMax, dzMin, dzMax);
-    if (minEdge === dxMin) pos.x = bounds.cabinMinX;
-    else if (minEdge === dxMax) pos.x = bounds.cabinMaxX;
-    else if (minEdge === dzMin) pos.z = bounds.cabinMinZ;
-    else pos.z = bounds.cabinMaxZ;
-  }
+  pushOutOfAabb(pos, {
+    minX: bounds.cabinMinX,
+    maxX: bounds.cabinMaxX,
+    minZ: bounds.cabinMinZ,
+    maxZ: bounds.cabinMaxZ,
+  });
 
-  // Clamp Y to terrain height + eye height
   pos.y = getTerrainHeight(pos.x, pos.z) + bounds.eyeHeight;
+  return pos;
+}
+
+export function clampInteriorPosition(
+  pos: THREE.Vector3,
+  bounds: InteriorExploreBounds = DEFAULT_INTERIOR_BOUNDS
+): THREE.Vector3 {
+  pos.x = THREE.MathUtils.clamp(pos.x, bounds.minX, bounds.maxX);
+  pos.z = THREE.MathUtils.clamp(pos.z, bounds.minZ, bounds.maxZ);
+  for (const box of bounds.obstacles) {
+    pushOutOfAabb(pos, box);
+  }
+  pos.y = bounds.eyeHeight;
   return pos;
 }
 
@@ -81,12 +134,15 @@ export class ExploreController {
   private readonly getTerrainHeight: (x: number, z: number) => number;
   private readonly scrollController: ScrollControllerLike | null;
   private readonly bounds: ExploreBounds;
+  private readonly interiorBounds: InteriorExploreBounds;
   private readonly moveSpeed: number;
   private readonly damping: number;
   private readonly lookSensitivity: number;
   private readonly onModeChange?: (mode: CameraMode) => void;
+  private readonly onZoneSwitchRequest?: () => void;
 
   private mode: CameraMode = 'story';
+  private zone: ExploreZone = 'exterior';
   private keys = new Set<string>();
   private isDragging = false;
   private lastPointerX = 0;
@@ -109,16 +165,37 @@ export class ExploreController {
     this.getTerrainHeight = options.getTerrainHeight;
     this.scrollController = options.scrollController ?? null;
     this.bounds = { ...DEFAULT_EXPLORE_BOUNDS, ...options.bounds };
+    this.interiorBounds = { ...DEFAULT_INTERIOR_BOUNDS, ...options.interiorBounds };
     this.moveSpeed = options.moveSpeed ?? 4.8;
     this.damping = options.damping ?? 8.5;
     this.lookSensitivity = options.lookSensitivity ?? 0.0032;
     this.onModeChange = options.onModeChange;
+    this.onZoneSwitchRequest = options.onZoneSwitchRequest;
 
     this.bindEvents();
   }
 
   getMode(): CameraMode {
     return this.mode;
+  }
+
+  getZone(): ExploreZone {
+    return this.zone;
+  }
+
+  setZone(zone: ExploreZone, snapCameraPose?: { x: number; y: number; z: number; yaw?: number; pitch?: number }): void {
+    this.zone = zone;
+    if (snapCameraPose) {
+      this.camera.position.set(snapCameraPose.x, snapCameraPose.y, snapCameraPose.z);
+      this.targetPosition.copy(this.camera.position);
+      if (snapCameraPose.yaw !== undefined) {
+        this.yaw = this.targetYaw = snapCameraPose.yaw;
+      }
+      if (snapCameraPose.pitch !== undefined) {
+        this.pitch = this.targetPitch = snapCameraPose.pitch;
+      }
+    }
+    this.clampCurrent();
   }
 
   isExploring(): boolean {
@@ -146,16 +223,22 @@ export class ExploreController {
     return this.mode;
   }
 
-  /** Syncs internal explore pose from the active camera so toggling is seamless. */
   syncFromCamera(): void {
     this.targetPosition.copy(this.camera.position);
-    clampExplorePosition(this.targetPosition, this.getTerrainHeight, this.bounds);
+    this.clampCurrent();
     this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ');
     this.yaw = this.targetYaw = this.euler.y;
     this.pitch = this.targetPitch = THREE.MathUtils.clamp(this.euler.x, -0.75, 0.75);
   }
 
-  /** Programmatic movement helper (also used in unit tests). */
+  private clampCurrent(): void {
+    if (this.zone === 'interior') {
+      clampInteriorPosition(this.targetPosition, this.interiorBounds);
+    } else {
+      clampExplorePosition(this.targetPosition, this.getTerrainHeight, this.bounds);
+    }
+  }
+
   setKeyState(code: string, pressed: boolean): void {
     if (pressed) this.keys.add(code);
     else this.keys.delete(code);
@@ -173,34 +256,28 @@ export class ExploreController {
     this.euler.set(this.pitch, this.yaw, 0, 'YXZ');
     this.camera.quaternion.setFromEuler(this.euler);
 
-    // Horizontal forward/right basis from yaw
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
 
     this.moveDelta.set(0, 0, 0);
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) {
-      this.moveDelta.add(this.forward);
-    }
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) {
-      this.moveDelta.sub(this.forward);
-    }
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) {
-      this.moveDelta.add(this.right);
-    }
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) {
-      this.moveDelta.sub(this.right);
-    }
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.moveDelta.add(this.forward);
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.moveDelta.sub(this.forward);
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.moveDelta.add(this.right);
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.moveDelta.sub(this.right);
 
     if (this.moveDelta.lengthSq() > 0) {
       const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1.55 : 1.0;
-      this.moveDelta.normalize().multiplyScalar(this.moveSpeed * sprint * clampedDt);
+      const speed = this.zone === 'interior' ? this.moveSpeed * 0.72 : this.moveSpeed;
+      this.moveDelta.normalize().multiplyScalar(speed * sprint * clampedDt);
       this.targetPosition.add(this.moveDelta);
     }
 
-    clampExplorePosition(this.targetPosition, this.getTerrainHeight, this.bounds);
+    this.clampCurrent();
     this.camera.position.lerp(this.targetPosition, alpha);
     this.camera.position.y =
-      this.getTerrainHeight(this.camera.position.x, this.camera.position.z) + this.bounds.eyeHeight;
+      this.zone === 'interior'
+        ? this.interiorBounds.eyeHeight
+        : this.getTerrainHeight(this.camera.position.x, this.camera.position.z) + this.bounds.eyeHeight;
   }
 
   private readonly handleKeyDown = (event: KeyboardEvent) => {
@@ -209,6 +286,11 @@ export class ExploreController {
 
     if (event.code === 'KeyE' && !event.repeat) {
       this.toggleMode();
+      return;
+    }
+
+    if (event.code === 'KeyF' && !event.repeat) {
+      this.onZoneSwitchRequest?.();
       return;
     }
 
@@ -254,7 +336,7 @@ export class ExploreController {
     this.targetPitch = THREE.MathUtils.clamp(
       this.targetPitch - dy * this.lookSensitivity,
       -0.75,
-      0.75,
+      0.75
     );
   };
 

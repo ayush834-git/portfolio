@@ -72,6 +72,7 @@ export interface PortfolioConfig {
     coordinates: string;
     availability: string;
     email: string;
+    resumeUrl: string | null;
     socials: SocialLink[];
   };
   hero: {
@@ -118,6 +119,7 @@ export const PORTFOLIO: PortfolioConfig = {
     coordinates: '45.5152° N · 122.6784° W',
     availability: 'Open for Summer 2027 Internships',
     email: 'hello@yourdomain.dev',
+    resumeUrl: null,
     socials: [
       { label: 'GitHub', href: 'https://github.com/yourusername', handle: '@yourusername' },
       { label: 'LinkedIn', href: 'https://linkedin.com/in/yourusername', handle: '/in/yourusername' },

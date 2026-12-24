@@ -1,10 +1,18 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
-import { Cache, Euler, Quaternion, Vector3 } from 'three';
+import { Cache, Group, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
+import { DOOR_SWAP_T } from '../config/chapters.ts';
 import type { PortfolioConfig } from '../config/portfolio.ts';
-import { computeAxisReadout, dampScalar, sampleRailPose, type AxisTelemetry } from './cameraMath.ts';
-import { ExploreController, type CameraMode } from './controls/exploreController.ts';
+import {
+  computeAxisReadout,
+  dampScalar,
+  getDoorOpenFactor,
+  isInteriorProgress,
+  sampleRailPose,
+  type AxisTelemetry,
+} from './cameraMath.ts';
+import { ExploreController, type CameraMode, type ExploreZone } from './controls/exploreController.ts';
 import {
   lerpMoodState,
   MOOD_PRESET_ORDER,
@@ -18,6 +26,7 @@ import { buildAtmosphere } from './world/atmosphere.ts';
 import { buildBonfire } from './world/bonfire.ts';
 import { buildCabin, loadOptionalCabinGLB } from './world/cabin.ts';
 import { buildForest } from './world/forest.ts';
+import { buildInterior, type InteractablePayload, type InteriorInteractable } from './world/interior.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -26,6 +35,7 @@ export interface FrameUpdate {
   progress: number;
   mood: MoodState;
   moodId: MoodPresetId;
+  zone: ExploreZone;
   telemetry: AxisTelemetry;
   mode: CameraMode;
   fps: number;
@@ -38,6 +48,7 @@ export interface ExperienceController {
   setProgressManual: (progress: number) => void;
   setMoodPreset: (id: MoodPresetId) => void;
   getMoodPreset: () => MoodPresetId;
+  toggleZone: () => void;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
   destroy: () => void;
@@ -49,34 +60,58 @@ export function createCabinExperience(
   config: PortfolioConfig,
   onFrame: (state: FrameUpdate) => void,
   onReady: () => void,
-  onLoadProgress: (pct: number, message: string) => void
+  onLoadProgress: (pct: number, message: string) => void,
+  onInteract?: (payload: InteractablePayload) => void
 ): ExperienceController {
   Cache.enabled = true;
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  onLoadProgress(12, 'INIT · WEBGL2, N8AO & ACES FILMIC PIPELINE');
+  onLoadProgress(10, 'INIT · WEBGL2, N8AO & ACES FILMIC PIPELINE');
   const textures = createProceduralTextures();
   const sceneRenderer = createSceneRenderer(canvas, config.sceneOptions.enableBloom);
   const { scene, camera, renderer } = sceneRenderer;
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-  onLoadProgress(24, 'BUILD · TERRAIN, CABIN, BONFIRE & FOREST');
+  // ── World Separation: heavy exterior culled completely while inside studio ──
+  const exteriorGroup = new Group();
+  exteriorGroup.name = 'exteriorGroup';
+  const interiorGroup = new Group();
+  interiorGroup.name = 'interiorGroup';
+  interiorGroup.visible = false;
+  scene.add(exteriorGroup, interiorGroup);
+
+  onLoadProgress(22, 'BUILD · EXTERIOR CLEARING, BONFIRE & VAULTED STUDIO');
   const terrain = buildTerrain(textures, maxAniso);
-  scene.add(terrain.group);
+  exteriorGroup.add(terrain.group);
 
   const bonfire = buildBonfire(textures, maxAniso);
-  scene.add(bonfire.group);
+  exteriorGroup.add(bonfire.group);
 
-  const cabin = buildCabin(textures, maxAniso, (rockGlbRoot) => {
-    bonfire.attachRingStonesFromGlb(rockGlbRoot);
-  });
-  scene.add(cabin.group);
+  const cabin = buildCabin(
+    textures,
+    maxAniso,
+    (rockGlbRoot) => bonfire.attachRingStonesFromGlb(rockGlbRoot),
+    config.owner
+  );
+  exteriorGroup.add(cabin.group);
 
   const forest = buildForest(textures, maxAniso);
-  scene.add(forest.group);
+  exteriorGroup.add(forest.group);
 
   const atmosphere = buildAtmosphere(textures, cabin.chimneyTopWorld, cabin.lanternWorld);
-  scene.add(atmosphere.group);
+  exteriorGroup.add(atmosphere.group);
+
+  const interior = buildInterior(config, textures, maxAniso);
+  interiorGroup.add(interior.group);
+
+  // Unified interactive raycast registry (exterior porch plaque + interior 4 zones)
+  const exteriorInteractables: InteriorInteractable[] = [
+    {
+      mesh: cabin.nameplate.mesh,
+      payload: { kind: 'contact', label: 'Porch Nameplate · Contact' },
+      setHover: (h) => cabin.nameplate.setHover(h),
+    },
+  ];
 
   // Smooth Lenis virtual scroll wired into GSAP ticker (paused automatically in Explore mode).
   const lenis = new Lenis({
@@ -91,9 +126,10 @@ export function createCabinExperience(
   let currentProgress = 0;
   let scrollVelocity = 0;
   let currentMode: CameraMode = 'story';
+  let currentZone: ExploreZone = 'exterior';
   let smoothedFps = 60;
 
-  // Dawn / Dusk / Night mood state with smooth exposure/env dip swap (no jarring HDRI pop).
+  // Dawn / Dusk / Night mood state
   let activeMoodId: MoodPresetId = 'dusk';
   let transitionFromMood: MoodState = MOOD_PRESETS.dusk.mood;
   let transitionToMood: MoodState = MOOD_PRESETS.dusk.mood;
@@ -111,6 +147,34 @@ export function createCabinExperience(
   };
   syncDomMood(activeMoodId);
 
+  const applyZone = (zone: ExploreZone, snapExplorePose = false) => {
+    if (currentZone === zone && !snapExplorePose) return;
+    currentZone = zone;
+    exteriorGroup.visible = zone === 'exterior';
+    interiorGroup.visible = zone === 'interior';
+    sceneRenderer.setZone(zone);
+    document.body.dataset.zone = zone;
+    if (snapExplorePose) {
+      if (zone === 'interior') {
+        exploreController.setZone('interior', { x: 0, y: 1.68, z: 3.6, yaw: 0, pitch: 0 });
+      } else {
+        exploreController.setZone('exterior', { x: 0, y: 1.65, z: 7.2, yaw: 0, pitch: 0 });
+      }
+    } else {
+      exploreController.setZone(zone);
+    }
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    sceneRenderer.requestShadowUpdate();
+  };
+
+  const toggleZone = () => {
+    if (exploreController.isExploring()) {
+      applyZone(currentZone === 'exterior' ? 'interior' : 'exterior', true);
+    } else {
+      scrollToProgress(currentZone === 'exterior' ? 0.45 : 0.0);
+    }
+  };
+
   const setMoodPreset = (nextId: MoodPresetId) => {
     if (!MOOD_PRESETS[nextId]) return;
     if (nextId === activeMoodId && transitionT >= 1.0) return;
@@ -124,7 +188,6 @@ export function createCabinExperience(
     syncDomMood(nextId);
   };
 
-  // Keyboard shortcuts 1 / 2 / 3 for Dawn / Dusk / Night
   const onMoodKeyDown = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -135,7 +198,7 @@ export function createCabinExperience(
   };
   window.addEventListener('keydown', onMoodKeyDown);
 
-  // Hybrid Story <-> Explore free-roam controller (E key or HUD button).
+  // Hybrid Story <-> Explore controller (automatic Exterior/Interior bounds + F toggle)
   const exploreController = new ExploreController({
     camera,
     domElement: canvas,
@@ -152,8 +215,82 @@ export function createCabinExperience(
     onModeChange: (mode) => {
       currentMode = mode;
       document.body.classList.toggle('is-exploring', mode === 'explore');
+      if (mode === 'explore') {
+        exploreController.setZone(currentZone);
+      }
     },
+    onZoneSwitchRequest: toggleZone,
   });
+
+  // ── Hover & Click Raycasting for Porch Plaque + 4 Interior Zones ──────────
+  const raycaster = new Raycaster();
+  const pointerNdc = new Vector2(-2, -2);
+  let hoveredItem: InteriorInteractable | null = null;
+  let pointerDownXY = { x: 0, y: 0 };
+  const hoverCaption = document.getElementById('hover-caption');
+
+  const getActiveInteractables = () =>
+    currentZone === 'interior' ? interior.interactables : exteriorInteractables;
+
+  const updateHover = (clientX: number, clientY: number) => {
+    pointerNdc.x = (clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    pointerNdc.y = -(clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+    raycaster.setFromCamera(pointerNdc, camera);
+    const list = getActiveInteractables();
+    const hits = raycaster.intersectObjects(
+      list.map((i) => i.mesh),
+      false
+    );
+    const next = hits.length > 0 ? (list.find((i) => i.mesh === hits[0]!.object) ?? null) : null;
+    if (next !== hoveredItem) {
+      hoveredItem?.setHover(false);
+      hoveredItem = next;
+      hoveredItem?.setHover(true);
+      document.body.style.cursor = hoveredItem ? 'pointer' : '';
+      if (hoverCaption) {
+        if (hoveredItem) {
+          hoverCaption.textContent = hoveredItem.payload.label;
+          hoverCaption.hidden = false;
+        } else {
+          hoverCaption.hidden = true;
+        }
+      }
+    }
+    if (hoverCaption && hoveredItem) {
+      hoverCaption.style.transform = `translate3d(${clientX + 14}px, ${clientY + 14}px, 0)`;
+    }
+  };
+
+  let mouseX = 0;
+  let mouseY = 0;
+  let smoothMouseX = 0;
+  let smoothMouseY = 0;
+
+  const onPointerMove = (e: PointerEvent) => {
+    mouseX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+    mouseY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+    updateHover(e.clientX, e.clientY);
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    pointerDownXY = { x: e.clientX, y: e.clientY };
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    // Ignore drag-to-look gestures
+    if (Math.hypot(e.clientX - pointerDownXY.x, e.clientY - pointerDownXY.y) > 8) return;
+    // Ignore clicks on UI overlays/buttons
+    const target = e.target as HTMLElement | null;
+    if (target && target !== canvas && target.closest('button, a, input, .drawer-panel, .hud-topbar, .hud-mood-dock, .hud-rail, .debug-panel')) {
+      return;
+    }
+    updateHover(e.clientX, e.clientY);
+    if (hoveredItem && onInteract) {
+      onInteract(hoveredItem.payload);
+    }
+  };
+
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('pointerdown', onPointerDown, { passive: true });
+  window.addEventListener('pointerup', onPointerUp, { passive: true });
 
   lenis.on('scroll', (e) => {
     scrollVelocity = e.velocity;
@@ -170,18 +307,6 @@ export function createCabinExperience(
     },
   });
 
-  // Subtle mouse-look micro-parallax in Story mode
-  let mouseX = 0;
-  let mouseY = 0;
-  let smoothMouseX = 0;
-  let smoothMouseY = 0;
-
-  const onPointerMove = (e: PointerEvent) => {
-    mouseX = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-    mouseY = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
-  };
-  window.addEventListener('pointermove', onPointerMove, { passive: true });
-
   const onResize = () => {
     sceneRenderer.resize(window.innerWidth, window.innerHeight);
     ScrollTrigger.refresh();
@@ -190,7 +315,6 @@ export function createCabinExperience(
 
   const lookTarget = new Vector3();
   const rollQuat = new Quaternion();
-  const rollEuler = new Euler();
   const zAxis = new Vector3(0, 0, 1);
 
   let elapsed = 0;
@@ -216,7 +340,6 @@ export function createCabinExperience(
       currentFireIntensity =
         transitionFromFire + (transitionToFire - transitionFromFire) * ease;
 
-      // Subtle dip trough around 0.5 masks the PMREM swap and single shadow-map bake cleanly
       const dip = 1.0 - Math.sin(transitionT * Math.PI) * 0.42;
       sceneRenderer.setExposureScale(dip);
 
@@ -225,10 +348,7 @@ export function createCabinExperience(
         sceneRenderer.setEnvironmentPreset(activeMoodId, dip);
         sceneRenderer.requestShadowUpdate();
       } else {
-        sceneRenderer.setEnvironmentPreset(
-          envSwappedForTransition ? activeMoodId : (sceneRenderer.scene.environment ? activeMoodId : 'dusk'),
-          dip
-        );
+        sceneRenderer.setEnvironmentPreset(activeMoodId, dip);
       }
 
       if (transitionT >= 1.0) {
@@ -244,11 +364,7 @@ export function createCabinExperience(
       exploreController.update(dt);
       pose = {
         ...pose,
-        position: {
-          x: camera.position.x,
-          y: camera.position.y,
-          z: camera.position.z,
-        },
+        position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
       };
     } else {
       lenis.raf(timeSec * 1000);
@@ -260,29 +376,35 @@ export function createCabinExperience(
       smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
       scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
 
+      // Physical exterior door swing & seamless zone swap at t = 0.33
+      cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
+      const nextZone: ExploreZone = isInteriorProgress(currentProgress) ? 'interior' : 'exterior';
+      if (nextZone !== currentZone) applyZone(nextZone, false);
+
       pose = sampleRailPose(currentProgress, aspect);
 
-      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * 0.08;
-      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * 0.05;
+      const microX = currentZone === 'interior' ? 0.12 : 0.24;
+      const microY = currentZone === 'interior' ? 0.08 : 0.16;
+      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * 0.035;
+      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * 0.025;
       camera.position.set(
-        pose.position.x + smoothMouseX * 0.42 + breatheX,
-        pose.position.y - smoothMouseY * 0.24 + breatheY,
+        pose.position.x + smoothMouseX * microX + breatheX,
+        pose.position.y - smoothMouseY * microY + breatheY,
         pose.position.z
       );
       lookTarget.set(
-        pose.target.x + smoothMouseX * 0.28,
-        pose.target.y - smoothMouseY * 0.16,
+        pose.target.x + smoothMouseX * (microX * 0.6),
+        pose.target.y - smoothMouseY * (microY * 0.6),
         pose.target.z
       );
       camera.lookAt(lookTarget);
 
       if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
-        rollEuler.set(0, 0, (pose.rollDeg * Math.PI) / 180);
-        rollQuat.setFromAxisAngle(zAxis, rollEuler.z);
+        rollQuat.setFromAxisAngle(zAxis, (pose.rollDeg * Math.PI) / 180);
         camera.quaternion.multiply(rollQuat);
       }
 
-      const velocityKick = prefersReducedMotion ? 0 : Math.min(2.6, Math.abs(scrollVelocity) * 0.032);
+      const velocityKick = prefersReducedMotion ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
       const nextFov = pose.fov + velocityKick;
       if (Math.abs(camera.fov - nextFov) > 0.02) {
         camera.fov = dampScalar(camera.fov, nextFov, 9.0, dt);
@@ -291,18 +413,22 @@ export function createCabinExperience(
     }
 
     const telemetry = computeAxisReadout(currentProgress, pose);
-
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(currentMood);
-    cabin.update(elapsed, currentMood);
-    bonfire.update(elapsed, dt, currentFireIntensity);
-    forest.update(elapsed);
-    atmosphere.update(elapsed, dt, currentMood);
+
+    if (currentZone === 'exterior') {
+      terrain.updateMood(currentMood);
+      cabin.update(elapsed, currentMood);
+      bonfire.update(elapsed, dt, currentFireIntensity);
+      forest.update(elapsed);
+      atmosphere.update(elapsed, dt, currentMood);
+    } else {
+      interior.update(elapsed, dt, currentMood);
+    }
 
     if (blendVeil) {
       blendVeil.style.opacity = exploreController.isExploring()
         ? '0'
-        : (telemetry.blendPulse * 0.18).toFixed(3);
+        : (telemetry.blendPulse * 0.58).toFixed(3);
     }
 
     sceneRenderer.render(dt);
@@ -310,6 +436,7 @@ export function createCabinExperience(
 
     (window as unknown as Record<string, unknown>).__CABIN_DEBUG__ = {
       mode: currentMode,
+      zone: currentZone,
       mood: activeMoodId,
       moodsAvailable: MOOD_PRESET_ORDER,
       progress: Number(currentProgress.toFixed(3)),
@@ -318,7 +445,6 @@ export function createCabinExperience(
       triangles: stats.triangles,
       geometries: stats.geometries,
       textures: stats.textures,
-      bonfireIntensity: Number(currentFireIntensity.toFixed(2)),
       camera: {
         x: Number(camera.position.x.toFixed(2)),
         y: Number(camera.position.y.toFixed(2)),
@@ -330,6 +456,7 @@ export function createCabinExperience(
       progress: currentProgress,
       mood: currentMood,
       moodId: activeMoodId,
+      zone: currentZone,
       telemetry,
       mode: currentMode,
       fps: smoothedFps,
@@ -339,18 +466,18 @@ export function createCabinExperience(
 
   const blendVeil = document.getElementById('blend-veil');
 
-  // Pre-bake all 3x 1K HDRIs + load all PBR maps & Meshopt GLB props before hiding Preloader.
   const bootstrapAssets = async () => {
-    onLoadProgress(36, 'PRE-BAKE · DAWN, DUSK & NIGHT 1K HDRIS');
+    onLoadProgress(32, 'PRE-BAKE · DAWN, DUSK & NIGHT 1K HDRIS');
     await sceneRenderer.loadEnvironmentHDRIs();
     if (destroyed) return;
 
-    onLoadProgress(68, 'LOAD · SCANNED PBR, ASH BED & MESHOPT PROPS');
+    onLoadProgress(64, 'LOAD · EXTERIOR CLEARING & VAULTED STUDIO GLBS');
     const loads: Array<Promise<unknown>> = [
       terrain.ready,
       cabin.ready,
       bonfire.ready,
       forest.ready,
+      interior.ready,
     ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
@@ -364,6 +491,7 @@ export function createCabinExperience(
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood);
     bonfire.update(0, 0.016, currentFireIntensity);
+    interior.update(0, 0.016, currentMood);
     atmosphere.update(0, 0.016, currentMood);
     sceneRenderer.requestShadowUpdate();
 
@@ -372,6 +500,7 @@ export function createCabinExperience(
     camera.lookAt(initialPose.target.x, initialPose.target.y, initialPose.target.z);
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
+    document.body.dataset.zone = 'exterior';
     renderer.compile(scene, camera);
     sceneRenderer.render(0.016);
 
@@ -380,7 +509,7 @@ export function createCabinExperience(
     gsap.ticker.lagSmoothing(0);
     tickerAttached = true;
 
-    onLoadProgress(100, 'READY · CLEARING');
+    onLoadProgress(100, 'READY · TRAILHEAD');
     requestAnimationFrame(() => {
       if (!destroyed) onReady();
     });
@@ -396,7 +525,7 @@ export function createCabinExperience(
     const clamped = Math.max(0, Math.min(1, progress));
     const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
     lenis.scrollTo(clamped * maxScroll, {
-      duration: prefersReducedMotion ? 0.2 : 1.35,
+      duration: prefersReducedMotion ? 0.2 : 1.25,
       immediate: false,
     });
   };
@@ -419,6 +548,10 @@ export function createCabinExperience(
     const clamped = Math.max(0, Math.min(1, progress));
     currentProgress = clamped;
     targetProgress = clamped;
+    cabin.setDoorOpenFactor(getDoorOpenFactor(clamped));
+    const nextZone: ExploreZone = isInteriorProgress(clamped) ? 'interior' : 'exterior';
+    if (nextZone !== currentZone) applyZone(nextZone, false);
+
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const pose = sampleRailPose(clamped, aspect);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
@@ -426,15 +559,20 @@ export function createCabinExperience(
     camera.fov = pose.fov;
     camera.updateProjectionMatrix();
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    terrain.updateMood(currentMood);
-    cabin.update(elapsed, currentMood);
-    bonfire.update(elapsed, 0.016, currentFireIntensity);
-    atmosphere.update(elapsed, 0.016, currentMood);
+    if (currentZone === 'exterior') {
+      terrain.updateMood(currentMood);
+      cabin.update(elapsed, currentMood);
+      bonfire.update(elapsed, 0.016, currentFireIntensity);
+      atmosphere.update(elapsed, 0.016, currentMood);
+    } else {
+      interior.update(elapsed, 0.016, currentMood);
+    }
     sceneRenderer.render(0.016);
     onFrame({
       progress: clamped,
       mood: currentMood,
       moodId: activeMoodId,
+      zone: currentZone,
       telemetry: computeAxisReadout(clamped, pose),
       mode: currentMode,
       fps: smoothedFps,
@@ -442,15 +580,13 @@ export function createCabinExperience(
     });
   };
 
-  const toggleExploreMode = (): CameraMode => exploreController.toggleMode();
-  const getExploreMode = (): CameraMode => exploreController.getMode();
-  const getMoodPreset = (): MoodPresetId => activeMoodId;
-
   const destroy = () => {
     destroyed = true;
     if (tickerAttached) gsap.ticker.remove(tickerFn);
     window.removeEventListener('keydown', onMoodKeyDown);
     window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('resize', onResize);
     exploreController.dispose();
     scrollTrigger.kill();
@@ -459,19 +595,23 @@ export function createCabinExperience(
     cabin.dispose();
     bonfire.dispose();
     forest.dispose();
+    interior.dispose();
     atmosphere.dispose();
     textures.dispose();
     sceneRenderer.dispose();
   };
+
+  void DOOR_SWAP_T;
 
   return {
     scrollToProgress,
     setScrollLocked,
     setProgressManual,
     setMoodPreset,
-    getMoodPreset,
-    toggleExploreMode,
-    getExploreMode,
+    getMoodPreset: () => activeMoodId,
+    toggleZone,
+    toggleExploreMode: () => exploreController.toggleMode(),
+    getExploreMode: () => exploreController.getMode(),
     destroy,
   };
 }

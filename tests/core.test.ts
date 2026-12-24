@@ -34,12 +34,13 @@ describe('portfolio config & chapters', () => {
 
   it('resolves active chapter and boundary opacities cleanly', () => {
     expect(getActiveChapter(0).id).toBe('approach');
-    expect(getActiveChapter(0.28).id).toBe('threshold');
-    expect(getActiveChapter(0.5).id).toBe('craft');
-    expect(getActiveChapter(0.72).id).toBe('canopy');
-    expect(getActiveChapter(1).id).toBe('hearth');
+    expect(getActiveChapter(0.24).id).toBe('threshold');
+    expect(getActiveChapter(0.45).id).toBe('craft');
+    expect(getActiveChapter(0.61).id).toBe('desk');
+    expect(getActiveChapter(0.775).id).toBe('hearth');
+    expect(getActiveChapter(0.94).id).toBe('gallery');
     expect(getChapterOpacity(0, CHAPTERS[0]!)).toBe(1);
-    expect(getChapterOpacity(1, CHAPTERS[4]!)).toBe(1);
+    expect(getChapterOpacity(1, CHAPTERS[CHAPTERS.length - 1]!)).toBe(1);
     expect(getChapterOpacity(0.5, CHAPTERS[0]!)).toBe(0);
   });
 });
@@ -114,11 +115,11 @@ describe('camera rail math', () => {
     expect(mDist).toBeGreaterThan(dDist);
   });
 
-  it('pulses scene blend subtly at axis switch boundaries and dampScalar converges', () => {
-    expect(computeBlendPulse(0.63)).toBeGreaterThan(computeBlendPulse(0.15));
-    const telemetry = computeAxisReadout(0.725);
-    expect(telemetry.axisCode).toBe('Y-AXIS');
-    expect(telemetry.elevationM).toBeGreaterThan(8);
+  it('pulses scene blend cleanly at doorway threshold and dampScalar converges', () => {
+    expect(computeBlendPulse(0.33)).toBeGreaterThan(computeBlendPulse(0.15));
+    const telemetry = computeAxisReadout(0.775);
+    expect(telemetry.axisCode).toBe('WEST');
+    expect(telemetry.elevationM).toBeGreaterThan(1.5);
     expect(dampScalar(0, 10, 10, 0.016)).toBeGreaterThan(0);
     expect(dampScalar(0, 10, 10, 0.016)).toBeLessThan(10);
   });

@@ -650,7 +650,7 @@ body.is-exploring .hud-rail {
 
 .chapter-panel--right {
   justify-content: flex-end;
-  padding-right: clamp(4.2rem, 8.2vw, 9.2rem);
+  padding-right: clamp(5.2rem, 9.2vw, 10rem);
 }
 
 .chapter-panel--right .chapter-content {
@@ -699,6 +699,116 @@ body[data-theme-mode='dark'] .chapter-panel--right::before {
 
 .chapter-panel--approach .chapter-content {
   max-width: 720px;
+}
+
+/* Compact corner cards for spatial interior & porch stops (keep 3D world unobstructed!) */
+.chapter-panel--corner {
+  align-items: flex-end;
+  padding-bottom: 4.5rem;
+}
+
+.corner-card,
+.chapter-panel--right .corner-card {
+  max-width: 340px;
+  background: var(--card-bg);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.42);
+  padding: 0.9rem 1.1rem;
+  transition: background 0.35s ease, border-color 0.35s ease;
+}
+
+.corner-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(1.45rem, 2.2vw, 1.95rem);
+  line-height: 1.04;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-bottom: 0.35rem;
+}
+
+.corner-title em {
+  font-style: italic;
+}
+
+.corner-copy {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  margin-bottom: 0.8rem;
+}
+
+.corner-actions,
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.48rem;
+}
+
+.corner-actions button,
+.chip-row button {
+  pointer-events: auto;
+}
+
+.mini-chip {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.36rem 0.58rem;
+  cursor: pointer;
+  transition: border-color 0.25s ease, color 0.25s ease, background 0.25s ease;
+}
+
+.mini-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.hearth-card,
+.chapter-panel--right .hearth-card {
+  max-width: 360px;
+  background: var(--card-bg);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.42);
+  padding: 0.78rem 1.05rem;
+}
+
+.hearth-card .cap-row {
+  padding: 0.34rem 0;
+}
+
+.hearth-card .cap-desc {
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.hover-caption {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 75;
+  pointer-events: none;
+  background: var(--card-bg);
+  color: var(--ink);
+  border: 1px solid var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.32rem 0.62rem;
+  white-space: nowrap;
+}
+
+.hover-caption[hidden] {
+  display: none;
+}
+
+.blog-entry + .blog-entry {
+  margin-top: 1.2rem;
 }
 
 /* Matte editorial dark card for About (no expensive full-card backdrop blur) */
@@ -1312,11 +1422,12 @@ body[data-theme-mode='dark'] .chapter-panel--right::before {
 
 .debug-panel {
   position: fixed;
-  bottom: 4.1rem;
-  left: var(--space-edge);
+  top: 4.1rem;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 80;
   width: 240px;
-  padding: 0.75rem;
+  padding: 0.6rem 0.75rem;
   background: rgba(10, 14, 18, 0.88);
   color: #f2ebde;
   border: 1px solid rgba(235, 177, 90, 0.45);

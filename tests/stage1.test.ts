@@ -12,8 +12,13 @@ import { getGroundHeight } from '../src/scene/world/terrain.ts';
 import {
   ExploreController,
   clampExplorePosition,
+  clampInteriorPosition,
   DEFAULT_EXPLORE_BOUNDS,
+  DEFAULT_INTERIOR_BOUNDS,
 } from '../src/scene/controls/exploreController.ts';
+import { BLOG_ENTRIES } from '../src/config/blog.ts';
+import { GALLERY_ITEMS } from '../src/config/gallery.ts';
+import { PORTFOLIO } from '../src/config/portfolio.ts';
 import { MOOD_PRESET_ORDER, MOOD_PRESETS } from '../src/scene/mood.ts';
 import { computeBonfireFlicker } from '../src/scene/world/bonfire.ts';
 
@@ -109,6 +114,24 @@ describe('ExploreController', () => {
     clampExplorePosition(inside, getGroundHeight, DEFAULT_EXPLORE_BOUNDS);
     expect(inside.z).toBeCloseTo(DEFAULT_EXPLORE_BOUNDS.cabinMaxZ, 4);
   });
+
+  it('clamps interior explore positions inside studio walls and outside desk/stove obstacles', () => {
+    const far = new THREE.Vector3(20, 0.5, -20);
+    clampInteriorPosition(far, DEFAULT_INTERIOR_BOUNDS);
+    expect(far.x).toBe(DEFAULT_INTERIOR_BOUNDS.maxX);
+    expect(far.z).toBe(DEFAULT_INTERIOR_BOUNDS.minZ);
+    expect(far.y).toBe(DEFAULT_INTERIOR_BOUNDS.eyeHeight);
+
+    const inDesk = new THREE.Vector3(5.0, 1.68, 0.5);
+    clampInteriorPosition(inDesk, DEFAULT_INTERIOR_BOUNDS);
+    expect(inDesk.x).toBeCloseTo(4.35, 3);
+  });
+
+  it('exposes placeholder blog entries, gallery items, and null resumeUrl', () => {
+    expect(PORTFOLIO.owner.resumeUrl).toBeNull();
+    expect(BLOG_ENTRIES.length).toBeGreaterThanOrEqual(4);
+    expect(GALLERY_ITEMS).toHaveLength(4);
+  });
 });
 
 describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
@@ -137,7 +160,7 @@ describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
 describe('Stage 1 CC0 assets on disk', () => {
   const root = path.resolve(__dirname, '..');
 
-  it('has all 3 1K mood HDRIs, 6 PBR texture sets (incl. ash & rocky trail), and 9 GLB models', () => {
+  it('has all 3 1K mood HDRIs, 6 PBR texture sets, 19 GLB models, and 4 gallery images', () => {
     const expectedFiles = [
       'public/env/misty_pines_1k.hdr',
       'public/env/sunset_forest_1k.hdr',
@@ -169,6 +192,20 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/models/dead_tree_trunk.glb',
       'public/models/dry_branches_medium_01.glb',
       'public/models/shrub_03.glb',
+      'public/models/wooden_table_02.glb',
+      'public/models/desk_lamp_arm_01.glb',
+      'public/models/tea_set_01.glb',
+      'public/models/book_encyclopedia_set_01.glb',
+      'public/models/industrial_wall_sconce.glb',
+      'public/models/scandinavian_masonry_heater.glb',
+      'public/models/mid_century_lounge_chair.glb',
+      'public/models/vintage_cabinet_01.glb',
+      'public/models/vintage_oil_lamp.glb',
+      'public/models/fancy_picture_frame_01.glb',
+      'public/gallery/gallery-01-twilight.jpg',
+      'public/gallery/gallery-02-sierra.jpg',
+      'public/gallery/gallery-03-pines.jpg',
+      'public/gallery/gallery-04-forest.jpg',
     ];
 
     for (const rel of expectedFiles) {

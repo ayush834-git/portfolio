@@ -4,10 +4,10 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  CanvasTexture,
   Color,
   CylinderGeometry,
   DoubleSide,
-  ExtrudeGeometry,
   Group,
   InstancedMesh,
   Material,
@@ -19,23 +19,31 @@ import {
   PlaneGeometry,
   PointLight,
   ShaderMaterial,
-  Shape,
   SphereGeometry,
+  SRGBColorSpace,
   Texture,
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { PortfolioConfig } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodState } from '../mood.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
+
+export interface PorchNameplateHook {
+  mesh: Mesh;
+  setHover: (hovered: boolean) => void;
+}
 
 export interface CabinRig {
   group: Group;
   anchorGroup: Group;
   chimneyTopWorld: Vector3;
   lanternWorld: Vector3;
+  nameplate: PorchNameplateHook;
+  setDoorOpenFactor: (factor: number) => void;
   ready: Promise<void>;
   update: (time: number, mood: MoodState) => void;
   dispose: () => void;
@@ -110,18 +118,21 @@ function createInteriorWindowMaterial(variant: number): ShaderMaterial {
         float tHit = min(min(tX, tY), tZ);
 
         vec3 hit = p + d * tHit;
-        float isBack = step(tZ - 0.002, min(tX, tY));
-        float isFloor = step(tY - 0.002, tX) * (1.0 - isBack) * step(d.y, 0.0);
-        float isCeil = step(tY - 0.002, tX) * (1.0 - isBack) * step(0.0, d.y);
+        // Soft continuous edge transitions (eliminates 1px ray-box corner seam close up)
+        float wBack = smoothstep(0.06, -0.06, tZ - min(tX, tY));
+        float wHoriz = smoothstep(0.06, -0.06, tY - tX) * (1.0 - wBack);
+        float wFloor = wHoriz * smoothstep(0.08, -0.08, d.y);
+        float wCeil = wHoriz * smoothstep(-0.08, 0.08, d.y);
+        float isBack = wBack;
 
-        // Warm cedar interior planks
-        float plank = 0.85 + 0.15 * sin((hit.y * 28.0) + hash(vec2(floor(hit.y * 14.0), 2.0)));
-        vec3 wallCol = vec3(0.46, 0.25, 0.12) * plank;
-        vec3 floorCol = vec3(0.32, 0.17, 0.09) * (0.85 + 0.15 * sin(hit.x * 36.0));
-        vec3 ceilCol = vec3(0.36, 0.20, 0.10);
+        // Warm cedar interior tone with soft horizontal wash (no mismatched wall/floor crease)
+        float plank = 0.90 + 0.10 * sin((hit.y * 22.0) + hash(vec2(floor(hit.y * 11.0), 2.0)));
+        vec3 wallCol = vec3(0.42, 0.22, 0.10) * plank;
+        vec3 floorCol = vec3(0.28, 0.15, 0.08);
+        vec3 ceilCol = vec3(0.32, 0.18, 0.09);
 
-        vec3 room = mix(wallCol, floorCol, isFloor);
-        room = mix(room, ceilCol, isCeil);
+        vec3 room = mix(wallCol, floorCol, wFloor * 0.55);
+        room = mix(room, ceilCol, wCeil * 0.55);
 
         // Warm soft lamp pool + subtle flicker (hearth warmth!)
         float flicker = 0.94 + 0.06 * sin(uTime * 3.1 + uVariant * 4.0) * sin(uTime * 1.7 + 0.5);
@@ -450,10 +461,65 @@ function applyRepeatVariant(
   target.needsUpdate = true;
 }
 
+function createNameplateTexture(owner: PortfolioConfig['owner']): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 580;
+  canvas.height = 360;
+  const ctx = canvas.getContext('2d')!;
+
+  // Dark walnut board
+  ctx.fillStyle = '#1e1611';
+  ctx.fillRect(0, 0, 580, 360);
+
+  // Subtle horizontal wood grain streaks
+  ctx.fillStyle = 'rgba(255, 224, 180, 0.035)';
+  for (let y = 0; y < 360; y += 10) {
+    ctx.fillRect(0, y, 580, (y % 30 === 0 ? 3 : 1));
+  }
+
+  // Brushed brass perimeter frame + corner rivets
+  ctx.strokeStyle = '#c8954e';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(18, 18, 544, 324);
+  ctx.fillStyle = '#e0b370';
+  for (const [rx, ry] of [[34, 34], [546, 34], [34, 326], [546, 326]]) {
+    ctx.beginPath();
+    ctx.arc(rx!, ry!, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#c8954e';
+  ctx.font = '500 20px monospace';
+  ctx.fillText('02 · PORCH CONTACT', 290, 82);
+
+  ctx.fillStyle = '#f4ede2';
+  ctx.font = '400 58px Georgia, serif';
+  ctx.fillText(owner.name, 290, 162);
+
+  ctx.fillStyle = '#d4c3ac';
+  ctx.font = '400 22px sans-serif';
+  ctx.fillText(owner.location, 290, 214);
+
+  ctx.fillStyle = '#ebb15a';
+  ctx.font = '500 21px monospace';
+  ctx.fillText(owner.email, 290, 268);
+
+  ctx.fillStyle = 'rgba(244, 237, 226, 0.65)';
+  ctx.font = '400 16px monospace';
+  ctx.fillText('CLICK PLAQUE TO CONNECT', 290, 312);
+
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildCabin(
   textures: ProceduralTextureLibrary,
   maxAnisotropy = 8,
-  onRockGlbLoaded?: (root: Group) => void
+  onRockGlbLoaded?: (root: Group) => void,
+  owner?: PortfolioConfig['owner']
 ): CabinRig {
   const group = new Group();
   group.name = 'cabin-root';
@@ -624,20 +690,35 @@ export function buildCabin(
     }
   }
 
-  // Extruded gable triangle walls (front & back of cabin body)
-  const gableShape = new Shape();
-  gableShape.moveTo(-bodyW / 2, 0);
-  gableShape.lineTo(bodyW / 2, 0);
-  gableShape.lineTo(0, ridgeExtra);
-  gableShape.closePath();
+  // Solid front & back attic gable triangles (guarantees solid caps regardless of ExtrudeGeometry winding)
+  const makeSolidGableTriangle = (zPos: number) => {
+    const bw = bodyW / 2 + 0.02;
+    const bh = ridgeExtra + 0.02;
+    const gPos = new Float32Array([
+      -bw, -0.05, 0,  bw, -0.05, 0,  0, bh, 0,
+       bw, -0.05, 0, -bw, -0.05, 0,  0, bh, 0,
+    ]);
+    const gUv = new Float32Array([0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1]);
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(gPos, 3));
+    geo.setAttribute('uv', new BufferAttribute(gUv, 2));
+    geo.setAttribute('uv1', new BufferAttribute(gUv.slice(), 2));
+    geo.computeVertexNormals();
+    const mesh = new Mesh(geo, cedarMat);
+    mesh.position.set(0, deckY + wallH, zPos);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    anchorGroup.add(mesh);
+  };
+  makeSolidGableTriangle(bodyZ + bodyD / 2 - 0.01);
+  makeSolidGableTriangle(bodyZ - bodyD / 2 + 0.01);
 
-  const gableGeo = new ExtrudeGeometry(gableShape, { depth: bodyD, bevelEnabled: false });
-  gableGeo.translate(0, 0, -bodyD / 2);
-  const gables = new Mesh(gableGeo, cedarMat);
-  gables.position.set(0, deckY + wallH, bodyZ);
-  gables.castShadow = true;
-  gables.receiveShadow = true;
-  anchorGroup.add(gables);
+  // Horizontal dark timber porch ceiling soffit sealing body wall to front truss (eliminates sky slit!)
+  const porchSoffit = new Mesh(new BoxGeometry(bodyW + 0.22, 0.14, porchD + 0.2), beamMat);
+  porchSoffit.position.set(0, deckY + wallH - 0.04, porchZCenter - 0.08);
+  porchSoffit.castShadow = true;
+  porchSoffit.receiveShadow = true;
+  anchorGroup.add(porchSoffit);
 
   // 3. Steep pitched shingle roof spanning body + full front porch overhang!
   const roofStartZ = bodyZ - bodyD / 2 - 0.55;
@@ -720,10 +801,10 @@ export function buildCabin(
   const gh = ridgeExtra + 0.04;
   const gd = 0.14;
   const triPos = new Float32Array([
-    // Front face (+Z)
-    -hw, 0, gd,   hw, 0, gd,   0, gh, gd,
+    // Front face (+Z) — drop base -0.18m so zero horizontal light slit leaks above front wall header
+    -hw, -0.18, gd,   hw, -0.18, gd,   0, gh, gd,
     // Back face (-Z)
-     hw, 0, 0,   -hw, 0, 0,    0, gh, 0,
+     hw, -0.18, 0,   -hw, -0.18, 0,    0, gh, 0,
   ]);
   const triUv = new Float32Array([
     0, 0,  1, 0,  0.5, 1,
@@ -851,10 +932,11 @@ export function buildCabin(
   flue.position.set(bodyW / 2 - 0.15, deckY + wallH + ridgeExtra + 1.16, bodyZ - 0.9);
   anchorGroup.add(flue);
 
-  // 7. Slightly AJAR heavy plank front door + golden interior light wedge!
+  // 7. Slightly AJAR heavy plank front door (swings 0 -> 82° at doorway threshold) + golden interior light wedge!
   const doorW = 1.04;
   const doorH = 2.08;
   const frontWallZ = bodyZ + bodyD / 2;
+  let doorSwingOpen = 0;
 
   const doorWarmBack = new Mesh(
     new PlaneGeometry(doorW - 0.04, doorH - 0.04),
@@ -872,10 +954,60 @@ export function buildCabin(
   jR.position.set(-0.55 + doorW / 2 + 0.055, deckY + doorH / 2 + 0.05, frontWallZ + 0.05);
   anchorGroup.add(jTop, jL, jR);
 
-  // Hinged door slab cracked inward/outward revealing sliver of golden light!
+  // Physical Porch Brass Nameplate / Address Plaque beside the front door under the lantern
+  const plaqueTex = createNameplateTexture(
+    owner ?? {
+      name: 'Your Name',
+      wordmark: 'Your Name',
+      monogram: 'YN',
+      role: 'CS Student & Creative Developer',
+      school: '',
+      location: 'India · IST',
+      coordinates: '',
+      availability: '',
+      email: 'hello@yourdomain.dev',
+      resumeUrl: null,
+      socials: [],
+    }
+  );
+  const plaqueRimMat = new MeshStandardMaterial({
+    color: '#c8954e',
+    emissive: new Color('#ff9f43'),
+    emissiveIntensity: 0.08,
+    roughness: 0.34,
+    metalness: 0.85,
+  });
+  const plaqueFaceMat = new MeshStandardMaterial({
+    map: plaqueTex,
+    roughness: 0.48,
+    metalness: 0.22,
+  });
+  const plaqueGroup = new Group();
+  plaqueGroup.name = 'porch-nameplate';
+  plaqueGroup.position.set(0.46, deckY + 1.18, frontWallZ + 0.06);
+  const plaqueBack = new Mesh(new BoxGeometry(0.62, 0.4, 0.04), plaqueRimMat);
+  const plaqueFace = new Mesh(new PlaneGeometry(0.58, 0.36), plaqueFaceMat);
+  plaqueFace.position.z = 0.022;
+  plaqueGroup.add(plaqueBack, plaqueFace);
+  anchorGroup.add(plaqueGroup);
+
+  const nameplate: PorchNameplateHook = {
+    mesh: plaqueFace,
+    setHover: (hovered: boolean) => {
+      plaqueRimMat.emissiveIntensity = hovered ? 1.1 : 0.08;
+    },
+  };
+
+  // Hinged door slab cracked open ~19.5° by default, pivoting smoothly to 82° at doorway threshold
   const doorPivot = new Group();
   doorPivot.position.set(-0.55 - doorW / 2 + 0.02, deckY + 0.06, frontWallZ + 0.05);
-  doorPivot.rotation.y = -0.34; // ~19.5° ajar!
+  doorPivot.rotation.y = -0.34;
+  const setDoorOpenFactor = (factor: number) => {
+    const f = Math.max(0, Math.min(1, factor));
+    doorSwingOpen = f;
+    // Open smoothly inward/outward from slightly ajar (-0.34 rad ≈ 19.5°) to -1.43 rad (82°).
+    doorPivot.rotation.y = -0.34 - f * (Math.PI * (82 / 180) - 0.34);
+  };
   const doorLeaf = new Mesh(new BoxGeometry(doorW, doorH, 0.08), beamMat);
   doorLeaf.position.set(doorW / 2, doorH / 2, 0);
   doorLeaf.castShadow = true;
@@ -1249,20 +1381,15 @@ export function buildCabin(
       propsGroup.add(buildInstancedGlb(trunkGlb, trunkSpots));
     }
 
-    // 7. Instanced shrub_03 (alphaTest: 0.5, opaque depthWrite so N8AO never double-renders) + wind sway
-    // Raw shrub_03 row is 1.36m wide x 0.40m tall -> keep targetHeight ~0.42-0.50m for natural scale.
+    // 7. Instanced shrub_03 (trimmed 10 -> 6 clumps away from tight camera to protect outdoor FPS)
     if (shrubGlb) {
       const shrubCoords: Array<[number, number, number, number]> = [
         [-4.9, 1.9, 0.44, 0.8],
-        [-5.8, -0.4, 0.48, 2.3],
         [4.95, 1.3, 0.42, 1.5],
-        [5.6, -1.5, 0.46, 4.2],
         [-3.8, -4.6, 0.50, 0.4],
         [2.9, -4.8, 0.48, 3.1],
         [-7.6, 5.2, 0.46, 5.1],
         [8.1, 6.2, 0.48, 1.9],
-        [-4.8, 10.6, 0.44, 2.7],
-        [7.6, 10.8, 0.48, 0.6],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -1334,7 +1461,7 @@ export function buildCabin(
 
     const glowScale = 0.5 + mood.lanternIntensity * 0.72;
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
-    wedgeMat.opacity = Math.min(0.22, mood.doorLightIntensity * 0.062);
+    wedgeMat.opacity = Math.min(0.45, mood.doorLightIntensity * 0.062 + doorSwingOpen * 0.24);
 
     const skyTint = new Color(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
@@ -1356,10 +1483,12 @@ export function buildCabin(
       deckMat, beamMat, trimMat, ironMat, shingleMat,
       stonePierMat, stoneChimneyMat, stoneCapMat,
       winMatLeft, winMatRight, winMatSide, wedgeMat, glassMat, logMat, logEndMat,
+      plaqueRimMat, plaqueFaceMat,
     ]) {
       mat.dispose();
     }
+    plaqueTex.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, ready, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, nameplate, setDoorOpenFactor, ready, update, dispose };
 }

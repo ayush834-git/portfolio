@@ -33,6 +33,7 @@ export interface SceneRenderer {
   loadEnvironmentHDRIs: () => Promise<number>;
   setEnvironmentPreset: (id: MoodPresetId, envIntensityScale?: number) => void;
   setExposureScale: (scale: number) => void;
+  setZone: (zone: 'exterior' | 'interior') => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
@@ -198,12 +199,61 @@ export function createSceneRenderer(
   };
 
   let lastSunKey = '';
+  let activeZone: 'exterior' | 'interior' = 'exterior';
+
+  const setZone = (zone: 'exterior' | 'interior') => {
+    if (activeZone === zone) return;
+    activeZone = zone;
+    if (zone === 'interior') {
+      sunLight.shadow.camera.left = -9;
+      sunLight.shadow.camera.right = 9;
+      sunLight.shadow.camera.top = 7;
+      sunLight.shadow.camera.bottom = -7;
+      sunLight.shadow.camera.near = 1;
+      sunLight.shadow.camera.far = 28;
+    } else {
+      sunLight.shadow.camera.left = -28;
+      sunLight.shadow.camera.right = 28;
+      sunLight.shadow.camera.top = 24;
+      sunLight.shadow.camera.bottom = -20;
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 92;
+    }
+    sunLight.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+  };
 
   const requestShadowUpdate = () => {
     renderer.shadowMap.needsUpdate = true;
   };
 
   const applyMood = (mood: MoodState, fogScale: number) => {
+    if (activeZone === 'interior') {
+      // Warm soft studio ambient haze indoors (never washes out timber walls)
+      fog.color.setRGB(
+        mood.fogColor.r * 0.25 + 0.05,
+        mood.fogColor.g * 0.22 + 0.04,
+        mood.fogColor.b * 0.24 + 0.05
+      );
+      fog.density = 0.008;
+      scene.background = fog.color;
+      // Soft window key streaming in from East window (+X) without harsh glare hotspot
+      sunLight.position.set(11.5, 4.4, 1.4);
+      sunLight.color.setRGB(
+        mood.sunColor.r * 0.9 + 0.1,
+        mood.sunColor.g * 0.88 + 0.1,
+        mood.sunColor.b * 0.85 + 0.1
+      );
+      sunLight.intensity = hdriActive ? 0.52 + mood.sunIntensity * 0.22 : 0.55;
+      hemiLight.intensity = 0.22;
+      if (activeEnvId) {
+        scene.environmentIntensity = Math.min(0.45, MOOD_PRESETS[activeEnvId].envIntensity * 0.52) * envIntensityScale;
+      }
+      renderer.toneMappingExposure = Math.max(1.06, mood.exposure) * exposureScale;
+      if (enableBloom) composerHandle.bloomPass.strength = 0.18;
+      return;
+    }
+
     fog.color.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
     fog.density = mood.fogDensity * fogScale;
     scene.background = fog.color;
@@ -228,7 +278,6 @@ export function createSceneRenderer(
       composerHandle.bloomPass.strength = 0.18 + Math.min(0.14, mood.lanternIntensity * 0.036);
     }
 
-    // Track sun key without forcing continuous per-frame shadow re-bakes; mood switch triggers once at trough.
     const sunKey = `${sx.toFixed(1)},${sy.toFixed(1)},${sz.toFixed(1)}`;
     if (!lastSunKey) lastSunKey = sunKey;
   };
@@ -292,6 +341,7 @@ export function createSceneRenderer(
     loadEnvironmentHDRIs,
     setEnvironmentPreset,
     setExposureScale,
+    setZone,
     requestShadowUpdate,
     applyMood,
     resize,
