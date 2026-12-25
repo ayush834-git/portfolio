@@ -155,7 +155,7 @@ export const PORTFOLIO: PortfolioConfig = {
       category: 'AI Finance / Voice',
       stack: ['Next.js', 'TypeScript', 'Supabase', 'Groq / LLaMA', 'Zod'],
       summary:
-        'Built as a team project (Team Velora) — securing 3rd position at Invenza\'26 (GCET Hyderabad, Mar 5–7, 2026) and 3rd of 80 teams at Red Bull Basement 2026. A voice-first multilingual expense tracker supporting English, Hindi, Telugu, and Tamil, turning natural speech or text into validated ledger entries, budgets, recurring items, and PDF/CSV exports.',
+        'Built as a team project (Team Velora) within 2 hours and polished over 3 hours — securing 3rd position at Invenza\'26 (GCET Hyderabad, Mar 5–7, 2026). A voice-first multilingual expense tracker supporting English, Hindi, Telugu, and Tamil, turning natural speech or text into validated ledger entries, budgets, recurring items, and PDF/CSV exports.',
       problem:
         'Small-business owners and everyday earners lose track of daily cash flow when accounting apps force manual English-only form filling.',
       architecture:
@@ -173,7 +173,7 @@ export const PORTFOLIO: PortfolioConfig = {
         'Prioritized fast guest exploration with sample state and strict schema rejection over free-form conversational replies to keep financial entries predictable.',
       metrics: [
         { label: 'Invenza 2026', value: '3rd (₹10k)' },
-        { label: 'Red Bull Basement', value: '3rd / 80' },
+        { label: 'Build Time', value: '2h + 3h Polish' },
         { label: 'Languages', value: '4 (EN/HI/TE/TA)' },
       ],
       plateImage: '/projects/vaaniledger.webp',

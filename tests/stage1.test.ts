@@ -147,7 +147,10 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-team-photo.jpg'))).toBe(true);
     const vaani = PORTFOLIO.projects.find((p) => p.id === 'vaaniledger');
     expect(vaani?.role).toMatch(/Team Project/i);
+    expect(vaani?.summary).toMatch(/2 hours.*3 hours/i);
     expect(vaani?.gallery).toHaveLength(4);
+    expect(JSON.stringify(PORTFOLIO)).not.toMatch(/red\s*bull/i);
+    expect(JSON.stringify(BLOG_ENTRIES)).not.toMatch(/red\s*bull/i);
     for (const item of GALLERY_ITEMS.slice(0, 3)) {
       expect(item.caption).toMatch(/commercial use prohibited/i);
     }
