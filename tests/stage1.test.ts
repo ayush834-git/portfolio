@@ -410,11 +410,12 @@ describe('phonograph & compliant YouTube player', () => {
   });
 });
 
-describe('Step 3 guidance, soothing ambience, curiosities & sleeve sizing', () => {
-  it('wires SplitText + ScrambleTextPlugin, CabinAmbience, 4 curiosities, and full-width mobile iframe', () => {
+describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', () => {
+  it('wires SplitText + ScrambleTextPlugin, pure <audio> MP3 loader with zero synth nodes, 4 curiosities, and full-width mobile iframe', () => {
     const root = path.resolve(__dirname, '..');
     const overlaySrc = fs.readFileSync(path.join(root, 'src/ui/ChaptersOverlay.ts'), 'utf8');
     const ambienceSrc = fs.readFileSync(path.join(root, 'src/audio/cabinAmbience.ts'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
     const expSrc = fs.readFileSync(path.join(root, 'src/scene/experience.ts'), 'utf8');
     const cssSrc = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
 
@@ -424,10 +425,18 @@ describe('Step 3 guidance, soothing ambience, curiosities & sleeve sizing', () =
     expect(overlaySrc).toContain('Click the brass phonograph for YouTube music');
     expect(overlaySrc).toContain('Click the moon to launch a shooting star');
 
-    expect(ambienceSrc).toContain('Dmaj9');
-    expect(ambienceSrc).toContain('setYouTubeActive');
-    expect(ambienceSrc).toContain('playStokePop');
+    // Zero procedural Web Audio synth / oscillator / noise generators
+    expect(ambienceSrc).not.toMatch(/OscillatorNode|createOscillator|createBufferSource|createBiquadFilter|AudioContext|webkitAudioContext|Dmaj9|playStokePop/);
     expect(ambienceSrc).toContain('./audio/cabin-ambient.mp3');
+    expect(ambienceSrc).toContain('TARGET_VOLUME = 0.25');
+    expect(ambienceSrc).toContain('setYouTubeActive');
+    expect(ambienceSrc).toContain('pauseAndMute');
+    expect(ambienceSrc).toContain("contentType.includes('text/html')");
+
+    // Routes Sound pill & Enter with Sound to YouTube sleeve when MP3 is absent
+    expect(mainSrc).toContain('playRealSound');
+    expect(mainSrc).toContain('phonographPlayer.openAndPlay()');
+    expect(mainSrc).toContain('ambience.pauseAndMute()');
 
     for (const label of [
       'PLAY VINYL',

@@ -16,7 +16,7 @@ function escapeHtml(value: string): string {
 }
 
 const CHAPTER_GUIDANCE: Record<ChapterId, string> = {
-  approach: 'Scroll to enter the clearing · Click anywhere or Sound to enable cabin audio',
+  approach: 'Scroll to enter the clearing · Click Enter with Sound or the Sound pill for music',
   threshold: 'Click the brass plaque to connect · Keep scrolling to step inside',
   craft: 'Click any framed project on the timber wall to open its case study',
   desk: 'Click the open journal for notes, the clipboard for resume, or the pocket watch',

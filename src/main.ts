@@ -181,7 +181,9 @@ function boot(): void {
   let hudRef: Hud | null = null;
   const ambience = new CabinAmbience();
   const curiosities = new Set<string>();
-  let userExplicitlyMuted = false;
+
+  // Quietly check whether an optional owner-supplied /audio/cabin-ambient.mp3 exists
+  void ambience.probe();
 
   const phonographPlayer = new PhonographPlayer((playing) => {
     ambience.setYouTubeActive(playing);
@@ -197,22 +199,31 @@ function boot(): void {
     showToast(`Curiosity ${curiosities.size}/4 · ${title}`, 3200);
   };
 
-  const unlockAmbienceDefaultOn = () => {
-    if (userExplicitlyMuted) return;
-    ambience.setUserMuted(false);
-    ambience.unlockAndFadeIn();
-    syncSoundHud();
+  const playRealSound = () => {
+    const availability = ambience.getAvailability();
+    if (availability === 'yes') {
+      if (ambience.playIfAvailable()) {
+        syncSoundHud();
+        showToast('Background music on', 1800);
+        return;
+      }
+    }
+    if (availability === 'no') {
+      phonographPlayer.openAndPlay();
+      syncSoundHud();
+      return;
+    }
+    // Availability still resolving: check before choosing MP3 vs YouTube sleeve
+    void ambience.probe().then((exists) => {
+      if (exists && ambience.playIfAvailable()) {
+        syncSoundHud();
+        showToast('Background music on', 1800);
+      } else {
+        phonographPlayer.openAndPlay();
+        syncSoundHud();
+      }
+    });
   };
-
-  const onFirstGesture = (e: Event) => {
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-sound-toggle], #hero-enter-sound')) return;
-    unlockAmbienceDefaultOn();
-    window.removeEventListener('pointerdown', onFirstGesture);
-    window.removeEventListener('keydown', onFirstGesture);
-  };
-  window.addEventListener('pointerdown', onFirstGesture, { passive: true });
-  window.addEventListener('keydown', onFirstGesture, { passive: true });
 
   // Pointer-tracked Liquid Glass specular sheen on desktop HIGH/BAL only
   const isCoarseTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
@@ -243,17 +254,12 @@ function boot(): void {
     },
     onToggleSound: () => {
       if (phonographPlayer.isPlayingNow() || phonographPlayer.isOpenNow() || ambience.isActive()) {
-        userExplicitlyMuted = true;
-        ambience.setUserMuted(true);
+        ambience.pauseAndMute();
         phonographPlayer.closeAndPause();
         syncSoundHud();
         showToast('Audio muted', 1800);
       } else {
-        userExplicitlyMuted = false;
-        ambience.setUserMuted(false);
-        ambience.unlockAndFadeIn();
-        syncSoundHud();
-        showToast('Cabin ambience on', 1800);
+        playRealSound();
       }
     },
     onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
@@ -273,13 +279,7 @@ function boot(): void {
   });
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
-    onEnterWithSound: () => {
-      userExplicitlyMuted = false;
-      ambience.setUserMuted(false);
-      ambience.unlockAndFadeIn();
-      syncSoundHud();
-      showToast('Soothing cabin ambience on', 2000);
-    },
+    onEnterWithSound: () => playRealSound(),
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
     onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
     onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
@@ -345,7 +345,6 @@ function boot(): void {
             recordCuriosity('lantern', bright ? 'Porch Lantern Brightened' : 'Porch Lantern Softened');
           } else if (payload.kind === 'fireplace') {
             experience?.stokeFireplace();
-            if (!userExplicitlyMuted) ambience.playStokePop();
             recordCuriosity('fireplace', 'Stoked Hearth');
           } else if (payload.kind === 'moon') {
             experience?.triggerWishMeteor();
@@ -365,7 +364,6 @@ function boot(): void {
             );
           }
         },
-        onZoneChange: (zone) => ambience.setZone(zone),
         getPlaybackState: () => phonographPlayer.getPlaybackState(),
         onHoverProp: (label) => cursor.setPropHoverLabel(label),
         onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
@@ -389,8 +387,6 @@ function boot(): void {
     updateDebug = setupDebugPanel(experience);
 
     window.addEventListener('beforeunload', () => {
-      window.removeEventListener('pointerdown', onFirstGesture);
-      window.removeEventListener('keydown', onFirstGesture);
       if (!isCoarseTouch) {
         window.removeEventListener('pointermove', onSheenMove);
       }
