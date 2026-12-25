@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { injectSpeedInsights } from '@vercel/speed-insights';
 import { CabinAmbience } from './audio/cabinAmbience.ts';
 import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
@@ -141,6 +142,9 @@ function setupDebugPanel(
 }
 
 function boot(): void {
+  // Initialize Vercel Speed Insights
+  injectSpeedInsights();
+
   const configErrors = validatePortfolioConfig(PORTFOLIO);
   if (configErrors.length > 0) {
     console.error('[portfolio] Invalid config:', configErrors);
