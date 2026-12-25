@@ -59,9 +59,9 @@ export function getPbrTexturePaths(
   ext?: PbrMaterialOptions['ext'],
 ): { diffuse: string; norGl: string; arm: string } {
   const cleanBase = basePath.replace(/\/$/, '');
-  const dExt = ext?.diffuse ?? 'jpg';
-  const nExt = ext?.nor_gl ?? 'jpg';
-  const aExt = ext?.arm ?? 'jpg';
+  const dExt = ext?.diffuse ?? 'webp';
+  const nExt = ext?.nor_gl ?? 'webp';
+  const aExt = ext?.arm ?? 'webp';
   return {
     diffuse: `${cleanBase}/${slug}/diffuse.${dExt}`,
     norGl: `${cleanBase}/${slug}/nor_gl.${nExt}`,

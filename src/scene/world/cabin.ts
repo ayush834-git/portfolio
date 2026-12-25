@@ -1097,9 +1097,29 @@ export function buildCabin(
   const frontWallZ = bodyZ + bodyD / 2;
   let doorSwingOpen = 0;
 
+  const doorInteriorCanvas = document.createElement('canvas');
+  doorInteriorCanvas.width = 128;
+  doorInteriorCanvas.height = 256;
+  const diCtx = doorInteriorCanvas.getContext('2d')!;
+  const diGrad = diCtx.createLinearGradient(0, 0, 0, 256);
+  diGrad.addColorStop(0.0, '#140c07');
+  diGrad.addColorStop(0.36, '#361c0e');
+  diGrad.addColorStop(0.74, '#925224');
+  diGrad.addColorStop(1.0, '#d88c42');
+  diCtx.fillStyle = diGrad;
+  diCtx.fillRect(0, 0, 128, 256);
+  // Soft radial hearthlight spilling warmly from deep inside the cabin
+  const diRadial = diCtx.createRadialGradient(64, 178, 8, 64, 165, 118);
+  diRadial.addColorStop(0.0, 'rgba(255, 208, 140, 0.58)');
+  diRadial.addColorStop(0.45, 'rgba(218, 130, 58, 0.28)');
+  diRadial.addColorStop(1.0, 'rgba(18, 10, 6, 0.0)');
+  diCtx.fillStyle = diRadial;
+  diCtx.fillRect(0, 0, 128, 256);
+  const doorInteriorTex = new CanvasTexture(doorInteriorCanvas);
+  doorInteriorTex.colorSpace = SRGBColorSpace;
   const doorWarmBack = new Mesh(
     new PlaneGeometry(doorW - 0.04, doorH - 0.04),
-    new MeshBasicMaterial({ color: new Color(2.4, 1.35, 0.55) })
+    new MeshBasicMaterial({ map: doorInteriorTex, color: new Color(1.05, 0.96, 0.86) })
   );
   doorWarmBack.position.set(-0.55, deckY + doorH / 2 + 0.06, frontWallZ + 0.01);
   anchorGroup.add(doorWarmBack);

@@ -37,11 +37,13 @@ export interface SceneRenderer {
   renderer: WebGLRenderer;
   scene: Scene;
   camera: PerspectiveCamera;
-  loadEnvironmentHDRIs: () => Promise<number>;
+  loadEnvironmentHDRIs: (onlyId?: MoodPresetId) => Promise<number>;
+  loadRemainingEnvironmentHDRIs: () => Promise<number>;
   setEnvironmentPreset: (id: MoodPresetId, envIntensityScale?: number) => void;
   setExposureScale: (scale: number) => void;
-  setZone: (zone: 'exterior' | 'interior') => void;
+  setZone: (zone: 'exterior' | 'interior', rebuildShadow?: boolean) => void;
   setQuality: (cfg: QualityTierConfig) => void;
+  bakeZoneShadows: (zone: 'exterior' | 'interior') => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
@@ -95,7 +97,8 @@ export function createSceneRenderer(
 
   const camera = new PerspectiveCamera(46, width / height, 0.15, 220);
 
-  // Single golden-hour directional sun with crisp PCFSoft shadows (2048 High / 1024 Balanced / off Lite).
+  // Dedicated pre-baked static directional lights (exterior + interior) so zone crossing
+  // toggles visibility cleanly with ZERO shadow-map rebuild / hitch!
   const sunLight = new DirectionalLight(0xffb46a, 2.8);
   sunLight.position.set(22, 11.5, -22);
   sunLight.castShadow = activeQuality.shadowMapEnabled;
@@ -110,6 +113,21 @@ export function createSceneRenderer(
   sunLight.shadow.bias = -0.0004;
   sunLight.shadow.normalBias = 0.032;
   scene.add(sunLight);
+
+  const interiorSunLight = new DirectionalLight(0xffd7b0, 0.72);
+  interiorSunLight.position.set(11.5, 4.4, 1.4);
+  interiorSunLight.castShadow = activeQuality.shadowMapEnabled;
+  interiorSunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
+  interiorSunLight.shadow.camera.near = 1;
+  interiorSunLight.shadow.camera.far = 26;
+  interiorSunLight.shadow.camera.left = -7.5;
+  interiorSunLight.shadow.camera.right = 7.5;
+  interiorSunLight.shadow.camera.top = 6;
+  interiorSunLight.shadow.camera.bottom = -6;
+  interiorSunLight.shadow.bias = -0.0004;
+  interiorSunLight.shadow.normalBias = 0.032;
+  interiorSunLight.visible = false;
+  scene.add(interiorSunLight);
 
   // Soft ambient bounce before HDRI finishes loading (toned down once IBL attaches).
   const hemiLight = new HemisphereLight(0xc8ad94, 0x2d241d, 0.68);
@@ -151,15 +169,17 @@ export function createSceneRenderer(
   let envIntensityScale = 1.0;
   let exposureScale = 1.0;
 
-  // Pre-bake all 3x 1K HDRIs once via one shared PMREMGenerator and immediately dispose raw textures.
-  const loadEnvironmentHDRIs = async (): Promise<number> => {
+  // Load default mood HDRI first for fast cold boot, then lazy-bake remaining presets in background.
+  const loadHdriSubset = async (ids: readonly MoodPresetId[]): Promise<number> => {
+    const missing = ids.filter((id) => !envRenderTargets.has(id));
+    if (missing.length === 0) return envRenderTargets.size;
     const pmrem = new PMREMGenerator(renderer);
     pmrem.compileEquirectangularShader();
     const rgbeLoader = new RGBELoader();
 
     try {
       const results = await Promise.all(
-        MOOD_PRESET_ORDER.map(async (id) => {
+        missing.map(async (id) => {
           const preset = MOOD_PRESETS[id];
           try {
             const hdrTexture = await rgbeLoader.loadAsync(preset.hdriUrl);
@@ -182,7 +202,7 @@ export function createSceneRenderer(
       }
 
       hdriActive = envRenderTargets.size > 0;
-      if (hdriActive) {
+      if (hdriActive && !activeEnvId) {
         const initial: MoodPresetId = envRenderTargets.has(DEFAULT_MOOD_PRESET_ID)
           ? DEFAULT_MOOD_PRESET_ID
           : (envRenderTargets.keys().next().value as MoodPresetId);
@@ -194,6 +214,12 @@ export function createSceneRenderer(
       pmrem.dispose();
     }
   };
+
+  const loadEnvironmentHDRIs = async (onlyId?: MoodPresetId): Promise<number> =>
+    loadHdriSubset(onlyId ? [onlyId] : MOOD_PRESET_ORDER);
+
+  const loadRemainingEnvironmentHDRIs = async (): Promise<number> =>
+    loadHdriSubset(MOOD_PRESET_ORDER);
 
   const setEnvironmentPreset = (id: MoodPresetId, scale = 1.0) => {
     envIntensityScale = scale;
@@ -255,29 +281,27 @@ export function createSceneRenderer(
     });
   };
 
-  const setZone = (zone: 'exterior' | 'interior') => {
-    if (activeZone === zone) return;
+  const setZone = (zone: 'exterior' | 'interior', rebuildShadow = false) => {
+    if (activeZone === zone && !rebuildShadow) return;
     activeZone = zone;
     syncAoConfigForZone();
-    if (zone === 'interior') {
-      sunLight.shadow.camera.left = -7.5;
-      sunLight.shadow.camera.right = 7.5;
-      sunLight.shadow.camera.top = 6;
-      sunLight.shadow.camera.bottom = -6;
-      sunLight.shadow.camera.near = 1;
-      sunLight.shadow.camera.far = 26;
-    } else {
-      sunLight.shadow.camera.left = -28;
-      sunLight.shadow.camera.right = 28;
-      sunLight.shadow.camera.top = 24;
-      sunLight.shadow.camera.bottom = -20;
-      sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 92;
-    }
-    sunLight.shadow.camera.updateProjectionMatrix();
-    // Static single shadow bake on zone switch
+    sunLight.visible = zone === 'exterior';
+    interiorSunLight.visible = zone === 'interior';
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = activeQuality.shadowMapEnabled;
+    if (rebuildShadow && activeQuality.shadowMapEnabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+  };
+
+  const bakeZoneShadows = (zone: 'exterior' | 'interior') => {
+    activeZone = zone;
+    sunLight.visible = zone === 'exterior';
+    interiorSunLight.visible = zone === 'interior';
+    if (activeQuality.shadowMapEnabled) {
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+      origRender(scene, camera);
+    }
   };
 
   const setQuality = (cfg: QualityTierConfig) => {
@@ -296,11 +320,17 @@ export function createSceneRenderer(
 
     renderer.shadowMap.enabled = cfg.shadowMapEnabled;
     sunLight.castShadow = cfg.shadowMapEnabled;
+    interiorSunLight.castShadow = cfg.shadowMapEnabled;
     if (cfg.shadowMapEnabled && cfg.shadowMapSize > 0) {
       if (sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
         sunLight.shadow.map?.dispose();
         sunLight.shadow.map = null;
         sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+      }
+      if (interiorSunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
+        interiorSunLight.shadow.map?.dispose();
+        interiorSunLight.shadow.map = null;
+        interiorSunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
       }
       renderer.shadowMap.needsUpdate = true;
     }
@@ -324,13 +354,13 @@ export function createSceneRenderer(
       fog.density = 0.008;
       scene.background = fog.color;
       // Soft window key streaming in from East window (+X) without harsh glare hotspot
-      sunLight.position.set(11.5, 4.4, 1.4);
-      sunLight.color.setRGB(
+      interiorSunLight.position.set(11.5, 4.4, 1.4);
+      interiorSunLight.color.setRGB(
         mood.sunColor.r * 0.9 + 0.1,
         mood.sunColor.g * 0.88 + 0.1,
         mood.sunColor.b * 0.85 + 0.1
       );
-      sunLight.intensity = hdriActive ? 0.52 + mood.sunIntensity * 0.22 : 0.55;
+      interiorSunLight.intensity = hdriActive ? 0.52 + mood.sunIntensity * 0.22 : 0.55;
       hemiLight.intensity = 0.22;
       if (activeEnvId) {
         scene.environmentIntensity = Math.min(0.45, MOOD_PRESETS[activeEnvId].envIntensity * 0.52) * envIntensityScale;
@@ -434,10 +464,12 @@ export function createSceneRenderer(
     scene,
     camera,
     loadEnvironmentHDRIs,
+    loadRemainingEnvironmentHDRIs,
     setEnvironmentPreset,
     setExposureScale,
     setZone,
     setQuality,
+    bakeZoneShadows,
     requestShadowUpdate,
     applyMood,
     resize,

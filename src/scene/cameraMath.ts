@@ -55,9 +55,9 @@ export function getDoorOpenFactor(progress: number): number {
   return smoothstep(DOOR_THRESHOLD_OPEN_START, DOOR_THRESHOLD_OPEN_END, progress);
 }
 
-/** 0..1 warm window bloom envelope centered cleanly at WINDOW_SWAP_T (0.29). */
+/** 0..1 warm doorway bloom envelope centered cleanly at WINDOW_SWAP_T (0.29). */
 export function computeBlendPulse(t: number): number {
-  const d = (t - WINDOW_SWAP_T) / 0.026;
+  const d = (t - WINDOW_SWAP_T) / 0.015;
   return Math.exp(-d * d);
 }
 
@@ -108,108 +108,167 @@ interface StopSegment {
 }
 
 /**
- * 7-stop snappy cinematic camera choreography (cozy 9.2m x 7.8m cabin interior):
- *  01 Approach (Exterior, Night)          t=0.000->0.140
- *  02a Porch Nameplate (Exterior)         t=0.140->0.240
- *  02b Window Push-In (Exterior->Bloom)   t=0.240->0.290
- *  03 Craft Wall / Work (Interior)        t=0.290->0.440
- *  04a Craft Right Corner Glide           t=0.440->0.485
- *  04b Macro Study Desk / Blog+Resume     t=0.485->0.600
- *  05 Direct Cut -> Hearth Lounge         t=0.600->0.740
- *  06a Side-Angle Entry Cut -> Gallery    t=0.740->0.815
- *  06b Gallery Wall Settle                t=0.815->0.880
- *  07 Porch Chair -> Panoramic Sky Finale t=0.880->1.000 (handled via Quaternion slerp)
+ * 7-stop calm, deliberate camera choreography with dwell plateaus (cozy 9.2m x 7.8m interior):
+ *  01 Approach (Exterior + dwell)             t=0.000->0.140
+ *  02a Porch Walk & Nameplate (+ dwell)       t=0.140->0.245  (clears right post x=0.54 by >0.95m!)
+ *  02b Clean Open-Doorway Entry               t=0.245->0.290  (dead-center x=-0.55, 0.52m jamb clearance!)
+ *  03 Craft Wall / Work (+ dwell)             t=0.290->0.440
+ *  04a Craft Right Corner Glide               t=0.440->0.485
+ *  04b Macro Study Desk / Blog+Resume (+dwell)t=0.485->0.600
+ *  05 Direct Cut -> Hearth Lounge (+ dwell)   t=0.600->0.740
+ *  06a Side-Angle Entry Cut -> Gallery        t=0.740->0.800
+ *  06b Gallery Wall Settle (+ dwell)          t=0.800->0.880
+ *  07 Porch Chair -> Panoramic Sky Finale     t=0.880->1.000 (Quaternion slerp + sky dwell)
  */
 const SEGMENTS: readonly StopSegment[] = [
+  // 01 Approach walk + subtle dwell plateau
   {
     t0: 0.0,
-    t1: 0.14,
+    t1: 0.105,
     pos0: [0.0, 2.2, 14.5],
-    pos1: [0.0, 1.92, 6.8],
+    pos1: [-0.32, 1.96, 6.95],
     look0: [0.0, 2.3, 0.5],
-    look1: [0.0, 2.12, 0.85],
+    look1: [-0.14, 2.02, 1.4],
     fov0: 46,
     fov1: 44,
   },
   {
+    t0: 0.105,
+    t1: 0.14,
+    pos0: [-0.32, 1.96, 6.95],
+    pos1: [-0.35, 1.95, 6.8],
+    look0: [-0.14, 2.02, 1.4],
+    look1: [-0.12, 2.0, 1.48],
+    fov0: 44,
+    fov1: 44,
+  },
+  // 02a Smooth walk up porch steps (zero jump!), framing nameplate (x=+0.46) + open ajar door (x=-0.55)
+  {
     t0: 0.14,
-    t1: 0.24,
-    pos0: [-0.28, 1.84, 4.18],
-    pos1: [0.76, 1.9, 3.12],
-    look0: [0.74, 1.92, 1.76],
-    look1: [1.08, 2.02, 1.72],
+    t1: 0.195,
+    pos0: [-0.35, 1.95, 6.8],
+    pos1: [-0.42, 1.9, 4.38],
+    look0: [-0.12, 2.0, 1.48],
+    look1: [0.4, 1.92, 1.76],
     fov0: 44,
     fov1: 43,
   },
+  // 02a Porch dwell plateau (clearly outside porch posts at z=3.98 & x=+0.54)
   {
-    t0: 0.24,
-    t1: 0.29,
-    pos0: [0.76, 1.9, 3.12],
-    pos1: [1.55, 2.14, 1.74],
-    look0: [1.08, 2.02, 1.72],
-    look1: [1.55, 2.16, -0.4],
+    t0: 0.195,
+    t1: 0.245,
+    pos0: [-0.42, 1.9, 4.38],
+    pos1: [-0.46, 1.89, 4.2],
+    look0: [0.4, 1.92, 1.76],
+    look1: [0.28, 1.91, 1.74],
     fov0: 43,
-    fov1: 35,
+    fov1: 43,
+  },
+  // 02b Clean centered entry framing the open doorway jambs (x=-0.55, opening [-1.07, -0.03], 0.52m side clearance, 1.2m outside wall!)
+  {
+    t0: 0.245,
+    t1: 0.29,
+    pos0: [-0.46, 1.89, 4.2],
+    pos1: [-0.55, 1.88, 2.9],
+    look0: [0.28, 1.91, 1.74],
+    look1: [-0.55, 1.86, 0.0],
+    fov0: 43,
+    fov1: 42,
     ease: 'accel',
   },
+  // 03 Craft Wall settle + generous dwell plateau (all 4 frames clearly inside viewport!)
   {
     t0: 0.29,
-    t1: 0.44,
-    pos0: [0.0, 1.7, 1.38],
-    pos1: [0.0, 1.74, 0.12],
+    t1: 0.34,
+    pos0: [0.0, 1.72, 1.48],
+    pos1: [0.0, 1.75, 0.86],
     look0: [0.0, 1.88, -3.84],
     look1: [0.0, 1.88, -3.84],
-    fov0: 48,
-    fov1: 46,
+    fov0: 50,
+    fov1: 49,
   },
+  {
+    t0: 0.34,
+    t1: 0.44,
+    pos0: [0.0, 1.75, 0.86],
+    pos1: [0.0, 1.75, 0.72],
+    look0: [0.0, 1.88, -3.84],
+    look1: [0.0, 1.88, -3.84],
+    fov0: 49,
+    fov1: 48,
+  },
+  // 04a Corner glide toward Desk
   {
     t0: 0.44,
     t1: 0.485,
-    pos0: [0.0, 1.74, 0.12],
+    pos0: [0.0, 1.75, 0.72],
     pos1: [2.25, 1.68, -1.35],
     look0: [0.95, 1.86, -3.84],
     look1: [3.25, 1.48, -2.55],
-    fov0: 46,
+    fov0: 48,
     fov1: 44,
     ease: 'accel',
   },
+  // 04b Macro Study Desk settle + calm dwell plateau
   {
     t0: 0.485,
-    t1: 0.6,
+    t1: 0.525,
     pos0: [2.42, 1.46, 0.48],
-    pos1: [2.56, 1.38, 0.4],
+    pos1: [2.52, 1.4, 0.42],
     look0: [3.72, 0.84, 0.28],
-    look1: [3.72, 0.82, 0.26],
+    look1: [3.72, 0.83, 0.27],
     fov0: 47,
+    fov1: 46,
+  },
+  {
+    t0: 0.525,
+    t1: 0.6,
+    pos0: [2.52, 1.4, 0.42],
+    pos1: [2.56, 1.38, 0.4],
+    look0: [3.72, 0.83, 0.27],
+    look1: [3.72, 0.82, 0.26],
+    fov0: 46,
     fov1: 45,
   },
+  // 05 Hearth Lounge settle + calm dwell plateau
   {
     t0: 0.6,
-    t1: 0.74,
+    t1: 0.64,
     pos0: [0.55, 1.54, 2.02],
-    pos1: [0.22, 1.48, 1.78],
+    pos1: [0.3, 1.5, 1.84],
     look0: [-2.68, 1.02, -0.25],
-    look1: [-2.78, 1.02, -0.32],
+    look1: [-2.75, 1.02, -0.3],
     fov0: 54,
-    fov1: 52,
+    fov1: 53,
   },
   {
+    t0: 0.64,
+    t1: 0.74,
+    pos0: [0.3, 1.5, 1.84],
+    pos1: [0.22, 1.48, 1.78],
+    look0: [-2.75, 1.02, -0.3],
+    look1: [-2.78, 1.02, -0.32],
+    fov0: 53,
+    fov1: 52,
+  },
+  // 06 Gallery Wall side-angle entry + calm dwell plateau
+  {
     t0: 0.74,
-    t1: 0.815,
+    t1: 0.8,
     pos0: [-4.0, 1.66, 1.42],
-    pos1: [-2.55, 1.7, 0.62],
+    pos1: [-2.15, 1.71, 0.3],
     look0: [-1.1, 1.84, 3.78],
-    look1: [-1.68, 1.85, 3.78],
+    look1: [-1.7, 1.85, 3.78],
     fov0: 48,
-    fov1: 47,
+    fov1: 48,
     ease: 'linear',
   },
   {
-    t0: 0.815,
+    t0: 0.8,
     t1: 0.88,
-    pos0: [-2.55, 1.7, 0.62],
+    pos0: [-2.15, 1.71, 0.3],
     pos1: [-1.72, 1.72, -0.08],
-    look0: [-1.68, 1.85, 3.78],
+    look0: [-1.7, 1.85, 3.78],
     look1: [-1.72, 1.86, 3.78],
     fov0: 48,
     fov1: 50,

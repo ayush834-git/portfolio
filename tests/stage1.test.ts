@@ -50,9 +50,9 @@ describe('pbrMaterial & AO UV helpers', () => {
   it('resolves canonical diffuse, nor_gl, and arm texture paths', () => {
     const paths = getPbrTexturePaths('weathered_brown_planks', './textures');
     expect(paths).toEqual({
-      diffuse: './textures/weathered_brown_planks/diffuse.jpg',
-      norGl: './textures/weathered_brown_planks/nor_gl.jpg',
-      arm: './textures/weathered_brown_planks/arm.jpg',
+      diffuse: './textures/weathered_brown_planks/diffuse.webp',
+      norGl: './textures/weathered_brown_planks/nor_gl.webp',
+      arm: './textures/weathered_brown_planks/arm.webp',
     });
   });
 });
@@ -191,25 +191,24 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/env/satara_night_no_lamps_1k.hdr',
       'public/env/milkyway_2020_2k.webp',
       'public/env/night_cirrus_256.png',
-      'public/ui/glass-grain.png',
-      'public/textures/weathered_brown_planks/diffuse.jpg',
-      'public/textures/weathered_brown_planks/nor_gl.jpg',
-      'public/textures/weathered_brown_planks/arm.jpg',
-      'public/textures/rock_wall_02/diffuse.jpg',
-      'public/textures/rock_wall_02/nor_gl.jpg',
-      'public/textures/rock_wall_02/arm.jpg',
-      'public/textures/forest_leaves_02/diffuse.jpg',
-      'public/textures/forest_leaves_02/nor_gl.jpg',
-      'public/textures/forest_leaves_02/arm.jpg',
-      'public/textures/knotted_pine_bark/diffuse.jpg',
-      'public/textures/knotted_pine_bark/nor_gl.jpg',
-      'public/textures/knotted_pine_bark/arm.jpg',
-      'public/textures/burned_ground_01/diffuse.jpg',
-      'public/textures/burned_ground_01/nor_gl.jpg',
-      'public/textures/burned_ground_01/arm.jpg',
-      'public/textures/rocky_trail/diffuse.jpg',
-      'public/textures/rocky_trail/nor_gl.jpg',
-      'public/textures/rocky_trail/arm.jpg',
+      'public/textures/weathered_brown_planks/diffuse.webp',
+      'public/textures/weathered_brown_planks/nor_gl.webp',
+      'public/textures/weathered_brown_planks/arm.webp',
+      'public/textures/rock_wall_02/diffuse.webp',
+      'public/textures/rock_wall_02/nor_gl.webp',
+      'public/textures/rock_wall_02/arm.webp',
+      'public/textures/forest_leaves_02/diffuse.webp',
+      'public/textures/forest_leaves_02/nor_gl.webp',
+      'public/textures/forest_leaves_02/arm.webp',
+      'public/textures/knotted_pine_bark/diffuse.webp',
+      'public/textures/knotted_pine_bark/nor_gl.webp',
+      'public/textures/knotted_pine_bark/arm.webp',
+      'public/textures/burned_ground_01/diffuse.webp',
+      'public/textures/burned_ground_01/nor_gl.webp',
+      'public/textures/burned_ground_01/arm.webp',
+      'public/textures/rocky_trail/diffuse.webp',
+      'public/textures/rocky_trail/nor_gl.webp',
+      'public/textures/rocky_trail/arm.webp',
       'public/models/Lantern_01.glb',
       'public/models/fern_02.glb',
       'public/models/rock_moss_set_01.glb',
@@ -475,5 +474,23 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
     }
     expect(cssSrc).toContain('min-width: 240px');
     expect(cssSrc).toContain('var(--mx, 50%) var(--my, 50%)');
+    expect(cssSrc).toContain('data:image/png;base64,');
+    const mainTs = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
+    expect(mainTs).not.toContain('glass-grain.png');
+    expect(cssSrc).not.toContain('glass-grain.png');
+  });
+});
+
+describe('Porch clearance & calm pacing', () => {
+  it('routes II Porch through the open doorway clear of the right porch post (x=+0.54) and door jambs', () => {
+    for (let t = 0.14; t < 0.29; t += 0.005) {
+      const p = sampleRailPose(t, 16 / 9).position;
+      // Right porch post face is x=+0.54 at z∈[3.87,4.09]; maintain >= 0.35m horizontal clearance
+      expect(p.x).toBeLessThan(0.19);
+      // Left railing end is x=-1.72
+      expect(p.x).toBeGreaterThan(-1.37);
+      // Never clip behind solid front wall at z=1.70
+      expect(p.z).toBeGreaterThanOrEqual(2.05);
+    }
   });
 });

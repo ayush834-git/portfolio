@@ -192,15 +192,14 @@ export function createCabinExperience(
     },
   ];
 
-  // Crisp native touch scrolling on coarse-pointer phones; smooth Lenis wheel on desktop.
+  // Calm, deliberate weighted Lenis inertia on desktop; crisp native touch on phones.
   const lenis = isCoarseTouch
     ? null
     : new Lenis({
-        duration: prefersReducedMotion ? 0.45 : 1.28,
-        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        lerp: prefersReducedMotion ? 0.25 : 0.065,
         smoothWheel: true,
-        wheelMultiplier: 0.92,
-        touchMultiplier: 1.5,
+        wheelMultiplier: 0.65,
+        touchMultiplier: 0.85,
       });
 
   const applyQualityToWorld = (cfg: QualityTierConfig) => {
@@ -230,7 +229,6 @@ export function createCabinExperience(
   let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
-  let interiorPropsReady = false;
 
   // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
   let activeMoodId: MoodPresetId = DEFAULT_MOOD_PRESET_ID;
@@ -298,7 +296,7 @@ export function createCabinExperience(
     currentZone = zone;
     exteriorGroup.visible = zone === 'exterior';
     interiorGroup.visible = zone === 'interior';
-    sceneRenderer.setZone(zone);
+    sceneRenderer.setZone(zone, false);
     document.body.dataset.zone = zone;
     if (snapExplorePose) {
       if (zone === 'interior') {
@@ -310,7 +308,6 @@ export function createCabinExperience(
       exploreController.setZone(zone);
     }
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    sceneRenderer.requestShadowUpdate();
     cb.onZoneChange?.(zone);
   };
 
@@ -484,7 +481,7 @@ export function createCabinExperience(
     trigger: scrollTrack,
     start: 'top top',
     end: 'bottom bottom',
-    scrub: true,
+    scrub: 1.4,
     onUpdate: (self) => {
       targetProgress = self.progress;
     },
@@ -561,7 +558,7 @@ export function createCabinExperience(
       };
     } else {
       lenis?.raf(timeSec * 1000);
-      const dampFactor = prefersReducedMotion ? 16 : 6.2;
+      const dampFactor = prefersReducedMotion ? 16 : 7.5;
       if (!manualOverride) {
         currentProgress = dampScalar(currentProgress, targetProgress, dampFactor, dt);
       }
@@ -684,37 +681,28 @@ export function createCabinExperience(
 
     if (currentZone === 'exterior') {
       terrain.updateMood(currentMood);
-      // Smoothly ramp exterior window glass fade from 1.0 -> 0.0 over final 0.8m of push-in
-      const winDist = camera.position.distanceTo(cabin.pushInWindowWorld);
-      const glassFade =
-        currentProgress >= 0.23 && currentProgress < WINDOW_SWAP_T
-          ? Math.max(0, Math.min(1, (winDist - 0.14) / 0.8))
-          : 1.0;
-      cabin.update(elapsed, currentMood, activeMoodId, glassFade);
+      cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
-      if (interiorPropsReady) {
-        interior.captureReflectionProbe(renderer, scene);
-      }
       interior.update(elapsed, dt, currentMood, activeMoodId, cb.getPlaybackState?.());
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
     }
 
     if (transitionT >= 1.0) {
-      // Warm exposure bloom pulse as the camera pushes through the glowing front window
-      const windowBloomBoost =
+      // Soft warm doorway glow pulse as the camera crosses the open threshold
+      const doorwayBloomBoost =
         !exploreController.isExploring() && !prefersReducedMotion
-          ? telemetry.blendPulse * 0.36
+          ? telemetry.blendPulse * 0.22
           : 0;
-      sceneRenderer.setExposureScale(1.0 + windowBloomBoost);
+      sceneRenderer.setExposureScale(1.0 + doorwayBloomBoost);
     }
 
     if (blendVeil) {
       blendVeil.style.opacity = exploreController.isExploring()
         ? '0'
-        : (telemetry.blendPulse * 0.66).toFixed(3);
+        : (telemetry.blendPulse * 0.34).toFixed(3);
     }
     if (cutVeil) {
       const cutOpacity = exploreController.isExploring()
@@ -767,11 +755,11 @@ export function createCabinExperience(
   const cutVeil = document.getElementById('cut-veil');
 
   const bootstrapAssets = async () => {
-    onLoadProgress(32, 'PRE-BAKE · DAWN, DUSK & NIGHT 1K HDRIS');
-    await sceneRenderer.loadEnvironmentHDRIs();
+    onLoadProgress(28, 'PRE-BAKE · DEFAULT NIGHT 1K HDRI');
+    await sceneRenderer.loadEnvironmentHDRIs(activeMoodId);
     if (destroyed) return;
 
-    onLoadProgress(64, 'LOAD · EXTERIOR CLEARING & VAULTED STUDIO GLBS');
+    onLoadProgress(58, 'LOAD · EXTERIOR CLEARING & VAULTED STUDIO GLBS');
     const loads: Array<Promise<unknown>> = [
       terrain.ready,
       cabin.ready,
@@ -786,25 +774,70 @@ export function createCabinExperience(
     await Promise.all(loads);
     if (destroyed) return;
 
-    onLoadProgress(92, 'BAKE · LIGHTING, SHADOWS & SHADERS');
-    interiorPropsReady = true;
+    onLoadProgress(84, 'PRE-WARM · SHADERS, TEXTURES & REFLECTION PROBE');
     applyQualityToWorld(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
-    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
     interior.update(0, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
-    sceneRenderer.requestShadowUpdate();
 
+    // 1. Pre-capture interior CubeCamera reflection probe ONCE during boot (never at doorway!)
+    exteriorGroup.visible = false;
+    interiorGroup.visible = true;
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    interior.captureReflectionProbe(renderer, scene);
+    sceneRenderer.bakeZoneShadows('interior');
+
+    // 2. Upload EVERY loaded texture across both exterior & interior to GPU upfront
+    exteriorGroup.visible = true;
+    interiorGroup.visible = true;
+    const seenTextures = new Set<object>();
+    const initTex = (tex: unknown) => {
+      if (!tex || typeof tex !== 'object') return;
+      const t = tex as { isTexture?: boolean };
+      if (t.isTexture && !seenTextures.has(t)) {
+        seenTextures.add(t);
+        renderer.initTexture(t as never);
+      }
+    };
+    scene.traverse((obj) => {
+      const m = obj as { material?: unknown };
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mat of mats) {
+        if (!mat || typeof mat !== 'object') continue;
+        const rec = mat as Record<string, unknown>;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'alphaMap']) {
+          initTex(rec[k]);
+        }
+        const uniforms = rec.uniforms as Record<string, { value?: unknown }> | undefined;
+        if (uniforms) {
+          for (const u of Object.values(uniforms)) {
+            initTex(u?.value);
+          }
+        }
+      }
+    });
+
+    // 3. Pre-compile ALL exterior + interior shaders while both groups are visible
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
     camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);
     camera.lookAt(initialPose.target.x, initialPose.target.y, initialPose.target.z);
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
+    try {
+      await renderer.compileAsync(scene, camera);
+    } catch {
+      renderer.compile(scene, camera);
+    }
+
+    // 4. Restore exterior default, bake exterior shadows once & render frame 0
+    interiorGroup.visible = false;
+    exteriorGroup.visible = true;
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
-    renderer.compile(scene, camera);
     sceneRenderer.render(0.016);
 
     lastTime = performance.now() / 1000;
@@ -815,7 +848,11 @@ export function createCabinExperience(
 
     onLoadProgress(100, 'READY · TRAILHEAD');
     requestAnimationFrame(() => {
-      if (!destroyed) onReady();
+      if (!destroyed) {
+        onReady();
+        // Lazy-load Dawn & Dusk HDRIs in the background after trailhead is interactive
+        void sceneRenderer.loadRemainingEnvironmentHDRIs();
+      }
     });
   };
 
@@ -832,7 +869,8 @@ export function createCabinExperience(
     const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
     if (lenis) {
       lenis.scrollTo(clamped * maxScroll, {
-        duration: prefersReducedMotion ? 0.2 : 1.25,
+        duration: prefersReducedMotion ? 0.2 : 2.0,
+        easing: (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2),
         immediate: false,
       });
     } else {
@@ -895,18 +933,10 @@ export function createCabinExperience(
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
       terrain.updateMood(currentMood);
-      const winDist = camera.position.distanceTo(cabin.pushInWindowWorld);
-      const glassFade =
-        clamped >= 0.23 && clamped < WINDOW_SWAP_T
-          ? Math.max(0, Math.min(1, (winDist - 0.14) / 0.8))
-          : 1.0;
-      cabin.update(elapsed, currentMood, activeMoodId, glassFade);
+      cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
       atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), true);
     } else {
-      if (interiorPropsReady) {
-        interior.captureReflectionProbe(renderer, scene);
-      }
       interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
       atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false);
     }
