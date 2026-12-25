@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { inject } from '@vercel/analytics';
 import { CabinAmbience } from './audio/cabinAmbience.ts';
 import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
@@ -13,6 +14,9 @@ import { Hud } from './ui/Hud.ts';
 import { PhonographPlayer } from './ui/PhonographPlayer.ts';
 import { Preloader } from './ui/Preloader.ts';
 import { ProjectDrawer } from './ui/ProjectDrawer.ts';
+
+// Initialize Vercel Web Analytics
+inject();
 
 function showToast(message: string, durationMs = 2800): void {
   const el = document.getElementById('toast');
