@@ -151,8 +151,6 @@ function boot(): void {
   if (!PORTFOLIO.sceneOptions.enableFilmGrain) {
     document.querySelector('.film-grain')?.remove();
   }
-  // Resolve relative frosted glass micro-grain PNG cleanly for both dev & subpath prod builds
-  document.documentElement.style.setProperty('--glass-grain-url', "url('./ui/glass-grain.png')");
 
   const preloader = new Preloader(PORTFOLIO.owner.name);
   const cursor = new CabinCursor();

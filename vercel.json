@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "headers": [
     {
-      "source": "/(models|env|textures|projects|gallery|ui)/(.*)",
+      "source": "/(assets|models|env|textures|projects|gallery)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
