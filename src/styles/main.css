@@ -372,6 +372,26 @@ html[data-quality='lite'] .liquid-glass-card::after {
   color: var(--ink);
 }
 
+html[data-quality='lite'] .rain-toggle-btn {
+  display: none !important;
+}
+
+.rain-toggle-btn {
+  border-left: 1px solid rgba(255, 244, 228, 0.14);
+  margin-left: 0.12rem;
+  padding-left: 0.62rem;
+}
+
+.rain-toggle-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 26%, rgba(255, 255, 255, 0.12));
+  color: var(--accent);
+}
+
+.sheet-section .rain-toggle-btn {
+  border-left: 0;
+  margin-left: 0;
+}
+
 /* Desktop defaults: hide mobile-only chrome cleanly */
 .hud-wordmark--short,
 .hud-nav--mobile,
@@ -895,7 +915,7 @@ html[data-quality='lite'] .liquid-glass-card::after {
 .chapter-panel--bar {
   align-items: flex-end;
   justify-content: center;
-  padding: 0 26.5rem 1.25rem 14rem;
+  padding: 0 30.5rem 1.25rem 13rem;
 }
 
 .caption-bar {
@@ -1805,6 +1825,7 @@ html[data-quality='lite'] .liquid-glass-card::after {
 
   .strip-pill {
     flex: 0 0 auto;
+    flex-shrink: 0;
     scroll-snap-align: center;
     background: rgba(16, 14, 14, 0.72);
     border: 1px solid rgba(255, 240, 224, 0.16);

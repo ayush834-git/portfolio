@@ -55,6 +55,7 @@ export interface FrameUpdate {
   mode: CameraMode;
   qualityTier: QualityTier;
   qualityPref: QualityPreference;
+  rainEnabled: boolean;
   focusedWall: { wall: 'craft' | 'gallery'; index: number } | null;
   fps: number;
   stats: RenderStats;
@@ -69,6 +70,8 @@ export interface ExperienceController {
   setQualityPreference: (pref: QualityPreference) => void;
   getQualityTier: () => QualityTier;
   getQualityPreference: () => QualityPreference;
+  setRainEnabled: (enabled: boolean) => void;
+  isRainEnabled: () => boolean;
   focusWallFrame: (wall: 'craft' | 'gallery' | null, index?: number) => void;
   setTouchMoveInput: (dir: 'forward' | 'back' | 'left' | 'right', active: boolean) => void;
   toggleZone: () => void;
@@ -211,9 +214,11 @@ export function createCabinExperience(
   let currentMode: CameraMode = 'story';
   let currentZone: ExploreZone = 'exterior';
   let smoothedFps = 60;
+  let rainEnabled = false;
   let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
+  let interiorPropsReady = false;
 
   // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
   let activeMoodId: MoodPresetId = DEFAULT_MOOD_PRESET_ID;
@@ -648,12 +653,21 @@ export function createCabinExperience(
 
     if (currentZone === 'exterior') {
       terrain.updateMood(currentMood);
-      cabin.update(elapsed, currentMood);
+      // Smoothly ramp exterior window glass fade from 1.0 -> 0.0 over final 0.8m of push-in
+      const winDist = camera.position.distanceTo(cabin.pushInWindowWorld);
+      const glassFade =
+        currentProgress >= 0.23 && currentProgress < WINDOW_SWAP_T
+          ? Math.max(0, Math.min(1, (winDist - 0.14) / 0.8))
+          : 1.0;
+      cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
-      interior.update(elapsed, dt, currentMood);
+      if (interiorPropsReady) {
+        interior.captureReflectionProbe(renderer, scene);
+      }
+      interior.update(elapsed, dt, currentMood, activeMoodId, rainEnabled);
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
     }
 
@@ -689,6 +703,7 @@ export function createCabinExperience(
         moodsAvailable: MOOD_PRESET_ORDER,
         qualityTier: qualityController.getTier(),
         qualityPref: qualityController.getPreference(),
+        rainEnabled,
         progress: Number(currentProgress.toFixed(3)),
         fps: Math.round(smoothedFps),
         drawCalls: stats.drawCalls,
@@ -712,6 +727,7 @@ export function createCabinExperience(
       mode: currentMode,
       qualityTier: qualityController.getTier(),
       qualityPref: qualityController.getPreference(),
+      rainEnabled,
       focusedWall,
       fps: smoothedFps,
       stats,
@@ -742,13 +758,14 @@ export function createCabinExperience(
     if (destroyed) return;
 
     onLoadProgress(92, 'BAKE · LIGHTING, SHADOWS & SHADERS');
+    interiorPropsReady = true;
     applyQualityToWorld(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     terrain.updateMood(currentMood);
-    cabin.update(0, currentMood);
+    cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
-    interior.update(0, 0.016, currentMood);
+    interior.update(0, 0.016, currentMood, activeMoodId, rainEnabled);
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
     sceneRenderer.requestShadowUpdate();
 
@@ -849,11 +866,19 @@ export function createCabinExperience(
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
       terrain.updateMood(currentMood);
-      cabin.update(elapsed, currentMood);
+      const winDist = camera.position.distanceTo(cabin.pushInWindowWorld);
+      const glassFade =
+        clamped >= 0.23 && clamped < WINDOW_SWAP_T
+          ? Math.max(0, Math.min(1, (winDist - 0.14) / 0.8))
+          : 1.0;
+      cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
       atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), true);
     } else {
-      interior.update(elapsed, 0.016, currentMood);
+      if (interiorPropsReady) {
+        interior.captureReflectionProbe(renderer, scene);
+      }
+      interior.update(elapsed, 0.016, currentMood, activeMoodId, rainEnabled);
       atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false);
     }
     sceneRenderer.render(0.016);
@@ -866,6 +891,7 @@ export function createCabinExperience(
       mode: currentMode,
       qualityTier: qualityController.getTier(),
       qualityPref: qualityController.getPreference(),
+      rainEnabled,
       focusedWall,
       fps: smoothedFps,
       stats: sceneRenderer.getStats(),
@@ -907,9 +933,16 @@ export function createCabinExperience(
     setProgressManual,
     setMoodPreset,
     getMoodPreset: () => activeMoodId,
-    setQualityPreference: (pref) => qualityController.setPreference(pref),
+    setQualityPreference: (pref) => {
+      qualityController.setPreference(pref);
+      if (qualityController.getTier() === 'lite') rainEnabled = false;
+    },
     getQualityTier: () => qualityController.getTier(),
     getQualityPreference: () => qualityController.getPreference(),
+    setRainEnabled: (enabled) => {
+      rainEnabled = qualityController.getTier() === 'lite' ? false : enabled;
+    },
+    isRainEnabled: () => rainEnabled,
     focusWallFrame,
     setTouchMoveInput: (dir, active) => exploreController.setTouchMoveInput(dir, active),
     toggleZone,

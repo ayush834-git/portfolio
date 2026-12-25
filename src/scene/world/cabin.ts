@@ -8,6 +8,7 @@ import {
   Color,
   CylinderGeometry,
   DoubleSide,
+  FrontSide,
   Group,
   InstancedMesh,
   Material,
@@ -28,7 +29,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PortfolioConfig } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
-import type { MoodState } from '../mood.ts';
+import type { MoodPresetId, MoodState } from '../mood.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
@@ -43,39 +44,130 @@ export interface CabinRig {
   anchorGroup: Group;
   chimneyTopWorld: Vector3;
   lanternWorld: Vector3;
+  pushInWindowWorld: Vector3;
   nameplate: PorchNameplateHook;
   setDoorOpenFactor: (factor: number) => void;
   setQuality: (cfg: QualityTierConfig) => void;
   ready: Promise<void>;
-  update: (time: number, mood: MoodState) => void;
+  update: (time: number, mood: MoodState, moodId?: MoodPresetId, glassFade?: number) => void;
   dispose: () => void;
 }
 
 /**
- * Interior Mapping GLSL shader: creates fake 3D parallax room depth behind
- * flat mullioned cabin windows with warm lamp/bookshelf silhouette & Fresnel glass.
+ * 256x256 procedural CanvasTexture for LITE mode exterior windows:
+ * soft curtain folds, warm interior lamp halo, and subtle timber/bookshelf depth silhouettes.
  */
-function createInteriorWindowMaterial(variant: number): ShaderMaterial {
+function createLiteWindowTexture(variant: number): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Warm timber interior background
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#2a160c');
+  bg.addColorStop(0.55, '#432110');
+  bg.addColorStop(1, '#1e0f08');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal cedar wall planks
+  ctx.fillStyle = 'rgba(20, 9, 4, 0.28)';
+  for (let y = 18; y < 256; y += 22) {
+    ctx.fillRect(0, y, 256, 2);
+  }
+
+  // Faint bookshelf silhouette on opposite side from lamp
+  const shelfX = variant > 0.5 ? 16 : 168;
+  ctx.fillStyle = 'rgba(22, 11, 6, 0.62)';
+  ctx.fillRect(shelfX, 78, 72, 165);
+  ctx.fillStyle = 'rgba(255, 180, 100, 0.14)';
+  for (let sy = 94; sy < 210; sy += 30) {
+    ctx.fillRect(shelfX + 6, sy, 58, 3);
+  }
+
+  // Warm lamp glow halo (localized so mullions stay crisp)
+  const lx = variant > 0.5 ? 162 : 96;
+  const ly = 128;
+  const glow = ctx.createRadialGradient(lx, ly, 4, lx, ly, 112);
+  glow.addColorStop(0, 'rgba(255, 224, 168, 0.96)');
+  glow.addColorStop(0.24, 'rgba(255, 172, 86, 0.72)');
+  glow.addColorStop(0.62, 'rgba(170, 82, 28, 0.26)');
+  glow.addColorStop(1, 'rgba(40, 18, 8, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Soft table lamp shade silhouette
+  ctx.fillStyle = 'rgba(255, 232, 188, 0.9)';
+  ctx.beginPath();
+  ctx.moveTo(lx - 18, ly + 8);
+  ctx.lineTo(lx - 11, ly - 16);
+  ctx.lineTo(lx + 11, ly - 16);
+  ctx.lineTo(lx + 18, ly + 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Soft sheer pleated curtain drapes framing left & right edges
+  for (const side of [0, 1]) {
+    const cx0 = side === 0 ? 0 : 256;
+    const dir = side === 0 ? 1 : -1;
+    const curW = 54;
+    const cg = ctx.createLinearGradient(cx0, 0, cx0 + dir * curW, 0);
+    cg.addColorStop(0, 'rgba(204, 168, 128, 0.76)');
+    cg.addColorStop(0.62, 'rgba(174, 134, 96, 0.42)');
+    cg.addColorStop(1, 'rgba(140, 100, 68, 0.0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(side === 0 ? 0 : 256 - curW, 0, curW, 256);
+
+    ctx.strokeStyle = 'rgba(62, 36, 20, 0.22)';
+    ctx.lineWidth = 4;
+    for (let f = 1; f <= 3; f++) {
+      const fx = cx0 + dir * (f * 13);
+      ctx.beginPath();
+      ctx.moveTo(fx, 0);
+      ctx.quadraticCurveTo(fx + dir * 4, 128, fx - dir * 3, 256);
+      ctx.stroke();
+    }
+  }
+
+  // Deep recessed perimeter shadow
+  const vig = ctx.createLinearGradient(0, 0, 0, 256);
+  vig.addColorStop(0, 'rgba(8, 4, 2, 0.42)');
+  vig.addColorStop(0.22, 'rgba(8, 4, 2, 0)');
+  vig.addColorStop(0.84, 'rgba(8, 4, 2, 0)');
+  vig.addColorStop(1, 'rgba(8, 4, 2, 0.46)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Multi-layer highp tangent-space parallax interior room depth shader (HIGH & BAL):
+ * - Sheer curtain pleats on left/right edges
+ * - Recessed 2.2m room projection (timber planks, bookshelf/hearth silhouette, warm lamp core)
+ * - Calibrated luminance: 0.35-0.88 general pane, inner lamp hotspot 1.2-1.9 linear
+ */
+function createInteriorRoomShaderMaterial(variant: number): ShaderMaterial {
   return new ShaderMaterial({
+    precision: 'highp',
+    side: FrontSide,
     uniforms: {
-      uGlow: { value: 1.0 },
       uTime: { value: 0.0 },
       uVariant: { value: variant },
-      uSkyTint: { value: new Color('#3c5674') },
+      uRoomDepth: { value: 2.2 },
+      uInteriorColor: { value: new Color('#ffaa55') },
+      uIntensity: { value: 1.0 },
+      uGlassFade: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
-      varying vec3 vLocalPos;
       varying vec3 vLocalViewDir;
-      varying vec3 vWorldNormal;
-      varying vec3 vWorldPos;
       void main() {
         vUv = uv;
-        vLocalPos = position;
-        vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        vWorldPos = worldPos.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        // Orthonormal inverse transform (GLSL ES 1.00 safe — zero inverse() dependency!)
         vec3 rel = cameraPosition - modelMatrix[3].xyz;
         vec3 camLocal = vec3(
           dot(rel, modelMatrix[0].xyz) / max(0.0001, dot(modelMatrix[0].xyz, modelMatrix[0].xyz)),
@@ -83,61 +175,143 @@ function createInteriorWindowMaterial(variant: number): ShaderMaterial {
           dot(rel, modelMatrix[2].xyz) / max(0.0001, dot(modelMatrix[2].xyz, modelMatrix[2].xyz))
         );
         vLocalViewDir = normalize(position - camLocal);
-        gl_Position = projectionMatrix * viewMatrix * worldPos;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform float uGlow;
+      precision highp float;
+
       uniform float uTime;
       uniform float uVariant;
-      uniform vec3 uSkyTint;
+      uniform float uRoomDepth;
+      uniform vec3 uInteriorColor;
+      uniform float uIntensity;
+      uniform float uGlassFade;
       varying vec2 vUv;
-      varying vec3 vLocalPos;
       varying vec3 vLocalViewDir;
+
+      void main() {
+        // Tangent-space ray intersection into a recessed mini-room box of depth uRoomDepth
+        vec3 dir = normalize(vLocalViewDir);
+        vec2 p = vUv * 2.0 - 1.0;
+        float invZ = 1.0 / max(0.18, abs(dir.z));
+        float backT = uRoomDepth * invZ;
+        vec2 backUv = clamp((p + dir.xy * backT * 0.42) * 0.5 + 0.5, 0.0, 1.0);
+
+        // Mid-plane parallax layer for floating bookshelf / desk silhouette
+        vec2 midUv = clamp((p + dir.xy * (uRoomDepth * 0.48) * invZ * 0.36) * 0.5 + 0.5, 0.0, 1.0);
+
+        // Organic hearth/tungsten flicker (0.94..1.06)
+        float flicker = 1.0 + 0.042 * sin(uTime * 3.1 + uVariant * 4.7) + 0.018 * sin(uTime * 7.3 + uVariant * 1.9);
+
+        // Back timber wall planks with subtle warm vertical gradient
+        float plank = 0.86 + 0.14 * sin(backUv.y * 46.0);
+        float wallGroove = smoothstep(0.02, 0.09, abs(fract(backUv.y * 7.0) - 0.5));
+        vec3 timber = uInteriorColor * vec3(0.32, 0.19, 0.12) * plank * (0.72 + 0.28 * wallGroove);
+
+        // Warm ambient room wash (kept <= 0.88 linear so mullions never clip)
+        vec2 lampCenter = mix(vec2(0.36, 0.48), vec2(0.64, 0.5), uVariant);
+        float roomWash = exp(-length((backUv - lampCenter) * vec2(1.05, 1.2)) * 2.1);
+        vec3 room = timber * (0.55 + 0.8 * roomWash) + uInteriorColor * (0.34 + 0.44 * roomWash);
+
+        // Localized lamp shade & hearth hotspot (> 1.0 linear only at core for soft bloom)
+        vec2 shadeUv = (backUv - lampCenter) * vec2(1.0, 1.3);
+        float bulbCore = exp(-length(shadeUv) * 9.5);
+        float shadeShape = smoothstep(0.14, 0.09, abs(shadeUv.x) + shadeUv.y * 0.45)
+                         * smoothstep(-0.08, 0.0, shadeUv.y)
+                         * smoothstep(0.18, 0.08, shadeUv.y);
+        room += uInteriorColor * vec3(1.18, 0.96, 0.72) * (bulbCore * 1.25 + shadeShape * 0.68);
+
+        // Subtle mid-plane bookshelf / hearth furniture silhouette for strong walk-past depth
+        float shelfX = mix(0.76, 0.24, uVariant);
+        float shelf = smoothstep(0.24, 0.19, abs(midUv.x - shelfX)) * smoothstep(0.84, 0.72, midUv.y);
+        float shelfGaps = smoothstep(0.04, 0.12, abs(fract(midUv.y * 5.0) - 0.5));
+        room *= mix(1.0, 0.34 + 0.2 * shelfGaps, shelf * 0.78);
+
+        // Low desk / hearth sill horizon silhouette
+        float sillSil = smoothstep(0.26, 0.14, midUv.y);
+        room *= (1.0 - sillSil * 0.45);
+
+        // Soft pleated sheer curtain drapes along left & right edges (tie-back curve!)
+        float tieBack = 0.16 + 0.09 * pow(abs(vUv.y - 0.38), 1.4) + 0.06 * (1.0 - vUv.y);
+        float edgeDist = min(vUv.x, 1.0 - vUv.x);
+        float curtainMask = smoothstep(tieBack + 0.12, tieBack - 0.06, edgeDist);
+        float pleat = 0.78 + 0.22 * sin(vUv.x * 58.0 + sin(vUv.y * 5.0) * 1.4);
+        vec3 curtainCol = uInteriorColor * vec3(0.56, 0.46, 0.36) * pleat * (0.48 + 0.52 * roomWash);
+        room = mix(room, curtainCol, curtainMask * 0.68);
+
+        // Soft recess ambient occlusion near top/bottom/sides of the frame
+        float edgeAO = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x)
+                     * smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
+        vec3 finalCol = room * uIntensity * flicker * (0.44 + 0.56 * edgeAO);
+
+        // Slight dim as camera enters the push-in window to prevent any 1-frame flash
+        finalCol *= mix(0.25, 1.0, uGlassFade);
+        gl_FragColor = vec4(clamp(finalCol, 0.0, 1.9), 1.0);
+      }
+    `,
+  });
+}
+
+/**
+ * Outer thin Schlick Fresnel glass pane (F0 = 0.04) reflecting cool night-sky & bonfire highlights.
+ */
+function createExteriorGlassMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    precision: 'highp',
+    transparent: true,
+    depthWrite: false,
+    side: FrontSide,
+    uniforms: {
+      uSkyTint: { value: new Color('#3c5674') },
+      uBonfireTint: { value: new Color('#ff9248') },
+      uExteriorReflect: { value: 0.22 },
+      uGlassFade: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+
+      uniform vec3 uSkyTint;
+      uniform vec3 uBonfireTint;
+      uniform float uExteriorReflect;
+      uniform float uGlassFade;
+      varying vec2 vUv;
       varying vec3 vWorldNormal;
       varying vec3 vWorldPos;
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-
       void main() {
-        // Warm parallax cabin window depth without hard ray-box creases or milky washout
-        vec2 p = vUv - 0.5;
-        vec2 shift = normalize(vLocalViewDir).xy * -0.14;
-        vec2 uv = p + shift;
-
-        // Soft glowing golden tungsten interior warmth behind mullioned night glass
-        float flicker = 0.94 + 0.06 * sin(uTime * 3.1 + uVariant * 4.0) * sin(uTime * 1.7 + 0.5);
-        vec2 lampCenter = mix(vec2(0.14, -0.06), vec2(-0.14, -0.02), uVariant);
-        float lampCore = exp(-length(uv - lampCenter) * 3.2);
-        float ambientPool = exp(-length(uv * vec2(0.85, 1.08)) * 1.55);
-
-        vec3 deepTimber = vec3(0.085, 0.028, 0.008);
-        vec3 midAmber = vec3(0.86, 0.31, 0.045);
-        vec3 brightCore = vec3(1.55, 0.78, 0.16);
-        vec3 room = mix(deepTimber, midAmber, clamp(ambientPool * 0.95, 0.0, 1.0));
-        room += brightCore * lampCore * 0.76;
-
-        // Subtle warm timber wall depth silhouette
-        float deskBand = smoothstep(-0.16, -0.34, uv.y) * (0.38 + 0.1 * sin(uv.x * 8.0 + uVariant * 2.0));
-        room *= (1.0 - deskBand * 0.48);
-
-        // Soft edge AO near mullions
-        float edgeAO = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x)
-                     * smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
-        vec3 interior = room * min(1.35, uGlow * 0.72) * flicker * (0.55 + 0.45 * edgeAO);
-
-        // Subtle cool night-sky glass Fresnel reflection (never turns window flat milky grey)
+        vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(max(1.0 - max(dot(normalize(vWorldNormal), V), 0.0), 0.0001), 4.0);
-        vec3 finalCol = mix(interior, uSkyTint * 0.2, fresnel * 0.22);
+        float NoV = max(dot(N, V), 0.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
 
-        gl_FragColor = vec4(clamp(finalCol, 0.0, 3.8), 1.0);
+        float sheen = smoothstep(0.65, 0.0, abs(vUv.x - 0.34 + (vUv.y - 0.5) * 0.32)) * 0.14;
+        float skyGrad = smoothstep(0.15, 0.95, vUv.y);
+        vec3 reflCol = mix(uBonfireTint * 0.42, uSkyTint * 1.15, skyGrad);
+        float alpha = clamp((fresnel * uExteriorReflect + sheen * uExteriorReflect * 0.5) * uGlassFade, 0.0, 0.72);
+        gl_FragColor = vec4(reflCol, alpha);
       }
     `,
-    side: DoubleSide,
   });
+}
+
+interface ExteriorWindowUnit {
+  roomMesh: Mesh;
+  glassMesh: Mesh;
+  roomShader: ShaderMaterial;
+  roomLite: MeshBasicMaterial;
 }
 
 function addMullionedWindow(
@@ -149,37 +323,51 @@ function addMullionedWindow(
   width: number,
   height: number,
   trimMat: MeshStandardMaterial,
-  paneMat: ShaderMaterial
-): void {
+  roomShader: ShaderMaterial,
+  roomLite: MeshBasicMaterial,
+  glassMat: ShaderMaterial
+): ExteriorWindowUnit {
   const win = new Group();
   win.position.set(x, y, z);
   win.rotation.y = rotY;
 
-  const pane = new Mesh(new PlaneGeometry(width, height), paneMat);
-  pane.position.z = 0.02;
-  win.add(pane);
+  // Inner recessed room depth plane sits just ahead of cabin siding (zero z-fight)
+  const roomMesh = new Mesh(new PlaneGeometry(width, height), roomShader);
+  roomMesh.position.z = 0.012;
+  win.add(roomMesh);
 
-  // Outer perimeter casing frame
-  const t = 0.09;
-  const d = 0.1;
-  const top = new Mesh(new BoxGeometry(width + t * 2, t, d), trimMat);
-  top.position.set(0, height / 2 + t / 2, 0.03);
-  const bot = new Mesh(new BoxGeometry(width + t * 2.6, t * 1.15, d + 0.05), trimMat);
-  bot.position.set(0, -height / 2 - t / 2, 0.05);
+  // Outer Schlick Fresnel glass pane separated ~4cm forward from room plane
+  const glassMesh = new Mesh(new PlaneGeometry(width, height), glassMat);
+  glassMesh.position.z = 0.052;
+  win.add(glassMesh);
+
+  // Physically recessed ~10cm perimeter casing box + beveled sill proud in front of glass
+  const t = 0.095;
+  const d = 0.125;
+  const zC = 0.064;
+  const top = new Mesh(new BoxGeometry(width + t * 2 + 0.04, t, d + 0.02), trimMat);
+  top.position.set(0, height / 2 + t / 2, zC + 0.01);
+  const topCap = new Mesh(new BoxGeometry(width + t * 2 + 0.09, 0.032, d + 0.055), trimMat);
+  topCap.position.set(0, height / 2 + t + 0.01, zC + 0.025);
+
+  const bot = new Mesh(new BoxGeometry(width + t * 2.8, t * 1.15, d + 0.08), trimMat);
+  bot.position.set(0, -height / 2 - t / 2, zC + 0.04);
+  bot.rotation.x = 0.07; // sloped water-shedding sill bevel
   const left = new Mesh(new BoxGeometry(t, height, d), trimMat);
-  left.position.set(-width / 2 - t / 2, 0, 0.03);
+  left.position.set(-width / 2 - t / 2, 0, zC);
   const right = new Mesh(new BoxGeometry(t, height, d), trimMat);
-  right.position.set(width / 2 + t / 2, 0, 0.03);
-  win.add(top, bot, left, right);
+  right.position.set(width / 2 + t / 2, 0, zC);
+  win.add(top, topCap, bot, left, right);
 
-  // Cross mullions (classic double-hung cabin grid)
-  const vBar = new Mesh(new BoxGeometry(0.042, height, 0.045), trimMat);
-  vBar.position.z = 0.04;
-  const hBar = new Mesh(new BoxGeometry(width, 0.048, 0.045), trimMat);
-  hBar.position.z = 0.04;
+  // Beveled cross mullions inset 3cm in front of the outer glass pane (0.082 - 0.052 = 0.03m)
+  const vBar = new Mesh(new BoxGeometry(0.046, height, 0.038), trimMat);
+  vBar.position.z = 0.082;
+  const hBar = new Mesh(new BoxGeometry(width, 0.052, 0.038), trimMat);
+  hBar.position.z = 0.082;
   win.add(vBar, hBar);
 
   parent.add(win);
+  return { roomMesh, glassMesh, roomShader, roomLite };
 }
 
 async function createMeshoptGLTFLoader(): Promise<GLTFLoader> {
@@ -582,9 +770,15 @@ export function buildCabin(
     applyRepeatVariant(stoneCapMat, stonePlinthMat, 0.9, 0.4, clonedTextures);
   });
 
-  const winMatLeft = createInteriorWindowMaterial(0.0);
-  const winMatRight = createInteriorWindowMaterial(1.0);
-  const winMatSide = createInteriorWindowMaterial(0.85);
+  const winMatLeft = createInteriorRoomShaderMaterial(0.0);
+  const winMatRight = createInteriorRoomShaderMaterial(1.0);
+  const winMatSide = createInteriorRoomShaderMaterial(0.72);
+  const extGlassMat = createExteriorGlassMaterial();
+  const liteWinTexL = createLiteWindowTexture(0.0);
+  const liteWinTexR = createLiteWindowTexture(1.0);
+  const winLiteLeft = new MeshBasicMaterial({ map: liteWinTexL });
+  const winLiteRight = new MeshBasicMaterial({ map: liteWinTexR });
+  const exteriorWindows: ExteriorWindowUnit[] = [];
 
   // Dimensions (meters) matching ArchDaily PNW micro-cabin proportions
   const plinthH = 0.62;
@@ -1009,12 +1203,14 @@ export function buildCabin(
   doorLight.position.set(-0.28, deckY + 1.25, frontWallZ + 0.28);
   anchorGroup.add(doorLight);
 
-  // 8. Interior Mapping Parallax Mullioned Windows (front left, front right, +X side large, rear accent!)
-  addMullionedWindow(anchorGroup, -2.05, deckY + 1.48, frontWallZ, 0, 1.12, 1.38, trimMat, winMatLeft);
-  addMullionedWindow(anchorGroup, 1.55, deckY + 1.48, frontWallZ, 0, 1.32, 1.38, trimMat, winMatRight);
-  addMullionedWindow(anchorGroup, bodyW / 2, deckY + 1.5, bodyZ + 0.95, Math.PI / 2, 1.72, 1.26, trimMat, winMatSide);
-  addMullionedWindow(anchorGroup, -bodyW / 2, deckY + 1.5, bodyZ + 0.4, -Math.PI / 2, 1.2, 1.15, trimMat, winMatLeft);
-  addMullionedWindow(anchorGroup, -1.1, deckY + 1.55, bodyZ - bodyD / 2, Math.PI, 1.35, 1.15, trimMat, winMatRight);
+  // 8. Recessed Multi-Layer Parallax Mullioned Windows + Schlick Fresnel Glass (LITE canvas fallback)
+  exteriorWindows.push(
+    addMullionedWindow(anchorGroup, -2.05, deckY + 1.48, frontWallZ, 0, 1.12, 1.38, trimMat, winMatLeft, winLiteLeft, extGlassMat),
+    addMullionedWindow(anchorGroup, 1.55, deckY + 1.48, frontWallZ, 0, 1.32, 1.38, trimMat, winMatRight, winLiteRight, extGlassMat),
+    addMullionedWindow(anchorGroup, bodyW / 2, deckY + 1.5, bodyZ + 0.95, Math.PI / 2, 1.72, 1.26, trimMat, winMatSide, winLiteRight, extGlassMat),
+    addMullionedWindow(anchorGroup, -bodyW / 2, deckY + 1.5, bodyZ + 0.4, -Math.PI / 2, 1.2, 1.15, trimMat, winMatLeft, winLiteLeft, extGlassMat),
+    addMullionedWindow(anchorGroup, -1.1, deckY + 1.55, bodyZ - bodyD / 2, Math.PI, 1.35, 1.15, trimMat, winMatRight, winLiteRight, extGlassMat)
+  );
 
   // 9. Swinging Wrought-Iron Hanging Porch Lantern + HDR Filament + Warm Bounce Light
   const lanternPivot = new Group();
@@ -1445,14 +1641,26 @@ export function buildCabin(
 
   const setQuality = (cfg: QualityTierConfig) => {
     contactShadowGroup.visible = cfg.useContactShadows;
+    const isLite = cfg.tier === 'lite';
+    for (const w of exteriorWindows) {
+      w.roomMesh.material = isLite ? w.roomLite : w.roomShader;
+      w.glassMesh.visible = !isLite;
+    }
   };
 
   const ready = Promise.all([pbrReady, loadProps()]).then(() => undefined);
 
   const chimneyTopWorld = new Vector3(bodyW / 2 - 0.15, groundY + deckY + wallH + ridgeExtra + 1.38, bodyZ - 0.9);
   const lanternWorld = new Vector3(0.18, groundY + deckY + wallH - 0.72, frontWallZ + 1.15);
+  const pushInWindowWorld = new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.05);
 
-  const update = (time: number, mood: MoodState) => {
+  const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number }> = {
+    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22 },
+    dusk: { tint: new Color('#ff9e58'), intensity: 0.78, reflect: 0.45 },
+    dawn: { tint: new Color('#d9c5a8'), intensity: 0.56, reflect: 0.65 },
+  };
+
+  const update = (time: number, mood: MoodState, moodId: MoodPresetId = 'night', glassFade = 1.0) => {
     windTimeUniform.value = time;
     // Organic wind pendulum on porch lantern
     lanternPivot.rotation.z = Math.sin(time * 1.15) * 0.032 + Math.sin(time * 2.3) * 0.008;
@@ -1467,12 +1675,19 @@ export function buildCabin(
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
     wedgeMat.opacity = Math.min(0.45, mood.doorLightIntensity * 0.062 + doorSwingOpen * 0.24);
 
-    const skyTint = new Color(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
+    const preset = WINDOW_PRESETS[moodId];
+    const safeFade = Math.max(0, Math.min(1, glassFade));
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
       mat.uniforms.uTime!.value = time;
-      mat.uniforms.uGlow!.value = mood.windowGlow * 0.86;
-      mat.uniforms.uSkyTint!.value.copy(skyTint);
+      mat.uniforms.uInteriorColor!.value.copy(preset.tint);
+      mat.uniforms.uIntensity!.value = preset.intensity;
+      mat.uniforms.uGlassFade!.value = safeFade;
     }
+    extGlassMat.uniforms.uSkyTint!.value.setRGB(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
+    extGlassMat.uniforms.uExteriorReflect!.value = preset.reflect;
+    extGlassMat.uniforms.uGlassFade!.value = safeFade;
+    winLiteLeft.color.copy(preset.tint).lerp(new Color('#ffffff'), 0.45);
+    winLiteRight.color.copy(preset.tint).lerp(new Color('#ffffff'), 0.45);
   };
 
   const dispose = () => {
@@ -1486,16 +1701,20 @@ export function buildCabin(
     for (const mat of [
       deckMat, beamMat, trimMat, ironMat, shingleMat,
       stonePierMat, stoneChimneyMat, stoneCapMat,
-      winMatLeft, winMatRight, winMatSide, wedgeMat, glassMat, logMat, logEndMat,
+      winMatLeft, winMatRight, winMatSide, extGlassMat,
+      winLiteLeft, winLiteRight,
+      wedgeMat, glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat,
     ]) {
       mat.dispose();
     }
+    liteWinTexL.dispose();
+    liteWinTexR.dispose();
     plaqueTex.dispose();
     contactTex.dispose();
     contactMat.dispose();
     contactGeo.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, nameplate, setDoorOpenFactor, setQuality, ready, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, pushInWindowWorld, nameplate, setDoorOpenFactor, setQuality, ready, update, dispose };
 }

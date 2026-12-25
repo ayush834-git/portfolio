@@ -367,4 +367,19 @@ describe('qualityTier engine & portrait camera framing', () => {
     const gal1 = computeWallFocusPose('gallery', 1, 390 / 844);
     expect(gal1.target.z).toBeGreaterThan(3);
   });
+
+  it('enforces highp window shaders without transmission and gallery shortTitles', () => {
+    const root = path.resolve(__dirname, '..');
+    const cabinSrc = fs.readFileSync(path.join(root, 'src/scene/world/cabin.ts'), 'utf8');
+    const intSrc = fs.readFileSync(path.join(root, 'src/scene/world/interior.ts'), 'utf8');
+    expect(cabinSrc).not.toMatch(/transmission\s*:/);
+    expect(intSrc).not.toMatch(/transmission\s*:/);
+    expect(cabinSrc).toContain("precision: 'highp'");
+    expect(cabinSrc).toContain('precision highp float;');
+    expect(intSrc).toContain("precision: 'highp'");
+    expect(intSrc).toContain('precision highp float;');
+    for (const g of GALLERY_ITEMS) {
+      expect(g.shortTitle.length).toBeGreaterThan(2);
+    }
+  });
 });

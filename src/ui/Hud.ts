@@ -25,6 +25,7 @@ export interface HudCallbacks {
   onToggleExplore: () => void;
   onSelectMood: (id: MoodPresetId) => void;
   onSelectQuality: (pref: QualityPreference) => void;
+  onToggleRain: () => void;
   onFocusWallFrame: (wall: 'craft' | 'gallery', index: number) => void;
   onOpenProject: (project: ProjectItem) => void;
   onOpenGallery: (item: GalleryItem) => void;
@@ -55,6 +56,7 @@ export class Hud {
   private readonly navButtons = new Map<string, HTMLButtonElement>();
   private readonly moodButtons = new Map<MoodPresetId, HTMLButtonElement[]>();
   private readonly qualityButtons = new Map<QualityPreference, HTMLButtonElement[]>();
+  private readonly rainButtons: HTMLButtonElement[] = [];
   private readonly menuStopButtons = new Map<string, HTMLButtonElement>();
 
   private readonly config: PortfolioConfig;
@@ -66,6 +68,7 @@ export class Hud {
   private lastMoodId: MoodPresetId | '' = '';
   private lastQualityPref: QualityPreference | '' = '';
   private lastQualityTier: QualityTier | '' = '';
+  private lastRainEnabled: boolean | null = null;
   private lastStripWall: 'craft' | 'gallery' | '' = '';
   private lastStripActiveIndex = -1;
   private menuOpen = false;
@@ -194,10 +197,12 @@ export class Hud {
         <div class="dock-group dock-mood-group">${moodHtml}</div>
         <span class="dock-divider" aria-hidden="true"></span>
         <div class="dock-group dock-quality-group" role="group" aria-label="Render quality">${qualHtml}</div>
+        <button type="button" class="quality-btn rain-toggle-btn" data-rain-toggle="true" aria-pressed="false" title="Toggle rain on study desk window">Rain</button>
       `;
 
       this.registerMoodButtons(moodDock);
       this.registerQualityButtons(moodDock);
+      this.registerRainButtons(moodDock);
     }
 
     this.buildMobileMenuSheet();
@@ -233,6 +238,16 @@ export class Hud {
       list.push(btn);
       this.qualityButtons.set(pref, list);
     }
+  }
+
+  private registerRainButtons(scope: ParentNode): void {
+    scope.querySelectorAll<HTMLButtonElement>('[data-rain-toggle="true"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.cb.onToggleRain();
+      });
+      this.rainButtons.push(btn);
+    });
   }
 
   private buildMobileMenuSheet(): void {
@@ -280,6 +295,12 @@ export class Hud {
             <span class="mono-label">Quality</span>
             <div class="sheet-row">${qualHtml}</div>
           </div>
+          <div class="sheet-section rain-toggle-btn">
+            <span class="mono-label">Window Glass</span>
+            <div class="sheet-row">
+              <button type="button" class="quality-btn rain-toggle-btn" data-rain-toggle="true" aria-pressed="false">Rain on Glass: Off</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -304,6 +325,7 @@ export class Hud {
 
     this.registerMoodButtons(this.mobileMenuSheet);
     this.registerQualityButtons(this.mobileMenuSheet);
+    this.registerRainButtons(this.mobileMenuSheet);
   }
 
   private buildMobileExploreControls(): void {
@@ -374,7 +396,7 @@ export class Hud {
               onOpen: () => this.cb.onOpenProject(p),
             }))
           : GALLERY_ITEMS.map((g, i) => ({
-              label: g.title.split(' ').slice(0, 2).join(' '),
+              label: g.shortTitle,
               index: i,
               onOpen: () => this.cb.onOpenGallery(g),
             }));
@@ -438,6 +460,17 @@ export class Hud {
           if (pref === 'auto') {
             btn.title = `Auto quality (active: ${frame.qualityTier})`;
           }
+        }
+      }
+    }
+
+    if (this.lastRainEnabled !== frame.rainEnabled) {
+      this.lastRainEnabled = frame.rainEnabled;
+      for (const btn of this.rainButtons) {
+        btn.classList.toggle('is-active', frame.rainEnabled);
+        btn.setAttribute('aria-pressed', String(frame.rainEnabled));
+        if (btn.closest('.sheet-section')) {
+          btn.textContent = frame.rainEnabled ? 'Rain on Glass: On' : 'Rain on Glass: Off';
         }
       }
     }

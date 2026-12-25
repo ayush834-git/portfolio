@@ -126,6 +126,16 @@ function boot(): void {
       const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
       showToast(`Quality: ${label}`, 2000);
     },
+    onToggleRain: () => {
+      if (!experience) return;
+      if (experience.getQualityTier() === 'lite') {
+        showToast('Rain requires Balanced or High quality', 2200);
+        return;
+      }
+      const next = !experience.isRainEnabled();
+      experience.setRainEnabled(next);
+      showToast(next ? 'Rain on glass: On' : 'Rain on glass: Off', 1800);
+    },
     onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
     onOpenProject: (project) => {
       const dummyBtn = document.createElement('button');

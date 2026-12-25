@@ -8,11 +8,17 @@ import {
   CircleGeometry,
   Color,
   ConeGeometry,
+  CubeCamera,
   CylinderGeometry,
+  DataTexture,
   DoubleSide,
   Float32BufferAttribute,
+  FrontSide,
   Group,
+  HalfFloatType,
   InstancedMesh,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -20,19 +26,24 @@ import {
   PlaneGeometry,
   PointLight,
   Points,
+  RepeatWrapping,
+  RGBAFormat,
+  Scene,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
   Texture,
   TextureLoader,
   Vector3,
+  WebGLCubeRenderTarget,
+  WebGLRenderer,
 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GALLERY_ITEMS, type GalleryItem } from '../../config/gallery.ts';
 import type { PortfolioConfig, ProjectItem } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUv, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
-import type { MoodState } from '../mood.ts';
+import type { MoodPresetId, MoodState } from '../mood.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { computeBonfireFlicker } from './bonfire.ts';
@@ -56,7 +67,8 @@ export interface InteriorRig {
   interactables: InteriorInteractable[];
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
-  update: (time: number, dt: number, mood: MoodState) => void;
+  captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => void;
+  update: (time: number, dt: number, mood: MoodState, moodId?: MoodPresetId, rainEnabled?: boolean) => void;
   dispose: () => void;
 }
 
@@ -818,44 +830,287 @@ export function buildInterior(
   firFoliageInst.instanceMatrix.needsUpdate = true;
   group.add(firTrunkInst, firFoliageInst);
 
-  // Subtle reflective window pane (opacity: 0.14, faint warm interior glint)
+  /** Builds one merged 2x2 bay glass mesh so vPaneUv spans [0,1] per mullion bay in 1 draw call. */
+  const createBayGlassGeometry = (w: number, h: number): BufferGeometry => {
+    const hw = w * 0.5;
+    const hh = h * 0.5;
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const bays: Array<[number, number, number, number]> = [
+      [-hw, 0, 0, hh],
+      [0, hw, 0, hh],
+      [-hw, 0, -hh, 0],
+      [0, hw, -hh, 0],
+    ];
+    let v = 0;
+    for (const [x0, x1, y0, y1] of bays) {
+      positions.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y1, 0);
+      normals.push(0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1);
+      uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+      indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
+      v += 4;
+    }
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    return geo;
+  };
+
+  /** Procedural 256x256 RG DataTexture: R = smudge roughness, G = frost grain */
+  const createFrostSmudgeTexture = (): DataTexture => {
+    const size = 256;
+    const data = new Uint8Array(size * size * 4);
+    const hash2 = (x: number, y: number) => {
+      const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    };
+    const vNoise = (px: number, py: number) => {
+      const ix = Math.floor(px);
+      const iy = Math.floor(py);
+      const fx = px - ix;
+      const fy = py - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy);
+      const b = hash2(ix + 1, iy);
+      const c = hash2(ix, iy + 1);
+      const d = hash2(ix + 1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    };
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const v = y / size;
+        const smudge =
+          vNoise(u * 6, v * 6) * 0.58 +
+          vNoise(u * 13 + 3.1, v * 13 + 1.7) * 0.42;
+        const frost =
+          vNoise(u * 26 + 5.2, v * 26 + 2.4) * 0.52 +
+          vNoise(u * 54 + 1.3, v * 54 + 7.9) * 0.3 +
+          hash2(x, y) * 0.18;
+        const idx = (y * size + x) * 4;
+        data[idx] = Math.round(Math.max(0, Math.min(255, smudge * 255)));
+        data[idx + 1] = Math.round(Math.max(0, Math.min(255, frost * 255)));
+        data[idx + 2] = 0;
+        data[idx + 3] = 255;
+      }
+    }
+    const tex = new DataTexture(data, size, size, RGBAFormat);
+    tex.wrapS = RepeatWrapping;
+    tex.wrapT = RepeatWrapping;
+    tex.minFilter = LinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  /** Baked 256x256 alpha frost-vignette + faint diagonal sheen for LITE mode interior glass */
+  const createLiteGlassFallbackTexture = (): CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+
+    // Soft milky condensation edge vignette along frame
+    const vig = ctx.createRadialGradient(128, 128, 62, 128, 128, 168);
+    vig.addColorStop(0, 'rgba(218, 226, 236, 0.0)');
+    vig.addColorStop(0.72, 'rgba(218, 226, 236, 0.06)');
+    vig.addColorStop(1, 'rgba(220, 228, 238, 0.34)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle diagonal warm specular sheen streak
+    const sheen = ctx.createLinearGradient(20, 20, 210, 220);
+    sheen.addColorStop(0, 'rgba(255, 220, 175, 0)');
+    sheen.addColorStop(0.45, 'rgba(255, 222, 180, 0.12)');
+    sheen.addColorStop(0.55, 'rgba(255, 222, 180, 0.04)');
+    sheen.addColorStop(1, 'rgba(255, 220, 175, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, 256, 256);
+
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const frostSmudgeTex = createFrostSmudgeTexture();
+  const liteGlassTex = createLiteGlassFallbackTexture();
+  disposableTextures.push(frostSmudgeTex, liteGlassTex);
+
+  // Static 256x256 CubeCamera reflection probe (captured ONCE on first interior frame; 0 per-frame cost!)
+  const probeRT = new WebGLCubeRenderTarget(256, {
+    type: HalfFloatType,
+    generateMipmaps: true,
+    minFilter: LinearMipmapLinearFilter,
+    magFilter: LinearFilter,
+  });
+  const cubeCamera = new CubeCamera(0.2, 24, probeRT);
+  cubeCamera.position.set(3.45, 1.72, 0.3);
+  let probeCaptured = false;
+
+  // Single-pass highp Fresnel glass ShaderMaterial (HIGH & BAL) with static CubeCamera reflection,
+  // per-bay cold-edge condensation frost vignette, and optional Heartfelt-style layered raindrop shader!
   const glassPaneMat = new ShaderMaterial({
+    precision: 'highp',
     transparent: true,
     depthWrite: false,
-    side: DoubleSide,
+    side: FrontSide,
     uniforms: {
+      uInteriorProbe: { value: probeRT.texture },
+      uHasProbe: { value: 0.0 },
+      uFrostSmudge: { value: frostSmudgeTex },
+      uInteriorReflStrength: { value: 0.28 },
+      uFrostWidth: { value: 0.1 },
+      uFrostOpacity: { value: 0.3 },
       uWarmColor: { value: new Color('#ffc480') },
-      uTime: { value: 0 },
+      uMoonColor: { value: new Color('#9cb8e8') },
+      uLampDir: { value: new Vector3(-0.7, 0.15, -0.4).normalize() },
+      uMoonDir: { value: new Vector3(0.7, 0.55, -0.35).normalize() },
+      uRainEnabled: { value: 0.0 },
+      uTime: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vNormalWorld;
-      varying vec3 vWorldPos;
+      varying vec2 vPaneUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDirW;
       void main() {
-        vUv = uv;
+        vPaneUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vNormalWorld = normalize(mat3(modelMatrix) * normal);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDirW = normalize(cameraPosition - wp.xyz);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
+
+      uniform samplerCube uInteriorProbe;
+      uniform float uHasProbe;
+      uniform sampler2D uFrostSmudge;
+      uniform float uInteriorReflStrength;
+      uniform float uFrostWidth;
+      uniform float uFrostOpacity;
       uniform vec3 uWarmColor;
+      uniform vec3 uMoonColor;
+      uniform vec3 uLampDir;
+      uniform vec3 uMoonDir;
+      uniform float uRainEnabled;
       uniform float uTime;
-      varying vec2 vUv;
-      varying vec3 vNormalWorld;
-      varying vec3 vWorldPos;
+
+      varying vec2 vPaneUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDirW;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      // Lightweight Heartfelt-style sliding drop layer (~15 ALU ops)
+      vec3 dropLayer(vec2 uv, float t) {
+        vec2 aspect = vec2(2.0, 1.0);
+        vec2 st = uv * aspect;
+        vec2 id = floor(st);
+        float n = hash21(id);
+        t += n * 6.2831;
+        vec2 gv = fract(st) - 0.5;
+        float x = (n - 0.5) * 0.65;
+        x += sin(uv.y * 12.0 + n * 6.0) * (0.28 - abs(x)) * 0.6;
+        float y = -sin(t + sin(t + sin(t) * 0.5)) * 0.4;
+        vec2 dropPos = (gv - vec2(x, y)) / aspect;
+        float drop = smoothstep(0.068, 0.018, length(dropPos));
+        // Subtle vertical trail clearing frost behind each sliding bead
+        vec2 trailPos = (gv - vec2(x, t * 0.0)) / aspect;
+        trailPos.y = (fract(trailPos.y * 7.5) - 0.5) / 7.5;
+        float trailMask = smoothstep(-0.02, 0.02, gv.y - y) * smoothstep(0.45, 0.02, gv.y - y);
+        float trail = smoothstep(0.045, 0.0, abs(gv.x - x)) * trailMask;
+        vec2 grad = dropPos * drop * 18.0;
+        return vec3(grad, clamp(drop + trail * 0.72, 0.0, 1.0));
+      }
+
       void main() {
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(max(1.0 - abs(dot(normalize(vNormalWorld), V)), 0.0001), 3.0);
-        float streak = smoothstep(0.6, 0.0, abs(vUv.x - 0.35 + (vUv.y - 0.5) * 0.25)) * 0.03;
-        float alpha = (0.018 + fresnel * 0.055 + streak) * (0.95 + 0.05 * sin(uTime * 1.9));
-        gl_FragColor = vec4(uWarmColor * (0.45 + fresnel * 0.45), clamp(alpha, 0.0, 0.075));
+        vec3 N = normalize(vNormalW);
+        vec3 V = normalize(vViewDirW);
+        vec2 rg = texture2D(uFrostSmudge, vPaneUv).rg;
+        float smudge = rg.r;
+        float frostGrain = rg.g;
+
+        // Per-mullion-bay edge condensation/frost vignette
+        float edgeDist = min(min(vPaneUv.x, 1.0 - vPaneUv.x), min(vPaneUv.y, 1.0 - vPaneUv.y));
+        float edgeBand = smoothstep(uFrostWidth + 0.055 * (frostGrain - 0.5), 0.0, edgeDist);
+        float frost = edgeBand * uFrostOpacity * (0.68 + 0.48 * frostGrain);
+
+        vec3 rainNormalOff = vec3(0.0);
+        float rainMask = 0.0;
+        float rainSpec = 0.0;
+
+        if (uRainEnabled > 0.5) {
+          float rt = uTime * 0.42;
+          vec3 l1 = dropLayer(vPaneUv * vec2(4.2, 5.2) + vec2(0.0, rt * 0.34), rt);
+          vec3 l2 = dropLayer(vPaneUv * vec2(6.8, 7.6) + vec2(2.7, rt * 0.52), rt * 1.15);
+          // Static fine condensation beads
+          vec2 bCell = vPaneUv * vec2(22.0, 26.0);
+          vec2 bId = floor(bCell);
+          vec2 bGv = fract(bCell) - 0.5;
+          float bRnd = hash21(bId);
+          vec2 bOff = vec2(bRnd - 0.5, fract(bRnd * 17.3) - 0.5) * 0.5;
+          float bead = step(0.55, bRnd) * smoothstep(0.18, 0.04, length(bGv - bOff));
+          vec2 bGrad = (bGv - bOff) * bead * 5.2;
+
+          vec2 grad = l1.xy + l2.xy * 0.8 + bGrad;
+          rainMask = clamp(l1.z + l2.z * 0.75 + bead * 0.55, 0.0, 1.0);
+          // Clear edge frost cleanly along sliding raindrop trails
+          frost *= (1.0 - clamp((l1.z + l2.z) * 0.92, 0.0, 1.0));
+
+          rainNormalOff = vec3(grad.x, grad.y, 0.0);
+          vec3 rN = normalize(N + rainNormalOff * 0.14);
+          vec3 hLamp = normalize(V + normalize(uLampDir));
+          vec3 hMoon = normalize(V + normalize(uMoonDir));
+          float lampGlint = pow(max(dot(rN, hLamp), 0.0), 42.0) * 1.85;
+          float moonGlint = pow(max(dot(rN, hMoon), 0.0), 56.0) * 1.4;
+          rainSpec = (lampGlint + moonGlint) * rainMask;
+        }
+
+        vec3 nFinal = normalize(N + rainNormalOff * 0.08);
+        float NoV = max(dot(nFinal, V), 0.0);
+        float fresnel = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+
+        vec3 reflDir = reflect(-V, nFinal);
+        vec3 probeCol = uHasProbe > 0.5
+          ? textureCube(uInteriorProbe, reflDir).rgb
+          : uWarmColor * 0.25;
+        float reflAmt = clamp(fresnel * uInteriorReflStrength * (1.0 + smudge * 0.25), 0.0, 0.55);
+
+        vec3 frostCol = mix(uMoonColor * 0.42, uWarmColor * 0.52, 0.48);
+        vec3 col = probeCol * reflAmt + frostCol * frost * 0.65;
+        if (uRainEnabled > 0.5) {
+          vec3 glintCol = mix(uMoonColor, uWarmColor, 0.58);
+          col += glintCol * rainSpec * 0.55;
+        }
+
+        float alpha = clamp(reflAmt * 0.72 + frost * 0.85 + rainMask * 0.14 + rainSpec * 0.22, 0.0, 0.72);
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
-  disposableMaterials.push(glassPaneMat);
+  const glassLiteMat = new MeshBasicMaterial({
+    map: liteGlassTex,
+    transparent: true,
+    depthWrite: false,
+    side: FrontSide,
+    opacity: 0.85,
+  });
+  disposableMaterials.push(glassPaneMat, glassLiteMat);
+  const windowGlassMeshes: Mesh[] = [];
 
   const addWindowTrim = (x: number, y: number, z: number, w: number, h: number, rotY: number) => {
     const win = new Group();
@@ -867,10 +1122,11 @@ export function buildInterior(
     addBox(0.09, h, 0.16, w / 2 + 0.04, 0, 0, darkTrimMat, win);
     addBox(0.045, h, 0.055, 0, 0, 0, darkTrimMat, win);
     addBox(w, 0.045, 0.055, 0, 0, 0, darkTrimMat, win);
-    // Faint warm-reflecting window glass pane
-    const pane = new Mesh(new PlaneGeometry(w, h), glassPaneMat);
-    pane.position.z = 0.01;
+    // Single merged 4-bay glass pane inset 3cm inside window frame (local +Z faces into cabin!)
+    const pane = new Mesh(createBayGlassGeometry(w, h), glassPaneMat);
+    pane.position.z = -0.028;
     win.add(pane);
+    windowGlassMeshes.push(pane);
     group.add(win);
   };
   addWindowTrim(4.56, 1.775, 0.3, 2.3, 1.85, -Math.PI / 2);
@@ -1899,18 +2155,48 @@ export function buildInterior(
   const steamLifeAttr = steamGeo.attributes.aLife as BufferAttribute;
   const motePosAttr = moteGeo.attributes.position as BufferAttribute;
   let allowVolumetrics = true;
+  let isLiteTier = false;
 
   const setQuality = (cfg: QualityTierConfig) => {
     contactShadowGroup.visible = cfg.useContactShadows;
     allowVolumetrics = cfg.enableVolumetrics;
+    isLiteTier = cfg.tier === 'lite';
     motePoints.visible = cfg.enableVolumetrics;
     const fCount = cfg.tier === 'lite' ? 12 : cfg.tier === 'balanced' ? 12 : 16;
     const sCount = cfg.tier === 'lite' ? 4 : cfg.tier === 'balanced' ? 6 : fbSparkCount;
     fbFlameGeo.setDrawRange(0, fCount);
     fbSparkGeo.setDrawRange(0, sCount);
+    for (const gm of windowGlassMeshes) {
+      gm.material = isLiteTier ? glassLiteMat : glassPaneMat;
+    }
   };
 
-  const update = (time: number, dt: number, mood: MoodState) => {
+  /** Captures one static 256x256 CubeCamera reflection probe of the interior cabin (zero per-frame cost). */
+  const captureReflectionProbe = (renderer: WebGLRenderer, scene: Scene) => {
+    if (probeCaptured || isLiteTier) return;
+    probeCaptured = true;
+    const prevVis = windowGlassMeshes.map((m) => m.visible);
+    for (const m of windowGlassMeshes) m.visible = false;
+    cubeCamera.update(renderer, scene);
+    for (let i = 0; i < windowGlassMeshes.length; i++) {
+      windowGlassMeshes[i]!.visible = prevVis[i]!;
+    }
+    glassPaneMat.uniforms.uHasProbe!.value = 1.0;
+  };
+
+  const GLASS_MOOD_PRESETS: Record<MoodPresetId, { refl: number; frost: number }> = {
+    night: { refl: 0.28, frost: 0.3 },
+    dusk: { refl: 0.1, frost: 0.1 },
+    dawn: { refl: 0.04, frost: 0.3 },
+  };
+
+  const update = (
+    time: number,
+    dt: number,
+    mood: MoodState,
+    moodId: MoodPresetId = 'night',
+    rainEnabled = false
+  ) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
 
     // Tint detailed 13-tier Douglas-fir silhouettes subtly with mood horizon (dark needle silhouettes)
@@ -1919,7 +2205,11 @@ export function buildInterior(
       0.055 + mood.skyHorizon.g * 0.18,
       0.075 + mood.skyHorizon.b * 0.2
     );
+    const gPreset = GLASS_MOOD_PRESETS[moodId];
     glassPaneMat.uniforms.uTime!.value = time;
+    glassPaneMat.uniforms.uInteriorReflStrength!.value = gPreset.refl;
+    glassPaneMat.uniforms.uFrostOpacity!.value = gPreset.frost;
+    glassPaneMat.uniforms.uRainEnabled!.value = !isLiteTier && rainEnabled ? 1.0 : 0.0;
 
     // Warm open-hearth firebox flicker + flames + 10 rising sparks
     const flicker = computeBonfireFlicker(time, 1.0);
@@ -2001,7 +2291,8 @@ export function buildInterior(
     fbSparkMat.dispose();
     emberBedGeo.dispose();
     charLogGeo.dispose();
+    probeRT.dispose();
   };
 
-  return { group, interactables, ready, setQuality, update, dispose };
+  return { group, interactables, ready, setQuality, captureReflectionProbe, update, dispose };
 }
