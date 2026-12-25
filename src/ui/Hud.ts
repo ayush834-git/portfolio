@@ -145,10 +145,8 @@ export class Hud {
     }
 
     if (this.exploreHint) {
-      const zoneAction = frame.zone === 'interior' ? 'Outside' : 'Inside';
-      const nextHint = `<span>WASD</span> Move <span class="hud-sep">·</span> <span>Shift</span> Sprint <span class="hud-sep">·</span> <span>Drag</span> Look <span class="hud-sep">·</span> <span>F</span> ${zoneAction} <span class="hud-sep">·</span> <span>E</span> Story`;
-      if (this.exploreHint.dataset.zone !== frame.zone) {
-        this.exploreHint.dataset.zone = frame.zone;
+      const nextHint = `<span>Drag</span> to look <span class="hud-sep">·</span> <span>Scroll / WASD</span> to move <span class="hud-sep">·</span> <span>F</span> Inside/Outside <span class="hud-sep">·</span> <span>Esc</span> Exit`;
+      if (this.exploreHint.innerHTML !== nextHint) {
         this.exploreHint.innerHTML = nextHint;
       }
     }
@@ -189,13 +187,12 @@ export class Hud {
 
     if (this.telemetryEl) {
       const t = frame.telemetry;
-      const fpsInt = Math.round(frame.fps);
-      const key = `${frame.mode}-${t.axisLabel}-${t.elevationM}-${t.headingDeg}-${t.progressPct}-${fpsInt}`;
+      const key = `${frame.mode}-${t.axisLabel}-${t.elevationM}-${t.headingDeg}-${t.progressPct}`;
       if (key !== this.lastTelemetryKey) {
         this.lastTelemetryKey = key;
         this.telemetryEl.innerHTML = exploring
-          ? `<span>Free Roam</span><span class="hud-sep">·</span><span>${t.elevationM.toFixed(1)}m</span><span class="hud-sep">·</span><span>${fpsInt} fps</span>`
-          : `<span>${t.axisLabel}</span><span class="hud-sep">·</span><span>${String(t.progressPct).padStart(2, '0')}%</span><span class="hud-sep">·</span><span>${fpsInt} fps</span>`;
+          ? `<span>Free Roam</span><span class="hud-sep">·</span><span>${t.elevationM.toFixed(1)}m</span><span class="hud-sep">·</span><span>${String(t.headingDeg).padStart(3, '0')}°</span>`
+          : `<span>${t.axisLabel}</span><span class="hud-sep">·</span><span>${String(t.progressPct).padStart(2, '0')}%</span>`;
       }
     }
   }

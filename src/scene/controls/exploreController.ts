@@ -45,6 +45,7 @@ export interface ExploreControllerOptions {
   lookSensitivity?: number;
   onModeChange?: (mode: CameraMode) => void;
   onZoneSwitchRequest?: () => void;
+  onDragChange?: (dragging: boolean) => void;
 }
 
 export const DEFAULT_EXPLORE_BOUNDS: ExploreBounds = {
@@ -144,6 +145,7 @@ export class ExploreController {
   private readonly lookSensitivity: number;
   private readonly onModeChange?: (mode: CameraMode) => void;
   private readonly onZoneSwitchRequest?: () => void;
+  private readonly onDragChange?: (dragging: boolean) => void;
 
   private mode: CameraMode = 'story';
   private zone: ExploreZone = 'exterior';
@@ -175,6 +177,7 @@ export class ExploreController {
     this.lookSensitivity = options.lookSensitivity ?? 0.0032;
     this.onModeChange = options.onModeChange;
     this.onZoneSwitchRequest = options.onZoneSwitchRequest;
+    this.onDragChange = options.onDragChange;
 
     this.bindEvents();
   }
@@ -293,6 +296,15 @@ export class ExploreController {
       return;
     }
 
+    if (event.code === 'Escape' && this.mode === 'explore' && !event.repeat) {
+      const dialogOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
+      if (!dialogOpen) {
+        event.preventDefault();
+        this.setMode('story');
+        return;
+      }
+    }
+
     if (event.code === 'KeyF' && !event.repeat) {
       this.onZoneSwitchRequest?.();
       return;
@@ -324,9 +336,22 @@ export class ExploreController {
   private readonly handlePointerDown = (event: PointerEvent) => {
     if (this.mode !== 'explore' || event.button !== 0) return;
     this.isDragging = true;
+    this.onDragChange?.(true);
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
     this.domElement?.setPointerCapture?.(event.pointerId);
+  };
+
+  private readonly handleWheel = (event: WheelEvent) => {
+    if (this.mode !== 'explore') return;
+    const dialogOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
+    if (dialogOpen) return;
+    event.preventDefault();
+    const stepScale = this.zone === 'interior' ? 0.0042 : 0.0075;
+    const delta = THREE.MathUtils.clamp(-event.deltaY, -240, 240) * stepScale;
+    this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
+    this.targetPosition.addScaledVector(this.forward, delta);
+    this.clampCurrent();
   };
 
   private readonly handlePointerMove = (event: PointerEvent) => {
@@ -347,6 +372,7 @@ export class ExploreController {
   private readonly handlePointerUp = (event: PointerEvent) => {
     if (!this.isDragging) return;
     this.isDragging = false;
+    this.onDragChange?.(false);
     if (this.domElement?.hasPointerCapture?.(event.pointerId)) {
       this.domElement.releasePointerCapture(event.pointerId);
     }
@@ -356,6 +382,7 @@ export class ExploreController {
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this.handleKeyDown);
       window.addEventListener('keyup', this.handleKeyUp);
+      window.addEventListener('wheel', this.handleWheel, { passive: false });
     }
     if (this.domElement) {
       this.domElement.addEventListener('pointerdown', this.handlePointerDown);
@@ -369,6 +396,7 @@ export class ExploreController {
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this.handleKeyDown);
       window.removeEventListener('keyup', this.handleKeyUp);
+      window.removeEventListener('wheel', this.handleWheel);
     }
     if (this.domElement) {
       this.domElement.removeEventListener('pointerdown', this.handlePointerDown);

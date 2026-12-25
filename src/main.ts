@@ -6,6 +6,7 @@ import { createCabinExperience, type ExperienceController } from './scene/experi
 import { isWebGLAvailable } from './scene/renderer.ts';
 import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
+import { CabinCursor } from './ui/Cursor.ts';
 import { Hud } from './ui/Hud.ts';
 import { Preloader } from './ui/Preloader.ts';
 import { ProjectDrawer } from './ui/ProjectDrawer.ts';
@@ -92,6 +93,7 @@ function boot(): void {
   document.documentElement.style.setProperty('--glass-grain-url', "url('./ui/glass-grain.png')");
 
   const preloader = new Preloader(PORTFOLIO.owner.name);
+  const cursor = new CabinCursor();
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
   const scrollTrack = document.getElementById('scroll-track');
 
@@ -166,24 +168,30 @@ function boot(): void {
       },
       () => preloader.hide(),
       (pct, message) => preloader.setProgress(pct, message),
-      (payload) => {
-        if (payload.kind === 'project') {
-          const dummyBtn = document.createElement('button');
-          drawer.open(payload.project, dummyBtn);
-        } else if (payload.kind === 'blog') {
-          modal.openBlog(BLOG_ENTRIES);
-        } else if (payload.kind === 'resume') {
-          handleResumeClick();
-        } else if (payload.kind === 'gallery') {
-          modal.openGallery(payload.item, GALLERY_ITEMS);
-        } else if (payload.kind === 'contact') {
-          modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
-        }
+      {
+        onInteract: (payload) => {
+          if (payload.kind === 'project') {
+            const dummyBtn = document.createElement('button');
+            drawer.open(payload.project, dummyBtn);
+          } else if (payload.kind === 'blog') {
+            modal.openBlog(BLOG_ENTRIES);
+          } else if (payload.kind === 'resume') {
+            handleResumeClick();
+          } else if (payload.kind === 'gallery') {
+            modal.openGallery(payload.item, GALLERY_ITEMS);
+          } else if (payload.kind === 'contact') {
+            modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
+          }
+        },
+        onHoverProp: (label) => cursor.setPropHoverLabel(label),
+        onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
+        onExploreDragChange: (dragging) => cursor.setDragging(dragging),
       }
     );
     updateDebug = setupDebugPanel(experience);
 
     window.addEventListener('beforeunload', () => {
+      cursor.destroy();
       drawer.destroy();
       modal.destroy();
       experience?.destroy();

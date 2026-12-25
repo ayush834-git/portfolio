@@ -61,6 +61,13 @@ export interface ExperienceController {
   destroy: () => void;
 }
 
+export interface ExperienceCallbacks {
+  onInteract?: (payload: InteractablePayload) => void;
+  onHoverProp?: (microLabel: string | null) => void;
+  onExploreModeChange?: (exploring: boolean) => void;
+  onExploreDragChange?: (dragging: boolean) => void;
+}
+
 export function createCabinExperience(
   canvas: HTMLCanvasElement,
   scrollTrack: HTMLElement,
@@ -68,8 +75,14 @@ export function createCabinExperience(
   onFrame: (state: FrameUpdate) => void,
   onReady: () => void,
   onLoadProgress: (pct: number, message: string) => void,
-  onInteract?: (payload: InteractablePayload) => void
+  callbacks?: ExperienceCallbacks | ((payload: InteractablePayload) => void)
 ): ExperienceController {
+  const cb: ExperienceCallbacks =
+    typeof callbacks === 'function' ? { onInteract: callbacks } : (callbacks ?? {});
+  const onInteract = cb.onInteract;
+  const isDebugMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('debug') === '1';
   Cache.enabled = true;
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -159,12 +172,22 @@ export function createCabinExperience(
   };
   syncDomMood(activeMoodId);
 
+  const getCursorMicroLabel = (payload: InteractablePayload): string => {
+    if (payload.kind === 'blog') return 'READ';
+    if (payload.kind === 'resume') return 'RESUME';
+    if (payload.kind === 'contact') return 'CONTACT';
+    return 'INSPECT';
+  };
+
   const clearHover = () => {
     if (hoveredItem) {
       hoveredItem.setHover(false);
       hoveredItem = null;
     }
-    document.body.style.cursor = '';
+    cb.onHoverProp?.(null);
+    if (!document.body.classList.contains('has-custom-cursor')) {
+      document.body.style.cursor = '';
+    }
     if (hoverCaption) hoverCaption.hidden = true;
   };
 
@@ -236,12 +259,16 @@ export function createCabinExperience(
     },
     onModeChange: (mode) => {
       currentMode = mode;
-      document.body.classList.toggle('is-exploring', mode === 'explore');
-      if (mode === 'explore') {
+      const exploring = mode === 'explore';
+      document.body.classList.toggle('is-exploring', exploring);
+      cb.onExploreModeChange?.(exploring);
+      if (exploring) {
+        clearHover();
         exploreController.setZone(currentZone);
       }
     },
     onZoneSwitchRequest: toggleZone,
+    onDragChange: (dragging) => cb.onExploreDragChange?.(dragging),
   });
 
   // ── Hover & Click Raycasting for Porch Plaque + 4 Interior Zones ──────────
@@ -268,9 +295,12 @@ export function createCabinExperience(
       hoveredItem?.setHover(false);
       hoveredItem = next;
       hoveredItem?.setHover(true);
-      document.body.style.cursor = hoveredItem ? 'pointer' : '';
+      cb.onHoverProp?.(hoveredItem ? getCursorMicroLabel(hoveredItem.payload) : null);
+      if (!document.body.classList.contains('has-custom-cursor')) {
+        document.body.style.cursor = hoveredItem ? 'pointer' : '';
+      }
       if (hoverCaption) {
-        if (hoveredItem) {
+        if (hoveredItem && !document.body.classList.contains('has-custom-cursor')) {
           hoverCaption.textContent = hoveredItem.payload.label;
           hoverCaption.hidden = false;
         } else {
@@ -278,7 +308,7 @@ export function createCabinExperience(
         }
       }
     }
-    if (hoverCaption && hoveredItem) {
+    if (hoverCaption && hoveredItem && !document.body.classList.contains('has-custom-cursor')) {
       hoverCaption.style.transform = `translate3d(${clientX + 14}px, ${clientY + 14}px, 0)`;
     }
   };
@@ -517,23 +547,25 @@ export function createCabinExperience(
     sceneRenderer.render(dt);
     const stats = sceneRenderer.getStats();
 
-    (window as unknown as Record<string, unknown>).__CABIN_DEBUG__ = {
-      mode: currentMode,
-      zone: currentZone,
-      mood: activeMoodId,
-      moodsAvailable: MOOD_PRESET_ORDER,
-      progress: Number(currentProgress.toFixed(3)),
-      fps: Math.round(smoothedFps),
-      drawCalls: stats.drawCalls,
-      triangles: stats.triangles,
-      geometries: stats.geometries,
-      textures: stats.textures,
-      camera: {
-        x: Number(camera.position.x.toFixed(2)),
-        y: Number(camera.position.y.toFixed(2)),
-        z: Number(camera.position.z.toFixed(2)),
-      },
-    };
+    if (isDebugMode) {
+      (window as unknown as Record<string, unknown>).__CABIN_DEBUG__ = {
+        mode: currentMode,
+        zone: currentZone,
+        mood: activeMoodId,
+        moodsAvailable: MOOD_PRESET_ORDER,
+        progress: Number(currentProgress.toFixed(3)),
+        fps: Math.round(smoothedFps),
+        drawCalls: stats.drawCalls,
+        triangles: stats.triangles,
+        geometries: stats.geometries,
+        textures: stats.textures,
+        camera: {
+          x: Number(camera.position.x.toFixed(2)),
+          y: Number(camera.position.y.toFixed(2)),
+          z: Number(camera.position.z.toFixed(2)),
+        },
+      };
+    }
 
     onFrame({
       progress: currentProgress,

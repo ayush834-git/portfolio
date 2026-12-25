@@ -12,7 +12,7 @@ function escapeHtml(value: string): string {
 
 /**
  * Non-blocking spatial editorial overlay:
- *  - Stop 01 (Hero): Clean floating Instrument Serif typography on the left.
+ *  - Stop 01 (Hero): Clean floating Clash Display typography on the left.
  *  - Stops 02–07: Sleek, compact bottom-edge frosted squircle caption bars leaving
  *    80–85% of the 3D cabin unobstructed. Full details open cleanly in a rounded glass drawer.
  */
@@ -46,7 +46,7 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--approach" data-chapter="approach" aria-label="Introduction">
         <div class="chapter-content hero-content">
           <div class="eyebrow">${escapeHtml(config.hero.eyebrow)}</div>
-          <h1 class="hero-title">${escapeHtml(config.hero.headlinePrefix)}<br /><em>${escapeHtml(config.hero.headlineItalic)}</em></h1>
+          <h1 class="hero-title">${escapeHtml(config.hero.headlinePrefix)}<br /><span class="title-accent">${escapeHtml(config.hero.headlineItalic)}</span></h1>
           <p class="lead-copy">${escapeHtml(config.hero.subline)}</p>
           <button type="button" class="scroll-cue" id="hero-scroll-cue">
             <span class="scroll-cue-line" aria-hidden="true"></span>
@@ -60,7 +60,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">02 / Porch</span>
-            <h2 class="caption-title">Click the brass <em>plaque</em> to connect.</h2>
+            <h2 class="caption-title">Click the brass plaque to connect</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="porch-contact-btn">Contact</button>
@@ -74,7 +74,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">03 / Work</span>
-            <h2 class="caption-title">Selected <em>projects</em></h2>
+            <h2 class="caption-title">Selected projects</h2>
           </div>
           <div class="caption-bar-actions">${projectPills}</div>
         </div>
@@ -85,7 +85,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">04 / Desk</span>
-            <h2 class="caption-title">Field notes &amp; <em>resume</em>.</h2>
+            <h2 class="caption-title">Field notes &amp; resume</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="desk-blog-btn">Journal</button>
@@ -99,7 +99,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">05 / Process</span>
-            <h2 class="caption-title">From <em>memory layout</em> to motion.</h2>
+            <h2 class="caption-title">From memory layout to motion</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="hearth-process-btn">Capabilities &amp; Process</button>
@@ -112,7 +112,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">06 / Gallery</span>
-            <h2 class="caption-title">Click any painting for the <em>unfiltered</em> original.</h2>
+            <h2 class="caption-title">Click any painting for the unfiltered original</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn" id="gallery-next-btn">Night Sky →</button>
@@ -125,7 +125,7 @@ export class ChaptersOverlay {
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
             <span class="caption-eyebrow">07 / Night Sky</span>
-            <h2 class="caption-title">Stay a while under the <em>pines</em>.</h2>
+            <h2 class="caption-title">Stay a while under the pines</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="finale-contact-btn">Get in Touch</button>

@@ -224,4 +224,15 @@ describe('Stage 1 CC0 assets on disk', () => {
       expect(fs.statSync(full).size, `Empty asset: ${rel}`).toBeGreaterThan(0);
     }
   });
+
+  it('uses Clash Display instead of Instrument Serif and omits FPS from normal HUD', () => {
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+    const hud = fs.readFileSync(path.join(root, 'src/ui/Hud.ts'), 'utf8');
+    expect(html).not.toMatch(/Instrument\+Serif|Instrument Serif/i);
+    expect(css).not.toMatch(/Instrument Serif/i);
+    expect(html).toContain('clash-display');
+    expect(css).toContain('Clash Display');
+    expect(hud).not.toMatch(/\bfps\b/i);
+  });
 });

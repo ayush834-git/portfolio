@@ -6,10 +6,12 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Mesh,
@@ -33,6 +35,7 @@ import type { PortfolioConfig, ProjectItem } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUv, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodState } from '../mood.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
+import { computeBonfireFlicker } from './bonfire.ts';
 
 export type InteractablePayload =
   | { kind: 'project'; project: ProjectItem; label: string }
@@ -695,10 +698,37 @@ export function buildInterior(
   addBox(0.14, 0.85, 2.3, roomW / 2, 0.425, 0.3, wallPbr.material);
   addBox(0.14, 0.4, 2.3, roomW / 2, 2.9, 0.3, wallPbr.material);
 
-  // Stone hearth chimney breast (West wall, x=-4.32, z=-0.55)
-  addBox(0.56, ridgeH, 1.95, -4.32, ridgeH / 2, -0.55, stonePbr.material, group, true);
-  // Hearth stone slab on floor
-  addBox(1.16, 0.09, 2.15, -4.02, 0.045, -0.55, stonePbr.material);
+  // Built-in Open Stone Hearth Fireplace recessed into rock_wall_02 chimney breast (West wall, z = -0.55)
+  const sootMat = new MeshStandardMaterial({ color: '#110d0a', roughness: 0.98, metalness: 0.0 });
+  disposableMaterials.push(sootMat);
+
+  // Raised stone hearth slab
+  addBox(1.3, 0.16, 2.34, -3.91, 0.08, -0.55, stonePbr.material, group, true);
+  addBox(1.34, 0.04, 2.38, -3.9, 0.15, -0.55, stonePbr.material);
+  // Stone back wall + left/right flanking jamb piers framing the recessed firebox (z in [-1.04, -0.06], y in [0.16, 0.96])
+  addBox(0.16, 0.88, 1.94, -4.52, 0.58, -0.55, stonePbr.material, group, true);
+  addBox(0.84, 0.88, 0.48, -4.14, 0.58, -1.28, stonePbr.material, group, true);
+  addBox(0.84, 0.88, 0.48, -4.14, 0.58, 0.18, stonePbr.material, group, true);
+  // Upper stone chimney breast rising cleanly to vaulted ridge
+  addBox(0.8, ridgeH - 1.0, 1.86, -4.16, 1.0 + (ridgeH - 1.0) / 2, -0.55, stonePbr.material, group, true);
+  // Heavy rough-stone lintel & subtle stone arch corbels framing opening
+  addBox(0.28, 0.16, 1.32, -3.74, 0.99, -0.55, stonePbr.material, group, true);
+  for (const cz of [-0.95, -0.15]) {
+    const corbel = addBox(0.22, 0.16, 0.2, -3.76, 0.86, cz, stonePbr.material);
+    corbel.rotation.x = cz < -0.55 ? 0.35 : -0.35;
+  }
+  // Dark soot-lined recessed firebox walls & floor
+  addBox(0.05, 0.8, 0.98, -4.42, 0.56, -0.55, sootMat);
+  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -1.03, sootMat);
+  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -0.07, sootMat);
+  addBox(0.7, 0.04, 0.98, -4.08, 0.18, -0.55, sootMat);
+  addBox(0.7, 0.06, 0.98, -4.08, 0.93, -0.55, sootMat);
+
+  // Heavy weathered-timber mantelpiece + 2 corbel brackets (topY = 1.30)
+  const mantelTopY = 1.3;
+  addBox(0.38, 0.12, 2.18, -3.66, mantelTopY - 0.06, -0.55, walnutMat, group, true);
+  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, -1.26, darkTrimMat);
+  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, 0.16, darkTrimMat);
 
   // Entry Door on South-East Wall (x = 2.45, z = +3.83)
   addBox(1.06, 2.16, 0.09, 2.45, 1.08, 3.81, darkTrimMat);
@@ -1076,12 +1106,25 @@ export function buildInterior(
   const moteAnchor = new Vector3(3.75, 0.84, 0.08);
   group.add(motePoints);
 
-  // ── 7. Zone C: Hearth Firebox Embers, Firewood Stack & Dark Cork Pinboard ─
-  const hearthLight = new PointLight(0xff8432, 3.6, 8.2, 1.65);
-  hearthLight.position.set(-3.18, 0.62, -0.55);
+  // ── 7. Zone C: Open Stone Fireplace VFX, Firewood Basket & Dark Cork Pinboard ─
+  const hearthLight = new PointLight(0xff7f2e, 5.2, 10.5, 1.55);
+  hearthLight.position.set(-3.36, 0.58, -0.55);
+  hearthLight.castShadow = false;
   group.add(hearthLight);
 
-  // Warm glowing HDR firebox embers tucked inside the masonry heater opening
+  // Firebox center on stone floor recess
+  const fbCenter = new Vector3(-4.06, 0.2, -0.55);
+
+  // Forged iron andiron grate cradling logs
+  for (const gz of [-0.74, -0.36]) {
+    addBox(0.36, 0.032, 0.032, fbCenter.x + 0.02, fbCenter.y + 0.05, gz, ironMat);
+    addBox(0.032, 0.14, 0.032, fbCenter.x + 0.2, fbCenter.y + 0.07, gz, ironMat);
+  }
+  addBox(0.032, 0.028, 0.44, fbCenter.x + 0.18, fbCenter.y + 0.07, fbCenter.z, ironMat);
+
+  // Pulsing HDR orange ember bed on firebox floor
+  const emberBedGeo = new CircleGeometry(0.32, 20);
+  emberBedGeo.rotateX(-Math.PI / 2);
   const fireboxEmberMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -1095,6 +1138,7 @@ export function buildInterior(
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform float uTime;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
@@ -1105,41 +1149,191 @@ export function buildInterior(
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
       void main() {
-        vec2 c = vUv - vec2(0.5, 0.36);
-        float d = length(vec2(c.x * 1.45, c.y * 1.85));
-        float n = noise(vUv * 8.0 + vec2(0.0, -uTime * 2.2));
-        float pulse = 0.8 + 0.2 * sin(uTime * 7.3 + n * 5.0);
-        float mask = smoothstep(0.68, 0.08, d + (n - 0.5) * 0.25) * pulse;
-        vec3 col = mix(vec3(1.5, 0.32, 0.04), vec3(2.8, 1.28, 0.35), smoothstep(0.35, 0.92, mask));
+        vec2 c = vUv - 0.5;
+        float r = length(c) * 2.0;
+        float n = noise(c * 11.0 + vec2(uTime * 0.3, -uTime * 0.25));
+        float pulse = 0.76 + 0.24 * sin(uTime * 3.1 + n * 6.0);
+        float mask = smoothstep(1.0, 0.1, r) * smoothstep(0.28, 0.85, n) * pulse;
+        vec3 col = mix(vec3(1.2, 0.24, 0.02), vec3(2.5, 1.05, 0.26), smoothstep(0.3, 0.9, mask));
         gl_FragColor = vec4(col * mask, mask * 0.95);
       }
     `,
   });
   disposableMaterials.push(fireboxEmberMat);
-  const fireboxEmbers = new Mesh(new PlaneGeometry(0.24, 0.24), fireboxEmberMat);
-  fireboxEmbers.position.set(-3.46, 0.56, -0.55);
-  fireboxEmbers.rotation.y = Math.PI / 2;
+  const fireboxEmbers = new Mesh(emberBedGeo, fireboxEmberMat);
+  fireboxEmbers.position.set(fbCenter.x + 0.02, fbCenter.y + 0.008, fbCenter.z);
   group.add(fireboxEmbers);
 
-  // Small cozy firewood stack beside the stove (9 split logs, 1 InstancedMesh)
+  // 5 crossed charred firewood logs inside firebox (vertex-colored bark + glowing ember underside)
+  const charLogGeo = new CylinderGeometry(0.052, 0.058, 0.56, 7, 3);
+  charLogGeo.rotateZ(Math.PI / 2);
+  const clp = charLogGeo.attributes.position!;
+  const charColors = new Float32Array(clp.count * 3);
+  for (let i = 0; i < clp.count; i++) {
+    const x = Math.abs(clp.getX(i));
+    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.08) / 0.16));
+    charColors[i * 3] = 0.72 * (1 - charMask) + 0.08 * charMask;
+    charColors[i * 3 + 1] = 0.58 * (1 - charMask) + 0.06 * charMask;
+    charColors[i * 3 + 2] = 0.45 * (1 - charMask) + 0.05 * charMask;
+  }
+  charLogGeo.setAttribute('color', new Float32BufferAttribute(charColors, 3));
+  const charLogMat = new MeshStandardMaterial({
+    color: '#ffffff',
+    map: textures.bark.map,
+    vertexColors: true,
+    emissive: new Color('#ff4a0e'),
+    emissiveIntensity: 0.08,
+    roughness: 0.98,
+  });
+  disposableMaterials.push(charLogMat);
+  const fbLogs = new InstancedMesh(charLogGeo, charLogMat, 5);
+  const fbDummy = new Object3D();
+  const fbLogSpots: Array<[number, number, number, number, number, number]> = [
+    [0, 0.075, -0.06, 0.0, 1.38, 0.1],
+    [0.02, 0.075, 0.08, 0.0, 1.72, -0.08],
+    [0.0, 0.145, -0.01, 0.16, 0.92, 0.24],
+    [0.03, 0.155, 0.02, -0.14, 2.24, 0.22],
+    [-0.04, 0.195, -0.02, 0.1, 1.56, 0.32],
+  ];
+  for (let i = 0; i < fbLogSpots.length; i++) {
+    const [dx, dy, dz, rx, ry, rz] = fbLogSpots[i]!;
+    fbDummy.position.set(fbCenter.x + dx, fbCenter.y + dy, fbCenter.z + dz);
+    fbDummy.rotation.set(rx, ry, rz);
+    fbDummy.scale.setScalar(1);
+    fbDummy.updateMatrix();
+    fbLogs.setMatrixAt(i, fbDummy.matrix);
+  }
+  fbLogs.instanceMatrix.needsUpdate = true;
+  group.add(fbLogs);
+
+  // Scaled-down bonfire.ts procedural flame shader (~16 AdditiveBlending particles, gl_PointSize capped)
+  const fbFlameCount = 16;
+  const fbFlamePos = new Float32Array(fbFlameCount * 3);
+  const fbFlameSeed = new Float32Array(fbFlameCount);
+  const fbFlameLife = new Float32Array(fbFlameCount);
+  for (let i = 0; i < fbFlameCount; i++) {
+    fbFlameLife[i] = i / fbFlameCount;
+    fbFlameSeed[i] = (i * 2.39996) % (Math.PI * 2);
+    const r = 0.04 + ((i * 29) % 100) / 100 * 0.14;
+    const a = fbFlameSeed[i]!;
+    fbFlamePos[i * 3] = fbCenter.x + Math.cos(a) * r;
+    fbFlamePos[i * 3 + 1] = fbCenter.y + 0.14;
+    fbFlamePos[i * 3 + 2] = fbCenter.z + Math.sin(a) * r * 1.25;
+  }
+  const fbFlameGeo = new BufferGeometry();
+  fbFlameGeo.setAttribute('position', new BufferAttribute(fbFlamePos, 3));
+  fbFlameGeo.setAttribute('aSeed', new BufferAttribute(fbFlameSeed, 1));
+  fbFlameGeo.setAttribute('aLife', new BufferAttribute(fbFlameLife, 1));
+  const fbFlameMat = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      attribute float aLife;
+      uniform float uTime;
+      varying float vLife;
+      varying float vSeed;
+      void main() {
+        float life = fract(aLife + uTime * (1.05 + fract(aSeed) * 0.45));
+        vLife = life;
+        vSeed = aSeed;
+        vec3 p = position;
+        p.x += sin(uTime * 5.0 + aSeed * 3.0 + life * 4.5) * 0.045 * life;
+        p.z += cos(uTime * 4.1 + aSeed * 2.0 + life * 3.5) * 0.06 * life;
+        p.y += life * 0.44;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float sz = mix(64.0, 22.0, life);
+        gl_PointSize = min(108.0, sz * (4.4 / max(1.0, -mv.z)));
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      varying float vLife;
+      varying float vSeed;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        uv.y *= 0.85;
+        float d = length(uv) * 2.0;
+        float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
+        float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
+        float env = smoothstep(0.0, 0.2, vLife) * smoothstep(1.0, 0.25, vLife);
+        float alpha = shape * env * 0.52;
+        vec3 core = vec3(1.4, 0.86, 0.28);
+        vec3 mid = vec3(1.18, 0.36, 0.06);
+        vec3 tip = vec3(0.58, 0.1, 0.01);
+        vec3 col = mix(core, mid, smoothstep(0.08, 0.52, vLife));
+        col = mix(col, tip, smoothstep(0.46, 0.96, vLife));
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  });
+  disposableMaterials.push(fbFlameMat);
+  const fbFlames = new Points(fbFlameGeo, fbFlameMat);
+  fbFlames.frustumCulled = false;
+  group.add(fbFlames);
+
+  // 10 rising firebox sparks
+  const fbSparkCount = 10;
+  const fbSparkPos = new Float32Array(fbSparkCount * 3);
+  const fbSparkLife = new Float32Array(fbSparkCount);
+  for (let i = 0; i < fbSparkCount; i++) fbSparkLife[i] = i / fbSparkCount;
+  const fbSparkGeo = new BufferGeometry();
+  fbSparkGeo.setAttribute('position', new BufferAttribute(fbSparkPos, 3));
+  const fbSparkMat = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: { uMap: { value: textures.softGlow } },
+    vertexShader: /* glsl */ `
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = clamp(16.0 / max(1.0, -mv.z), 2.0, 5.5);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uMap;
+      void main() {
+        vec4 t = texture2D(uMap, gl_PointCoord);
+        gl_FragColor = vec4(vec3(2.4, 1.05, 0.25), t.a * 0.92);
+      }
+    `,
+  });
+  disposableMaterials.push(fbSparkMat);
+  const fbSparks = new Points(fbSparkGeo, fbSparkMat);
+  fbSparks.frustumCulled = false;
+  group.add(fbSparks);
+
+  // Small iron-framed stacked firewood basket beside the hearth
   const logMat = new MeshStandardMaterial({
     color: new Color('#8f6b48'),
     map: textures.bark.map,
     roughness: 0.92,
   });
   disposableMaterials.push(logMat);
-  const logGeo = new CylinderGeometry(0.068, 0.075, 0.44, 7);
+  const logGeo = new CylinderGeometry(0.064, 0.072, 0.44, 7);
   logGeo.rotateZ(Math.PI / 2);
   const logCoords: Array<[number, number, number, number]> = [
-    [-0.14, 0.07, 0, 1.0],
-    [0, 0.07, 0.01, 0.92],
-    [0.14, 0.07, -0.01, 0.96],
-    [-0.08, 0.19, 0.01, 0.94],
-    [0.08, 0.19, -0.01, 0.9],
-    [0, 0.31, 0, 0.88],
-    [-0.27, 0.07, 0.02, 0.86],
-    [0.27, 0.07, -0.02, 0.91],
-    [-0.18, 0.19, 0, 0.85],
+    [-0.12, 0.09, 0, 1.0],
+    [0, 0.09, 0.01, 0.92],
+    [0.12, 0.09, -0.01, 0.96],
+    [-0.07, 0.21, 0.01, 0.94],
+    [0.08, 0.21, -0.01, 0.9],
+    [0, 0.32, 0, 0.88],
+    [-0.22, 0.09, 0.02, 0.84],
+    [0.21, 0.09, -0.02, 0.88],
   ];
   const firewoodInst = new InstancedMesh(logGeo, [logMat, logEndMat, logEndMat], logCoords.length);
   firewoodInst.castShadow = true;
@@ -1155,8 +1349,17 @@ export function buildInterior(
   }
   firewoodInst.instanceMatrix.needsUpdate = true;
   const firewoodGroup = new Group();
-  firewoodGroup.position.set(-4.06, 0.09, -1.78);
+  firewoodGroup.position.set(-4.04, 0.0, -1.86);
   firewoodGroup.rotation.y = 0.08;
+  // Dark forged iron hearth firewood cradle
+  addBox(0.36, 0.024, 0.56, 0, 0.02, 0, ironMat, firewoodGroup);
+  for (const bz of [-0.28, 0.28]) {
+    addBox(0.36, 0.34, 0.024, 0, 0.19, bz, ironMat, firewoodGroup);
+    addBox(0.38, 0.028, 0.04, 0, 0.36, bz, ironMat, firewoodGroup);
+  }
+  for (const bx of [-0.17, 0.17]) {
+    addBox(0.024, 0.024, 0.58, bx, 0.22, 0, ironMat, firewoodGroup);
+  }
   firewoodGroup.add(firewoodInst);
   group.add(firewoodGroup);
 
@@ -1236,7 +1439,6 @@ export function buildInterior(
       teaGlb,
       booksGlb,
       sconceGlb,
-      heaterGlb,
       chairGlb,
       cabinetGlb,
       oilLampGlb,
@@ -1253,7 +1455,6 @@ export function buildInterior(
       loadProp('./models/tea_set_01.glb', loader),
       loadProp('./models/book_encyclopedia_set_01.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
-      loadProp('./models/scandinavian_masonry_heater.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
       loadProp('./models/vintage_cabinet_01.glb', loader),
       loadProp('./models/vintage_oil_lamp.glb', loader),
@@ -1503,32 +1704,41 @@ export function buildInterior(
       }
     }
 
-    // ── Lived-In Hearth Lounge (West Wall) ────────────────────────────────
-    if (heaterGlb) {
+    // ── Mantelpiece Props (brass_candleholders + small framed alpine accent) ─
+    if (candlesGlb) {
       const wrap = new Group();
-      fitToHeight(heaterGlb, 2.02, true);
-      wrap.add(heaterGlb);
-      wrap.position.set(-3.82, 0.08, -0.55);
-      wrap.rotation.y = Math.PI / 2;
-      wrap.updateMatrixWorld(true);
-      const hb = new Box3().setFromObject(wrap);
-      const hc = hb.getCenter(new Vector3());
+      fitToHeight(candlesGlb, 0.24, false);
+      wrap.add(candlesGlb);
+      wrap.position.set(-3.66, mantelTopY - 0.004, -1.04);
+      wrap.rotation.y = Math.PI / 2 + 0.14;
       group.add(wrap);
-
-      // Flush matte cast-iron flue pipe extending continuously into heater top with zero gap
-      const pipeBottom = hb.max.y - 0.34;
-      const pipeTop = 3.85;
-      const pipeH = Math.max(0.6, pipeTop - pipeBottom);
-      addBox(0.16, pipeH, 0.16, hc.x - 0.05, pipeBottom + pipeH / 2, hc.z, ironMat);
-      addBox(0.32, 0.09, 0.32, hc.x - 0.05, hb.max.y - 0.06, hc.z, ironMat);
-
-      // Soft pulsing firebox ember glow nestled cleanly against the rounded stove door (no protruding black plate)
-      const doorX = hb.max.x - 0.065;
-      fireboxEmbers.position.set(doorX, 0.54, hc.z);
-      hearthLight.position.set(hb.max.x + 0.32, 0.62, hc.z);
+      const mantelGlow = new PointLight(0xffb454, 0.95, 2.4, 1.9);
+      mantelGlow.position.set(-3.52, mantelTopY + 0.26, -1.04);
+      group.add(mantelGlow);
     }
 
-    // Cozy sofa_03 facing the stone hearth (-X)
+    // Small framed accent painting resting cleanly on the timber mantelpiece
+    const mantelArtGroup = new Group();
+    mantelArtGroup.position.set(-3.72, mantelTopY + 0.22, -0.34);
+    mantelArtGroup.rotation.y = Math.PI / 2;
+    mantelArtGroup.rotation.x = -0.06;
+    addBox(0.54, 0.42, 0.04, 0, 0, 0, walnutMat, mantelArtGroup);
+    addBox(0.49, 0.37, 0.02, 0, 0, 0.018, brassMat, mantelArtGroup);
+    const mantelArtMat = new MeshStandardMaterial({ color: '#242220', roughness: 0.6 });
+    disposableMaterials.push(mantelArtMat);
+    const mantelArtPlane = new Mesh(new PlaneGeometry(0.45, 0.33), mantelArtMat);
+    mantelArtPlane.position.z = 0.03;
+    mantelArtGroup.add(mantelArtPlane);
+    group.add(mantelArtGroup);
+    texLoader.load('./gallery/gallery-02-sierra.jpg', (t) => {
+      t.colorSpace = SRGBColorSpace;
+      disposableTextures.push(t);
+      mantelArtMat.map = t;
+      mantelArtMat.color.setHex(0xffffff);
+      mantelArtMat.needsUpdate = true;
+    });
+
+    // Cozy sofa_03 facing the open stone fireplace (-X)
     if (sofaGlb) {
       const wrap = new Group();
       fitToHeight(sofaGlb, 0.88, true);
@@ -1538,7 +1748,7 @@ export function buildInterior(
       group.add(wrap);
     }
 
-    // coffee_table_round_01 between sofa and stove, topped with brass_candleholders + open book
+    // coffee_table_round_01 between sofa and hearth, topped with open book + ceramic candle jar
     let coffeeTopY = 0.45;
     let coffeeCenter = new Vector3(-2.18, 0, -0.55);
     if (coffeeTableGlb) {
@@ -1553,29 +1763,17 @@ export function buildInterior(
       group.add(wrap);
     }
 
-    if (candlesGlb) {
-      const wrap = new Group();
-      fitToHeight(candlesGlb, 0.25, false);
-      wrap.add(candlesGlb);
-      wrap.position.set(coffeeCenter.x - 0.12, coffeeTopY - 0.004, coffeeCenter.z - 0.08);
-      wrap.rotation.y = 0.45;
-      wrap.updateMatrixWorld(true);
-      const cBox = new Box3().setFromObject(wrap);
-      group.add(wrap);
-      // Soft glowing candle flame wisps right above the brass candleholders
-      const cSize = cBox.getSize(new Vector3());
-      for (const ox of [-cSize.x * 0.22, 0, cSize.x * 0.24]) {
-        const flame = new Mesh(new ConeGeometry(0.008, 0.028, 6), candleFlameMat);
-        flame.position.set(
-          coffeeCenter.x - 0.12 + ox,
-          cBox.max.y + 0.014,
-          coffeeCenter.z - 0.08
-        );
-        candleFlamesGroup.add(flame);
-        candleFlameMeshes.push(flame);
-      }
-      candleFlamesGroup.visible = true;
-    }
+    // Small ceramic candle jar on coffee table
+    const jarMat = new MeshStandardMaterial({ color: '#d8cbb8', roughness: 0.42, metalness: 0.05 });
+    disposableMaterials.push(jarMat);
+    const candleJar = new Mesh(new CylinderGeometry(0.042, 0.046, 0.088, 12), jarMat);
+    candleJar.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.044, coffeeCenter.z - 0.1);
+    group.add(candleJar);
+    const jarFlame = new Mesh(new ConeGeometry(0.008, 0.026, 6), candleFlameMat);
+    jarFlame.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.104, coffeeCenter.z - 0.1);
+    candleFlamesGroup.add(jarFlame);
+    candleFlameMeshes.push(jarFlame);
+    candleFlamesGroup.visible = true;
 
     // Open book resting on the coffee table beside the candleholders
     const ctBook = new Group();
@@ -1732,10 +1930,25 @@ export function buildInterior(
     );
     glassPaneMat.uniforms.uTime!.value = time;
 
-    // Subtle warm hearth firebox flicker & candle pulse
-    const flicker = 0.85 + 0.1 * Math.sin(time * 9.7) + 0.05 * Math.sin(time * 21.3);
-    hearthLight.intensity = (2.8 + mood.lanternIntensity * 0.55) * flicker;
+    // Warm open-hearth firebox flicker + flames + 10 rising sparks
+    const flicker = computeBonfireFlicker(time, 1.0);
+    hearthLight.intensity = (4.2 + mood.lanternIntensity * 0.55) * flicker;
+    charLogMat.emissiveIntensity = 0.05 + flicker * 0.11;
     fireboxEmberMat.uniforms.uTime!.value = time;
+    fbFlameMat.uniforms.uTime!.value = time;
+    const fbSparkPosAttr = fbSparkGeo.attributes.position as BufferAttribute;
+    for (let i = 0; i < fbSparkCount; i++) {
+      let life = fbSparkLife[i]! + safeDt * (0.42 + (i % 3) * 0.14);
+      if (life >= 1) life -= 1;
+      fbSparkLife[i] = life;
+      fbSparkPosAttr.setXYZ(
+        i,
+        fbCenter.x + Math.sin(time * 3.1 + i * 2.1) * 0.08,
+        fbCenter.y + 0.12 + life * 0.68,
+        fbCenter.z + Math.cos(time * 2.7 + i * 1.7) * 0.14
+      );
+    }
+    fbSparkPosAttr.needsUpdate = true;
     chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
     // Keep desk lamp cozy without washing out journal/resume serif ink
     deskLampLight.intensity = 1.85 + Math.min(0.45, mood.lanternIntensity * 0.12);
@@ -1789,6 +2002,12 @@ export function buildInterior(
     steamMat.dispose();
     moteGeo.dispose();
     moteMat.dispose();
+    fbFlameGeo.dispose();
+    fbFlameMat.dispose();
+    fbSparkGeo.dispose();
+    fbSparkMat.dispose();
+    emberBedGeo.dispose();
+    charLogGeo.dispose();
   };
 
   return { group, interactables, ready, update, dispose };
