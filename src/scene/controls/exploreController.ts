@@ -66,7 +66,7 @@ export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
   obstacles: [
     // Study desk along East window
     { minX: 3.12, maxX: 4.55, minZ: -0.9, maxZ: 1.5 },
-    // Masonry heater / hearth stove on West wall
+    // Built-in open stone hearth fireplace on West wall
     { minX: -4.6, maxX: -3.25, minZ: -1.45, maxZ: 0.35 },
     // Hearth coffee table
     { minX: -2.68, maxX: -1.68, minZ: -1.05, maxZ: -0.05 },
@@ -77,13 +77,11 @@ export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
   ],
 };
 
+const INTERACTIVE_UI_SELECTOR =
+  'button, a, input, select, textarea, .glass-panel, .drawer, .drawer-panel, .drawer-backdrop, .lightbox-backdrop, .hud-pill, .liquid-glass-pill, .liquid-glass-card, .debug-panel';
+
 function pushOutOfAabb(pos: THREE.Vector3, box: Aabb2D): void {
-  if (
-    pos.x > box.minX &&
-    pos.x < box.maxX &&
-    pos.z > box.minZ &&
-    pos.z < box.maxZ
-  ) {
+  if (pos.x > box.minX && pos.x < box.maxX && pos.z > box.minZ && pos.z < box.maxZ) {
     const dxMin = Math.abs(pos.x - box.minX);
     const dxMax = Math.abs(box.maxX - pos.x);
     const dzMin = Math.abs(pos.z - box.minZ);
@@ -135,7 +133,6 @@ export function clampInteriorPosition(
 
 export class ExploreController {
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly domElement: HTMLElement | null;
   private readonly getTerrainHeight: (x: number, z: number) => number;
   private readonly scrollController: ScrollControllerLike | null;
   private readonly bounds: ExploreBounds;
@@ -151,6 +148,7 @@ export class ExploreController {
   private zone: ExploreZone = 'exterior';
   private keys = new Set<string>();
   private isDragging = false;
+  private activePointerId: number | null = null;
   private lastPointerX = 0;
   private lastPointerY = 0;
 
@@ -167,14 +165,13 @@ export class ExploreController {
 
   constructor(options: ExploreControllerOptions) {
     this.camera = options.camera;
-    this.domElement = options.domElement;
     this.getTerrainHeight = options.getTerrainHeight;
     this.scrollController = options.scrollController ?? null;
     this.bounds = { ...DEFAULT_EXPLORE_BOUNDS, ...options.bounds };
     this.interiorBounds = { ...DEFAULT_INTERIOR_BOUNDS, ...options.interiorBounds };
     this.moveSpeed = options.moveSpeed ?? 4.8;
-    this.damping = options.damping ?? 8.5;
-    this.lookSensitivity = options.lookSensitivity ?? 0.0032;
+    this.damping = options.damping ?? 10.0;
+    this.lookSensitivity = options.lookSensitivity ?? 0.0042;
     this.onModeChange = options.onModeChange;
     this.onZoneSwitchRequest = options.onZoneSwitchRequest;
     this.onDragChange = options.onDragChange;
@@ -190,7 +187,10 @@ export class ExploreController {
     return this.zone;
   }
 
-  setZone(zone: ExploreZone, snapCameraPose?: { x: number; y: number; z: number; yaw?: number; pitch?: number }): void {
+  setZone(
+    zone: ExploreZone,
+    snapCameraPose?: { x: number; y: number; z: number; yaw?: number; pitch?: number }
+  ): void {
     this.zone = zone;
     if (snapCameraPose) {
       this.camera.position.set(snapCameraPose.x, snapCameraPose.y, snapCameraPose.z);
@@ -219,6 +219,8 @@ export class ExploreController {
     } else {
       this.keys.clear();
       this.isDragging = false;
+      this.activePointerId = null;
+      this.onDragChange?.(false);
       this.scrollController?.start();
     }
 
@@ -235,7 +237,7 @@ export class ExploreController {
     this.clampCurrent();
     this.euler.setFromQuaternion(this.camera.quaternion, 'YXZ');
     this.yaw = this.targetYaw = this.euler.y;
-    this.pitch = this.targetPitch = THREE.MathUtils.clamp(this.euler.x, -0.75, 0.75);
+    this.pitch = this.targetPitch = THREE.MathUtils.clamp(this.euler.x, -1.1, 1.1);
   }
 
   private clampCurrent(): void {
@@ -257,6 +259,11 @@ export class ExploreController {
     const clampedDt = Math.min(Math.max(dt, 0), 0.1);
     const alpha = 1 - Math.exp(-this.damping * clampedDt);
 
+    // Keyboard-only yaw fallback (Q or ArrowLeft/ArrowRight)
+    const yawRate = 1.65;
+    if (this.keys.has('KeyQ') || this.keys.has('ArrowLeft')) this.targetYaw += yawRate * clampedDt;
+    if (this.keys.has('ArrowRight')) this.targetYaw -= yawRate * clampedDt;
+
     this.yaw = THREE.MathUtils.lerp(this.yaw, this.targetYaw, alpha);
     this.pitch = THREE.MathUtils.lerp(this.pitch, this.targetPitch, alpha);
 
@@ -269,8 +276,8 @@ export class ExploreController {
     this.moveDelta.set(0, 0, 0);
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.moveDelta.add(this.forward);
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.moveDelta.sub(this.forward);
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) this.moveDelta.add(this.right);
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) this.moveDelta.sub(this.right);
+    if (this.keys.has('KeyD')) this.moveDelta.add(this.right);
+    if (this.keys.has('KeyA')) this.moveDelta.sub(this.right);
 
     if (this.moveDelta.lengthSq() > 0) {
       const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1.55 : 1.0;
@@ -289,7 +296,7 @@ export class ExploreController {
 
   private readonly handleKeyDown = (event: KeyboardEvent) => {
     const tag = (event.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
     if (event.code === 'KeyE' && !event.repeat) {
       this.toggleMode();
@@ -297,7 +304,8 @@ export class ExploreController {
     }
 
     if (event.code === 'Escape' && this.mode === 'explore' && !event.repeat) {
-      const dialogOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
+      const dialogOpen =
+        typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
       if (!dialogOpen) {
         event.preventDefault();
         this.setMode('story');
@@ -317,6 +325,7 @@ export class ExploreController {
       event.code === 'KeyA' ||
       event.code === 'KeyS' ||
       event.code === 'KeyD' ||
+      event.code === 'KeyQ' ||
       event.code === 'ArrowUp' ||
       event.code === 'ArrowDown' ||
       event.code === 'ArrowLeft' ||
@@ -333,18 +342,58 @@ export class ExploreController {
     this.keys.delete(event.code);
   };
 
+  // Attach pointer listeners on window so transparent DOM wrappers never swallow drag events
   private readonly handlePointerDown = (event: PointerEvent) => {
-    if (this.mode !== 'explore' || event.button !== 0) return;
+    if (this.mode !== 'explore') return;
+    if (event.button !== 0 && event.button !== 2) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest(INTERACTIVE_UI_SELECTOR)) return;
+
     this.isDragging = true;
-    this.onDragChange?.(true);
+    this.activePointerId = event.pointerId;
     this.lastPointerX = event.clientX;
     this.lastPointerY = event.clientY;
-    this.domElement?.setPointerCapture?.(event.pointerId);
+    this.onDragChange?.(true);
+    event.preventDefault();
+  };
+
+  private readonly handlePointerMove = (event: PointerEvent) => {
+    if (this.mode !== 'explore' || !this.isDragging) return;
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
+    const dx = event.clientX - this.lastPointerX;
+    const dy = event.clientY - this.lastPointerY;
+    this.lastPointerX = event.clientX;
+    this.lastPointerY = event.clientY;
+
+    this.targetYaw -= dx * this.lookSensitivity;
+    this.targetPitch = THREE.MathUtils.clamp(
+      this.targetPitch - dy * this.lookSensitivity,
+      -1.1,
+      1.1
+    );
+  };
+
+  private readonly handlePointerUp = (event: PointerEvent) => {
+    if (!this.isDragging) return;
+    if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
+    this.isDragging = false;
+    this.activePointerId = null;
+    this.onDragChange?.(false);
+  };
+
+  private readonly handleContextMenu = (event: MouseEvent) => {
+    if (this.mode === 'explore') {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || !target.closest(INTERACTIVE_UI_SELECTOR)) {
+        event.preventDefault();
+      }
+    }
   };
 
   private readonly handleWheel = (event: WheelEvent) => {
     if (this.mode !== 'explore') return;
-    const dialogOpen = typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
+    const dialogOpen =
+      typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]'));
     if (dialogOpen) return;
     event.preventDefault();
     const stepScale = this.zone === 'interior' ? 0.0042 : 0.0075;
@@ -354,41 +403,16 @@ export class ExploreController {
     this.clampCurrent();
   };
 
-  private readonly handlePointerMove = (event: PointerEvent) => {
-    if (this.mode !== 'explore' || !this.isDragging) return;
-    const dx = event.clientX - this.lastPointerX;
-    const dy = event.clientY - this.lastPointerY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
-
-    this.targetYaw -= dx * this.lookSensitivity;
-    this.targetPitch = THREE.MathUtils.clamp(
-      this.targetPitch - dy * this.lookSensitivity,
-      -0.75,
-      0.75
-    );
-  };
-
-  private readonly handlePointerUp = (event: PointerEvent) => {
-    if (!this.isDragging) return;
-    this.isDragging = false;
-    this.onDragChange?.(false);
-    if (this.domElement?.hasPointerCapture?.(event.pointerId)) {
-      this.domElement.releasePointerCapture(event.pointerId);
-    }
-  };
-
   private bindEvents(): void {
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this.handleKeyDown);
       window.addEventListener('keyup', this.handleKeyUp);
+      window.addEventListener('pointerdown', this.handlePointerDown);
+      window.addEventListener('pointermove', this.handlePointerMove);
+      window.addEventListener('pointerup', this.handlePointerUp);
+      window.addEventListener('pointercancel', this.handlePointerUp);
       window.addEventListener('wheel', this.handleWheel, { passive: false });
-    }
-    if (this.domElement) {
-      this.domElement.addEventListener('pointerdown', this.handlePointerDown);
-      this.domElement.addEventListener('pointermove', this.handlePointerMove);
-      this.domElement.addEventListener('pointerup', this.handlePointerUp);
-      this.domElement.addEventListener('pointercancel', this.handlePointerUp);
+      window.addEventListener('contextmenu', this.handleContextMenu);
     }
   }
 
@@ -396,13 +420,12 @@ export class ExploreController {
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this.handleKeyDown);
       window.removeEventListener('keyup', this.handleKeyUp);
+      window.removeEventListener('pointerdown', this.handlePointerDown);
+      window.removeEventListener('pointermove', this.handlePointerMove);
+      window.removeEventListener('pointerup', this.handlePointerUp);
+      window.removeEventListener('pointercancel', this.handlePointerUp);
       window.removeEventListener('wheel', this.handleWheel);
-    }
-    if (this.domElement) {
-      this.domElement.removeEventListener('pointerdown', this.handlePointerDown);
-      this.domElement.removeEventListener('pointermove', this.handlePointerMove);
-      this.domElement.removeEventListener('pointerup', this.handlePointerUp);
-      this.domElement.removeEventListener('pointercancel', this.handlePointerUp);
+      window.removeEventListener('contextmenu', this.handleContextMenu);
     }
   }
 }

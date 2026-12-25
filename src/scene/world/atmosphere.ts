@@ -20,9 +20,12 @@ import type { ProceduralTextureLibrary } from '../textures.ts';
 import { buildNightSky } from './nightSky.ts';
 
 export interface AtmosphereRig {
+  /** Outdoor volumetric FX (shafts, mist, chimney smoke, pollen, fireflies) hidden indoors. */
   group: Group;
+  /** Shared real sky dome + NASA Milky Way Night Sky (stays visible behind interior windows!). */
+  skyGroup: Group;
   ready: Promise<void>;
-  update: (time: number, dt: number, mood: MoodState, dpr?: number) => void;
+  update: (time: number, dt: number, mood: MoodState, dpr?: number, includeOutdoorFx?: boolean) => void;
   dispose: () => void;
 }
 
@@ -40,7 +43,9 @@ export function buildAtmosphere(
   lanternWorld: Vector3
 ): AtmosphereRig {
   const group = new Group();
-  group.name = 'atmosphere';
+  group.name = 'atmosphere-outdoor-fx';
+  const skyGroup = new Group();
+  skyGroup.name = 'shared-sky-dome';
   const rng = createRng(9001);
 
   // 1. Custom GLSL Sky Dome: 3-stop gradient + Rayleigh/Mie sun halo + drifting FBM clouds + dithering
@@ -134,11 +139,11 @@ export function buildAtmosphere(
   const skyDome = new Mesh(skyGeo, skyMat);
   skyDome.renderOrder = -2;
   skyDome.frustumCulled = false;
-  group.add(skyDome);
+  skyGroup.add(skyDome);
 
   // Realistic Night Sky overlay (2K NASA SVS Milky Way + Moon + Mie halo + cirrus + 5.5k spectral stars + meteors)
   const nightSky = buildNightSky();
-  group.add(nightSky.group);
+  skyGroup.add(nightSky.group);
 
   // 2. Additive Volumetric Light Shafts (3 FrontSide hero beams cut back-face & overlap overdraw ~70%)
   const shaftGeo = new ConeGeometry(2.5, 16.5, 10, 1, true);
@@ -366,7 +371,7 @@ export function buildAtmosphere(
   const fireflyPoints = new Points(ffGeo, ffMat);
   group.add(fireflyPoints);
 
-  const update = (time: number, dt: number, mood: MoodState, dpr = 1.0) => {
+  const update = (time: number, dt: number, mood: MoodState, dpr = 1.0, includeOutdoorFx = true) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
     nightSky.update(time, safeDt, mood, dpr);
 
@@ -379,6 +384,8 @@ export function buildAtmosphere(
     skyMat.uniforms.uSunColor!.value.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
     skyMat.uniforms.uSunGlow!.value = mood.sunGlow;
     skyMat.uniforms.uStarOpacity!.value = mood.starOpacity;
+
+    if (!includeOutdoorFx) return;
 
     // God Rays
     shaftMat.uniforms.uTime!.value = time;
@@ -461,5 +468,5 @@ export function buildAtmosphere(
     ffMat.dispose();
   };
 
-  return { group, ready: nightSky.ready, update, dispose };
+  return { group, skyGroup, ready: nightSky.ready, update, dispose };
 }

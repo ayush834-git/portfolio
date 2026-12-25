@@ -1,6 +1,5 @@
 import {
   AdditiveBlending,
-  BackSide,
   Box3,
   BoxGeometry,
   BufferAttribute,
@@ -36,6 +35,7 @@ import { createPbrMaterial, ensureAoUv, ensureAoUvOnObject } from '../loaders/pb
 import type { MoodState } from '../mood.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { computeBonfireFlicker } from './bonfire.ts';
+import { buildDroopingConiferFoliageGeometry } from './forest.ts';
 
 export type InteractablePayload =
   | { kind: 'project'; project: ProjectItem; label: string }
@@ -417,45 +417,22 @@ function sampleOpenPageY(localX: number, width: number, archH = 0.022): number {
   return Math.sin(absX * Math.PI * 0.88) * archH;
 }
 
-/** Builds a real low-poly dark 3D Douglas-fir silhouette for outside cabin windows */
-function createExteriorPine3D(
-  height: number,
-  seed: number,
-  needleMat: MeshBasicMaterial,
-  trunkMat: MeshBasicMaterial
-): Group {
-  const tree = new Group();
-  const trunk = new Mesh(
-    new CylinderGeometry(height * 0.018, height * 0.036, height * 0.85, 6),
-    trunkMat
-  );
-  trunk.position.y = height * 0.425;
-  tree.add(trunk);
-
-  const tiers = 5;
-  for (let i = 0; i < tiers; i++) {
-    const frac = i / (tiers - 1);
-    const r = height * (0.21 - frac * 0.125) * (0.9 + 0.2 * Math.abs(Math.sin(seed * 3.1 + i * 2.4)));
-    const h = height * (0.28 - frac * 0.06);
-    const coneGeo = new ConeGeometry(r, h, 11, 1);
-    const p = coneGeo.attributes.position as BufferAttribute;
-    for (let v = 0; v < p.count; v++) {
-      const py = p.getY(v);
-      if (py < 0) {
-        const ang = Math.atan2(p.getZ(v), p.getX(v));
-        const wob = 0.82 + 0.34 * Math.abs(Math.sin(ang * 3.0 + seed + i * 1.7));
-        p.setX(v, p.getX(v) * wob);
-        p.setZ(v, p.getZ(v) * wob);
-        p.setY(v, py + Math.sin(ang * 2.0 + seed) * 0.06);
-      }
-    }
-    coneGeo.computeVertexNormals();
-    const cone = new Mesh(coneGeo, needleMat);
-    cone.position.y = height * (0.28 + frac * 0.54);
-    cone.rotation.y = seed * 1.3 + i * 0.7;
-    tree.add(cone);
-  }
-  return tree;
+/** Soft gaussian radial-gradient steam wisp texture (zero hard round dot edges) */
+function createSoftSteamTexture(): CanvasTexture {
+  return makeCanvasTexture(128, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const drawPuff = (cx: number, cy: number, r: number, a: number) => {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(255, 250, 242, ${a})`);
+      g.addColorStop(0.42, `rgba(248, 242, 234, ${a * 0.48})`);
+      g.addColorStop(1, 'rgba(248, 242, 234, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    };
+    drawPuff(w * 0.5, h * 0.52, w * 0.44, 0.52);
+    drawPuff(w * 0.38, h * 0.42, w * 0.28, 0.28);
+    drawPuff(w * 0.64, h * 0.44, w * 0.26, 0.26);
+  });
 }
 
 /** Builds a crafted timber cabin study chair (slat-back, tapered legs, beveled seat) */
@@ -602,8 +579,14 @@ export function buildInterior(
   const lacquerMat = new MeshStandardMaterial({ color: '#261412', roughness: 0.25, metalness: 0.15 });
   const creamPageMat = new MeshStandardMaterial({ color: '#ebe0cb', roughness: 0.88, metalness: 0.0 });
   const logEndMat = new MeshStandardMaterial({ color: '#c49b6c', roughness: 0.88 });
-  const pineNeedleMat = new MeshBasicMaterial({ color: new Color('#0c141c'), side: DoubleSide, fog: false });
-  const pineTrunkMat = new MeshBasicMaterial({ color: new Color('#090d12'), fog: false });
+  const pineNeedleMat = new MeshBasicMaterial({
+    map: textures.pineBough,
+    alphaTest: 0.42,
+    color: new Color('#0e1722'),
+    side: DoubleSide,
+    fog: false,
+  });
+  const pineTrunkMat = new MeshBasicMaterial({ color: new Color('#080c12'), fog: false });
   disposableMaterials.push(
     darkTrimMat,
     wainscotMat,
@@ -801,103 +784,45 @@ export function buildInterior(
   chandLight.position.set(chandAnchor.x, chandAnchor.y - 0.1, chandAnchor.z);
   group.add(chandLight);
 
-  // ── 4. Smooth Mood-Synced Sky Dome + 3D Pine Silhouettes Outside Windows ─
-  const extSkyGeo = new SphereGeometry(28, 28, 18);
-  const extSkyMat = new ShaderMaterial({
-    side: BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uZenith: { value: new Color('#070b16') },
-      uMid: { value: new Color('#0f182c') },
-      uHorizon: { value: new Color('#182238') },
-      uStarOpacity: { value: 1.0 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform vec3 uZenith;
-      uniform vec3 uMid;
-      uniform vec3 uHorizon;
-      uniform float uStarOpacity;
-      varying vec3 vDir;
+  // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (real shared nightSky / mood sky shows behind!) ─
+  const firFoliageGeo = buildDroopingConiferFoliageGeometry();
+  const firTrunkGeo = new CylinderGeometry(0.11, 0.31, 14.5, 8);
+  firTrunkGeo.translate(0, 7.25, 0);
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-
-      void main() {
-        vec3 d = normalize(vDir);
-        float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-        float up = clamp(d.y, 0.0, 1.0);
-        vec3 sky = mix(uHorizon * 0.85, uMid, smoothstep(0.0, 0.25, up));
-        sky = mix(sky, uZenith, smoothstep(0.18, 0.72, up));
-
-        if (uStarOpacity > 0.05 && d.y > 0.02) {
-          vec2 suv = floor(vec2(atan(d.z, d.x), d.y) * 52.0);
-          float r = hash(suv);
-          if (r > 0.992) {
-            float tw = 0.6 + 0.4 * sin(uTime * (2.0 + r * 3.0) + r * 80.0);
-            sky += vec3(0.92, 0.95, 1.0) * tw * uStarOpacity * smoothstep(0.02, 0.22, d.y);
-          }
-        }
-        sky += (hash(gl_FragCoord.xy) - 0.5) * 0.008;
-        gl_FragColor = vec4(sky * (0.85 + 0.15 * h), 1.0);
-      }
-    `,
-  });
-  disposableMaterials.push(extSkyMat);
-  const extSkyDome = new Mesh(extSkyGeo, extSkyMat);
-  group.add(extSkyDome);
-
-  // Subtle exterior ground shelf outside windows so pine trunks are rooted naturally
-  const extGround = new Mesh(
-    new PlaneGeometry(36, 36).rotateX(-Math.PI / 2),
-    pineTrunkMat
-  );
-  extGround.position.set(8, -0.4, -4);
-  group.add(extGround);
-
-  // 5 actual low-poly dark 3D pine silhouettes set outside East Window (distant dark silhouettes against smooth sky gradient)
-  const eastPineSpecs: Array<[number, number, number, number]> = [
-    [13.4, -3.4, 9.6, 1.1],
-    [15.2, -0.8, 10.6, 2.3],
-    [13.8, 1.85, 9.4, 3.7],
-    [16.2, 3.4, 11.2, 4.9],
-    [14.6, 5.1, 9.8, 5.6],
+  // 6 real detailed Douglas-fir silhouettes 12–20m outside East & North-East windows (zero grey cones!)
+  const windowFirSpecs: Array<[number, number, number, number, number]> = [
+    // East Study Desk window view (x = +4.6 looking +X)
+    [16.8, -3.6, -4.6, 1.08, 0.4],
+    [19.4, -0.4, -5.0, 1.24, 1.9],
+    [17.6, 2.8, -4.8, 1.14, 3.2],
+    [22.4, 1.6, -5.2, 1.32, 4.7],
+    // North-East corner window view (z = -3.9 looking -Z)
+    [2.6, -15.8, -4.6, 1.16, 2.4],
+    [6.4, -18.2, -4.9, 1.22, 5.1],
   ];
-  for (const [px, pz, h, seed] of eastPineSpecs) {
-    const p = createExteriorPine3D(h, seed, pineNeedleMat, pineTrunkMat);
-    p.position.set(px, -3.2, pz);
-    group.add(p);
+  const firTrunkInst = new InstancedMesh(firTrunkGeo, pineTrunkMat, windowFirSpecs.length);
+  const firFoliageInst = new InstancedMesh(firFoliageGeo, pineNeedleMat, windowFirSpecs.length);
+  const firDummy = new Object3D();
+  for (let i = 0; i < windowFirSpecs.length; i++) {
+    const [fx, fz, fy, fs, fry] = windowFirSpecs[i]!;
+    firDummy.position.set(fx, fy, fz);
+    firDummy.rotation.set(0, fry, 0);
+    firDummy.scale.setScalar(fs);
+    firDummy.updateMatrix();
+    firTrunkInst.setMatrixAt(i, firDummy.matrix);
+    firFoliageInst.setMatrixAt(i, firDummy.matrix);
   }
-  // 4 actual low-poly dark 3D pine silhouettes outside North-East Window (z = -3.9)
-  const northPineSpecs: Array<[number, number, number, number]> = [
-    [1.8, -11.6, 9.8, 6.1],
-    [3.8, -13.2, 10.8, 7.3],
-    [5.2, -10.8, 9.2, 8.5],
-    [6.9, -12.6, 10.2, 9.2],
-  ];
-  for (const [px, pz, h, seed] of northPineSpecs) {
-    const p = createExteriorPine3D(h, seed, pineNeedleMat, pineTrunkMat);
-    p.position.set(px, -3.2, pz);
-    group.add(p);
-  }
+  firTrunkInst.instanceMatrix.needsUpdate = true;
+  firFoliageInst.instanceMatrix.needsUpdate = true;
+  group.add(firTrunkInst, firFoliageInst);
 
-  // Faint warm interior reflection window glass panes
+  // Subtle reflective window pane (opacity: 0.14, faint warm interior glint)
   const glassPaneMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
     uniforms: {
-      uWarmColor: { value: new Color('#ffbe78') },
+      uWarmColor: { value: new Color('#ffc480') },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -913,6 +838,7 @@ export function buildInterior(
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform vec3 uWarmColor;
       uniform float uTime;
       varying vec2 vUv;
@@ -920,11 +846,10 @@ export function buildInterior(
       varying vec3 vWorldPos;
       void main() {
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(max(1.0 - abs(dot(normalize(vNormalWorld), V)), 0.0001), 2.5);
-        float edgeGlow = smoothstep(0.0, 0.25, abs(vUv.x - 0.5)) * 0.4 + smoothstep(0.0, 0.35, 1.0 - vUv.y) * 0.35;
-        float flick = 0.94 + 0.06 * sin(uTime * 2.1);
-        float alpha = (0.045 + fresnel * 0.14 + edgeGlow * 0.06) * flick;
-        gl_FragColor = vec4(uWarmColor * (0.55 + fresnel * 0.6), clamp(alpha, 0.0, 0.22));
+        float fresnel = pow(max(1.0 - abs(dot(normalize(vNormalWorld), V)), 0.0001), 3.0);
+        float streak = smoothstep(0.6, 0.0, abs(vUv.x - 0.35 + (vUv.y - 0.5) * 0.25)) * 0.03;
+        float alpha = (0.018 + fresnel * 0.055 + streak) * (0.95 + 0.05 * sin(uTime * 1.9));
+        gl_FragColor = vec4(uWarmColor * (0.45 + fresnel * 0.45), clamp(alpha, 0.0, 0.075));
       }
     `,
   });
@@ -1027,13 +952,15 @@ export function buildInterior(
   craftLightR.position.set(1.68, 2.65, -3.15);
   group.add(craftLightL, craftLightR);
 
-  // ── 6. Zone B: Study Desk Lamp, Tea Steam & Lamp-Cone Dust Motes ─────────
-  const deskLampLight = new PointLight(0xffaf5e, 2.05, 3.6, 1.95);
-  deskLampLight.position.set(3.85, 1.24, -0.1);
+  // ── 6. Zone B: Study Desk Lamp, Soft Steam Wisps & Lamp-Cone Dust Motes ──
+  const deskLampLight = new PointLight(0xffb46c, 1.15, 3.2, 2.0);
+  deskLampLight.position.set(3.72, 1.18, -0.04);
   group.add(deskLampLight);
 
-  // Soft steam particles above tea_set_01 (8 low-opacity rising wisps)
-  const steamCount = 8;
+  // Soft, faint (opacity 0.07–0.11), wider curling steam wisps above teacup
+  const softSteamTex = createSoftSteamTexture();
+  disposableTextures.push(softSteamTex);
+  const steamCount = 6;
   const steamPos = new Float32Array(steamCount * 3);
   const steamLife = new Float32Array(steamCount);
   for (let i = 0; i < steamCount; i++) steamLife[i] = i / steamCount;
@@ -1043,24 +970,25 @@ export function buildInterior(
   const steamMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uMap: { value: textures.smokePuff } },
+    uniforms: { uMap: { value: softSteamTex } },
     vertexShader: /* glsl */ `
       attribute float aLife;
       varying float vLife;
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = min(56.0, mix(12.0, 34.0, aLife) * (3.2 / max(0.8, -mv.z)));
+        gl_PointSize = min(98.0, mix(36.0, 88.0, aLife) * (2.6 / max(0.85, -mv.z)));
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform sampler2D uMap;
       varying float vLife;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        float env = smoothstep(0.0, 0.25, vLife) * smoothstep(1.0, 0.2, vLife);
-        gl_FragColor = vec4(vec3(0.96, 0.92, 0.86), tex.a * env * 0.26);
+        float env = smoothstep(0.0, 0.28, vLife) * smoothstep(1.0, 0.22, vLife);
+        gl_FragColor = vec4(vec3(0.95, 0.91, 0.85), tex.a * env * 0.11);
       }
     `,
   });
@@ -1487,8 +1415,9 @@ export function buildInterior(
       tableGlb.traverse((c) => {
         const m = c as Mesh;
         if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          m.material.roughness = Math.max(0.86, m.material.roughness);
+          m.material.roughness = 1.0;
           m.material.metalness = 0.0;
+          m.material.envMapIntensity = 0.28;
         }
       });
       wrap.add(tableGlb);
@@ -1540,10 +1469,11 @@ export function buildInterior(
       desiredX: number,
       desiredZ: number,
       rotY: number,
-      embed = 0.004
+      embed = 0.004,
+      castShadow = false
     ): Box3 => {
       const wrap = new Group();
-      fitToHeight(obj, targetH, false);
+      fitToHeight(obj, targetH, castShadow);
       wrap.add(obj);
       wrap.rotation.y = rotY;
       wrap.position.set(desiredX, deskTopY - embed, desiredZ);
@@ -1566,10 +1496,10 @@ export function buildInterior(
 
     // Dense Macro Study Desk Still-Life (zero overlap! left=-Z: encyclopedia+books+lamp | center: journal+pen+watch | right=+Z: resume+dainty tea_set)
     if (booksGlb) {
-      placeOnTable(booksGlb, 0.19, tCenter.x + 0.18, tBox.min.z + 0.18, Math.PI / 2);
+      placeOnTable(booksGlb, 0.19, tCenter.x + 0.18, tBox.min.z + 0.18, Math.PI / 2, 0.004, true);
     }
 
-    // Horizontal stack of 4 rich cloth-bound vintage books beside the encyclopedia row
+    // Horizontal stack of 4 rich cloth-bound vintage books beside the encyclopedia row (castShadow = true)
     const clothSpecs: Array<{ w: number; h: number; d: number; color: string; rot: number }> = [
       { w: 0.23, h: 0.036, d: 0.175, color: '#5c1f24', rot: -0.06 },
       { w: 0.215, h: 0.032, d: 0.16, color: '#213d2e', rot: 0.08 },
@@ -1583,7 +1513,7 @@ export function buildInterior(
       bWrap.rotation.y = Math.PI / 2 + bk.rot;
       const cMat = new MeshStandardMaterial({ color: bk.color, roughness: 0.86, metalness: 0.02 });
       disposableMaterials.push(cMat);
-      addBox(bk.w, bk.h, bk.d, 0, 0, 0, cMat, bWrap);
+      addBox(bk.w, bk.h, bk.d, 0, 0, 0, cMat, bWrap, true);
       addBox(bk.w - 0.012, bk.h - 0.008, bk.d - 0.016, 0.006, 0, 0, creamPageMat, bWrap);
       for (const sx of [-bk.w * 0.28, bk.w * 0.28]) {
         addBox(0.008, bk.h * 0.96, 0.006, sx, 0, -bk.d / 2 - 0.001, brassMat, bWrap);
@@ -1592,12 +1522,23 @@ export function buildInterior(
       stackY += bk.h;
     }
 
-    // Warm desk_lamp_arm_01 positioned cleanly clear of the encyclopedia set
+    // Tamed desk_lamp_arm_01 shifted 12cm further from book spines so wood grain & gilded spines read cleanly
     if (deskLampGlb) {
-      const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.24, tCenter.z - 0.44, -Math.PI * 0.56);
+      deskLampGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          if (m.material.emissiveIntensity > 0.45) {
+            m.material.emissive.set('#ffcb88');
+            m.material.emissiveIntensity = 0.42;
+          }
+          m.material.roughness = Math.max(0.28, m.material.roughness);
+        }
+      });
+      const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.24, tCenter.z - 0.02, -Math.PI * 0.56);
       const lc = lb.getCenter(new Vector3());
-      deskLampLight.position.set(lc.x - 0.1, lb.max.y - 0.06, lc.z + 0.1);
-      moteAnchor.set(lc.x - 0.14, deskTopY + 0.02, lc.z + 0.2);
+      deskLampLight.intensity = 0.95;
+      deskLampLight.position.set(lc.x - 0.22, lb.max.y - 0.04, lc.z + 0.08);
+      moteAnchor.set(lc.x - 0.16, deskTopY + 0.02, lc.z + 0.12);
     }
 
     // Open Leather Journal (curved cream pages + crisp dark espresso ink) — clickable Blog!
@@ -1678,11 +1619,11 @@ export function buildInterior(
       },
     });
 
-    // Dainty scaled tea_set_01 (embed = -0.005 lifts porcelain saucers 5mm clear of tabletop grain!)
+    // Dainty scaled tea_set_01 (embed = -0.005 lifts porcelain saucers 5mm clear of tabletop grain, castShadow = true)
     if (teaGlb) {
-      const tb = placeOnTable(teaGlb, 0.105, tCenter.x + 0.08, tBox.max.z - 0.24, 0.14, -0.005);
+      const tb = placeOnTable(teaGlb, 0.105, tCenter.x + 0.08, tBox.max.z - 0.24, 0.14, -0.005, true);
       const tc = tb.getCenter(new Vector3());
-      steamAnchor.set(tc.x, tb.max.y - 0.005, tc.z);
+      steamAnchor.set(tc.x, tb.max.y - 0.01, tc.z);
     }
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
@@ -1915,18 +1856,11 @@ export function buildInterior(
   const update = (time: number, dt: number, mood: MoodState) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
 
-    // Smooth mood-synced sky dome outside the windows (Night / Dawn / Dusk)
-    extSkyMat.uniforms.uTime!.value = time;
-    extSkyMat.uniforms.uZenith!.value.setRGB(mood.skyZenith.r, mood.skyZenith.g, mood.skyZenith.b);
-    extSkyMat.uniforms.uMid!.value.setRGB(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
-    extSkyMat.uniforms.uHorizon!.value.setRGB(mood.skyHorizon.r, mood.skyHorizon.g, mood.skyHorizon.b);
-    extSkyMat.uniforms.uStarOpacity!.value = mood.starOpacity;
-
-    // Tint 3D pine silhouettes subtly with the mood horizon (always crisp dark conifer shapes)
+    // Tint detailed 13-tier Douglas-fir silhouettes subtly with mood horizon (dark needle silhouettes)
     pineNeedleMat.color.setRGB(
-      0.015 + mood.skyHorizon.r * 0.08,
-      0.025 + mood.skyHorizon.g * 0.09,
-      0.035 + mood.skyHorizon.b * 0.1
+      0.04 + mood.skyHorizon.r * 0.16,
+      0.055 + mood.skyHorizon.g * 0.18,
+      0.075 + mood.skyHorizon.b * 0.2
     );
     glassPaneMat.uniforms.uTime!.value = time;
 
@@ -1950,8 +1884,8 @@ export function buildInterior(
     }
     fbSparkPosAttr.needsUpdate = true;
     chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
-    // Keep desk lamp cozy without washing out journal/resume serif ink
-    deskLampLight.intensity = 1.85 + Math.min(0.45, mood.lanternIntensity * 0.12);
+    // Keep desk lamp cozy without clipping wood grain or gilded spines to white
+    deskLampLight.intensity = 1.05 + Math.min(0.28, mood.lanternIntensity * 0.08);
 
     if (candleFlameMeshes.length > 0) {
       for (let i = 0; i < candleFlameMeshes.length; i++) {
@@ -1959,16 +1893,16 @@ export function buildInterior(
       }
     }
 
-    // Tea steam wisps rising gently above tea_set_01
+    // Soft curling tea steam wisps rising gently with horizontal sine drift
     for (let i = 0; i < steamCount; i++) {
-      let life = steamLife[i]! + safeDt * 0.38;
+      let life = steamLife[i]! + safeDt * 0.26;
       if (life >= 1) life -= 1;
       steamLife[i] = life;
       steamPosAttr.setXYZ(
         i,
-        steamAnchor.x + Math.sin(time * 1.4 + i) * 0.036 * life,
-        steamAnchor.y + life * 0.32,
-        steamAnchor.z + Math.cos(time * 1.1 + i * 1.3) * 0.036 * life
+        steamAnchor.x + Math.sin(time * 0.95 + i * 1.6 + life * 3.0) * (0.04 + 0.055 * life),
+        steamAnchor.y + life * 0.36,
+        steamAnchor.z + Math.cos(time * 0.8 + i * 1.4 + life * 2.5) * (0.035 + 0.05 * life)
       );
       steamLifeAttr.setX(i, life);
     }

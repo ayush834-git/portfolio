@@ -45,6 +45,7 @@ function handleResumeClick(): void {
 function setupDebugPanel(
   controller: ExperienceController
 ): ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null {
+  if (!window.location.search.includes('debug=1')) return null;
   const params = new URLSearchParams(window.location.search);
   if (params.get('debug') !== '1') return null;
 

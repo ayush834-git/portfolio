@@ -37,7 +37,7 @@ function createRng(seed: number): () => number {
  * Builds procedural tiered drooping conifer foliage (NOT basic cones!):
  * 13 spiraled whorls of curved quad cards mapped with our alpha-cutout pine spray.
  */
-function buildDroopingConiferFoliageGeometry(): BufferGeometry {
+export function buildDroopingConiferFoliageGeometry(): BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];

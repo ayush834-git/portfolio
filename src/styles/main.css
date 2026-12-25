@@ -222,6 +222,11 @@ html.lenis body {
   pointer-events: none;
 }
 
+body.is-exploring {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 body.is-exploring #scene-canvas {
   pointer-events: auto;
   cursor: grab;
@@ -233,9 +238,19 @@ body.is-exploring #scene-canvas:active {
 }
 
 body.is-exploring .chapters-overlay,
+body.is-exploring .chapters-overlay *,
+body.is-exploring .hud-rail,
+body.is-exploring .atmosphere-scrim,
+body.is-exploring .blend-veil,
+body.is-exploring .cut-veil,
+body.is-exploring .hud-telemetry,
+body.is-exploring .explore-hint {
+  pointer-events: none !important;
+}
+
+body.is-exploring .chapters-overlay,
 body.is-exploring .hud-rail {
   opacity: 0 !important;
-  pointer-events: none !important;
   transition: opacity 0.3s var(--ease-expo);
 }
 

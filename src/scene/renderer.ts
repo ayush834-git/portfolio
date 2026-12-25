@@ -211,13 +211,21 @@ export function createSceneRenderer(
     if (activeZone === zone) return;
     activeZone = zone;
     if (zone === 'interior') {
-      sunLight.shadow.camera.left = -9;
-      sunLight.shadow.camera.right = 9;
-      sunLight.shadow.camera.top = 7;
-      sunLight.shadow.camera.bottom = -7;
+      // Tighter indoor contact shadows for desk still-life, books, sofa & hearth
+      composerHandle.n8aoPass.configuration.aoRadius = 0.85;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
+      composerHandle.n8aoPass.configuration.intensity = 2.3;
+      sunLight.shadow.camera.left = -7.5;
+      sunLight.shadow.camera.right = 7.5;
+      sunLight.shadow.camera.top = 6;
+      sunLight.shadow.camera.bottom = -6;
       sunLight.shadow.camera.near = 1;
-      sunLight.shadow.camera.far = 28;
+      sunLight.shadow.camera.far = 26;
     } else {
+      // Restore wider outdoor clearing AO
+      composerHandle.n8aoPass.configuration.aoRadius = 1.6;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.15;
+      composerHandle.n8aoPass.configuration.intensity = 1.75;
       sunLight.shadow.camera.left = -28;
       sunLight.shadow.camera.right = 28;
       sunLight.shadow.camera.top = 24;
@@ -226,6 +234,8 @@ export function createSceneRenderer(
       sunLight.shadow.camera.far = 92;
     }
     sunLight.shadow.camera.updateProjectionMatrix();
+    // Static single shadow bake on zone switch
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   };
 

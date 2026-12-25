@@ -119,6 +119,8 @@ export function createCabinExperience(
   exteriorGroup.add(forest.group);
 
   const atmosphere = buildAtmosphere(textures, cabin.chimneyTopWorld, cabin.lanternWorld);
+  // Real sky dome + NASA Milky Way Night Sky stays visible behind BOTH exterior AND interior windows
+  scene.add(atmosphere.skyGroup);
   exteriorGroup.add(atmosphere.group);
 
   const interior = buildInterior(config, textures, maxAniso);
@@ -327,6 +329,8 @@ export function createCabinExperience(
     pointerDownXY = { x: e.clientX, y: e.clientY };
   };
   const onPointerUp = (e: PointerEvent) => {
+    // Ignore pointer clicks while in Explore drag mode
+    if (exploreController.isExploring()) return;
     // Ignore drag-to-look gestures
     if (Math.hypot(e.clientX - pointerDownXY.x, e.clientY - pointerDownXY.y) > 8) return;
     // Ignore clicks on UI overlays/buttons
@@ -518,9 +522,10 @@ export function createCabinExperience(
       cabin.update(elapsed, currentMood);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
-      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio());
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
       interior.update(elapsed, dt, currentMood);
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
     }
 
     if (transitionT >= 1.0) {
@@ -687,9 +692,10 @@ export function createCabinExperience(
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
-      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio());
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), true);
     } else {
       interior.update(elapsed, 0.016, currentMood);
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false);
     }
     sceneRenderer.render(0.016);
     onFrame({
