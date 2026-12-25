@@ -16,9 +16,11 @@ import {
   FrontSide,
   Group,
   HalfFloatType,
+  InstancedBufferAttribute,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -968,6 +970,7 @@ export function buildInterior(
       uInteriorReflStrength: { value: 0.28 },
       uFrostWidth: { value: 0.1 },
       uFrostOpacity: { value: 0.3 },
+      uRainMist: { value: 0.16 },
       uWarmColor: { value: new Color('#ffc480') },
       uMoonColor: { value: new Color('#9cb8e8') },
       uLampDir: { value: new Vector3(-0.7, 0.15, -0.4).normalize() },
@@ -996,6 +999,7 @@ export function buildInterior(
       uniform float uInteriorReflStrength;
       uniform float uFrostWidth;
       uniform float uFrostOpacity;
+      uniform float uRainMist;
       uniform vec3 uWarmColor;
       uniform vec3 uMoonColor;
       uniform vec3 uLampDir;
@@ -1013,26 +1017,32 @@ export function buildInterior(
         return fract(p.x * p.y);
       }
 
-      // Lightweight Heartfelt-style sliding drop layer (~15 ALU ops)
-      vec3 dropLayer(vec2 uv, float t) {
-        vec2 aspect = vec2(2.0, 1.0);
-        vec2 st = uv * aspect;
+      // High-legibility Heartfelt-style sliding drop layer with carved vertical wet trails
+      // Returns vec4(gradX, gradY, dropMask, trailCarve)
+      vec4 dropLayer(vec2 uv, vec2 gridScale, float t) {
+        vec2 st = uv * gridScale;
         vec2 id = floor(st);
         float n = hash21(id);
-        t += n * 6.2831;
+        float localT = t * (0.75 + 0.5 * fract(n * 3.7)) + n * 6.2831;
         vec2 gv = fract(st) - 0.5;
-        float x = (n - 0.5) * 0.65;
-        x += sin(uv.y * 12.0 + n * 6.0) * (0.28 - abs(x)) * 0.6;
-        float y = -sin(t + sin(t + sin(t) * 0.5)) * 0.4;
-        vec2 dropPos = (gv - vec2(x, y)) / aspect;
-        float drop = smoothstep(0.068, 0.018, length(dropPos));
-        // Subtle vertical trail clearing frost behind each sliding bead
-        vec2 trailPos = (gv - vec2(x, t * 0.0)) / aspect;
-        trailPos.y = (fract(trailPos.y * 7.5) - 0.5) / 7.5;
-        float trailMask = smoothstep(-0.02, 0.02, gv.y - y) * smoothstep(0.45, 0.02, gv.y - y);
-        float trail = smoothstep(0.045, 0.0, abs(gv.x - x)) * trailMask;
-        vec2 grad = dropPos * drop * 18.0;
-        return vec3(grad, clamp(drop + trail * 0.72, 0.0, 1.0));
+        float x = (n - 0.5) * 0.58;
+        float wobble = sin(uv.y * 18.0 + n * 14.0) * 0.08;
+        x = clamp(x + wobble, -0.34, 0.34);
+        float y = fract(-localT * 0.28 + n * 1.9) - 0.5;
+        vec2 dVec = gv - vec2(x, y);
+        // Slightly elongated teardrop aspect corrected for UV grid ratio
+        vec2 dropShape = dVec * vec2(1.0, 0.72);
+        float dLen = length(dropShape);
+        float isDropActive = step(0.18, fract(n * 9.3));
+        float drop = isDropActive * smoothstep(0.18, 0.055, dLen);
+        // Visible vertical wet trail stretching upward behind each sliding drop
+        float trailY = gv.y - y;
+        float trailMask = isDropActive * smoothstep(0.0, 0.04, trailY) * smoothstep(0.68, 0.06, trailY);
+        float trail = smoothstep(0.085, 0.015, abs(gv.x - x)) * trailMask;
+        // Tiny trailing droplets along the carved trail
+        float micro = trail * smoothstep(0.55, 0.92, sin(trailY * 38.0 + n * 11.0)) * 0.55;
+        vec2 grad = -dropShape / max(0.02, dLen) * drop;
+        return vec4(grad, clamp(drop + micro, 0.0, 1.0), clamp(trail + drop, 0.0, 1.0));
       }
 
       void main() {
@@ -1048,34 +1058,46 @@ export function buildInterior(
         float frost = edgeBand * uFrostOpacity * (0.68 + 0.48 * frostGrain);
 
         vec3 rainNormalOff = vec3(0.0);
-        float rainMask = 0.0;
-        float rainSpec = 0.0;
+        float dropMask = 0.0;
+        float trailCarve = 0.0;
+        float rainMist = 0.0;
+        vec3 rainRimCol = vec3(0.0);
+        float rainRimAlpha = 0.0;
 
         if (uRainEnabled > 0.5) {
-          float rt = uTime * 0.42;
-          vec3 l1 = dropLayer(vPaneUv * vec2(4.2, 5.2) + vec2(0.0, rt * 0.34), rt);
-          vec3 l2 = dropLayer(vPaneUv * vec2(6.8, 7.6) + vec2(2.7, rt * 0.52), rt * 1.15);
-          // Static fine condensation beads
-          vec2 bCell = vPaneUv * vec2(22.0, 26.0);
-          vec2 bId = floor(bCell);
-          vec2 bGv = fract(bCell) - 0.5;
-          float bRnd = hash21(bId);
-          vec2 bOff = vec2(bRnd - 0.5, fract(bRnd * 17.3) - 0.5) * 0.5;
-          float bead = step(0.55, bRnd) * smoothstep(0.18, 0.04, length(bGv - bOff));
-          vec2 bGrad = (bGv - bOff) * bead * 5.2;
+          float rt = uTime;
+          // Primary larger sliding drops: vec2(14.0, 7.0)
+          vec4 l1 = dropLayer(vPaneUv, vec2(14.0, 7.0), rt * 1.15);
+          // Secondary finer static condensation beads: vec2(28.0, 14.0)
+          vec2 sCell = vPaneUv * vec2(28.0, 14.0);
+          vec2 sId = floor(sCell);
+          vec2 sGv = fract(sCell) - 0.5;
+          float sRnd = hash21(sId + 19.7);
+          vec2 sOff = vec2(sRnd - 0.5, fract(sRnd * 13.7) - 0.5) * 0.48;
+          vec2 sVec = (sGv - sOff) * vec2(1.0, 0.78);
+          float sLen = length(sVec);
+          float bead = step(0.32, sRnd) * smoothstep(0.16, 0.045, sLen);
+          vec2 bGrad = -sVec / max(0.02, sLen) * bead;
 
-          vec2 grad = l1.xy + l2.xy * 0.8 + bGrad;
-          rainMask = clamp(l1.z + l2.z * 0.75 + bead * 0.55, 0.0, 1.0);
-          // Clear edge frost cleanly along sliding raindrop trails
-          frost *= (1.0 - clamp((l1.z + l2.z) * 0.92, 0.0, 1.0));
+          dropMask = clamp(l1.z + bead * 0.85, 0.0, 1.0);
+          trailCarve = clamp(l1.w + bead * 0.45, 0.0, 1.0);
 
+          // Light rain-mist film across glass with clean dark trails carved by sliding drops
+          rainMist = uRainMist * (0.72 + 0.28 * frostGrain) * (1.0 - clamp(l1.w * 0.94, 0.0, 1.0));
+          frost *= (1.0 - clamp(l1.w * 0.95, 0.0, 1.0));
+
+          vec2 grad = l1.xy + bGrad * 0.85;
           rainNormalOff = vec3(grad.x, grad.y, 0.0);
-          vec3 rN = normalize(N + rainNormalOff * 0.14);
-          vec3 hLamp = normalize(V + normalize(uLampDir));
-          vec3 hMoon = normalize(V + normalize(uMoonDir));
-          float lampGlint = pow(max(dot(rN, hLamp), 0.0), 42.0) * 1.85;
-          float moonGlint = pow(max(dot(rN, hMoon), 0.0), 56.0) * 1.4;
-          rainSpec = (lampGlint + moonGlint) * rainMask;
+
+          // Crisp dual-tone specular rim highlight so droplets pop against dark night pines:
+          // Warm amber desk-lamp glint on lower/inner curve + cool moonlight rim on upper edge!
+          float warmRim = smoothstep(-0.15, -0.78, grad.y) * dropMask;
+          float coolRim = smoothstep(0.15, 0.78, grad.y) * dropMask;
+          float trailSheen = l1.w * (1.0 - l1.z) * 0.26;
+          vec3 warmCol = vec3(1.0, 0.78, 0.52) * 1.4;
+          vec3 coolCol = vec3(0.72, 0.86, 1.0) * 0.9;
+          rainRimCol = warmCol * warmRim + coolCol * coolRim + vec3(0.68, 0.78, 0.92) * trailSheen;
+          rainRimAlpha = clamp(warmRim * 0.75 + coolRim * 0.65 + dropMask * 0.26 + trailSheen * 0.55, 0.0, 0.92);
         }
 
         vec3 nFinal = normalize(N + rainNormalOff * 0.08);
@@ -1089,13 +1111,14 @@ export function buildInterior(
         float reflAmt = clamp(fresnel * uInteriorReflStrength * (1.0 + smudge * 0.25), 0.0, 0.55);
 
         vec3 frostCol = mix(uMoonColor * 0.42, uWarmColor * 0.52, 0.48);
-        vec3 col = probeCol * reflAmt + frostCol * frost * 0.65;
-        if (uRainEnabled > 0.5) {
-          vec3 glintCol = mix(uMoonColor, uWarmColor, 0.58);
-          col += glintCol * rainSpec * 0.55;
-        }
+        vec3 mistCol = vec3(0.38, 0.46, 0.58) * rainMist;
+        vec3 col = probeCol * reflAmt + frostCol * frost * 0.65 + mistCol + rainRimCol;
 
-        float alpha = clamp(reflAmt * 0.72 + frost * 0.85 + rainMask * 0.14 + rainSpec * 0.22, 0.0, 0.72);
+        float alpha = clamp(
+          reflAmt * 0.72 + frost * 0.85 + rainMist * 0.72 + rainRimAlpha - trailCarve * 0.06,
+          0.0,
+          0.92
+        );
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1131,6 +1154,66 @@ export function buildInterior(
   };
   addWindowTrim(4.56, 1.775, 0.3, 2.3, 1.85, -Math.PI / 2);
   addWindowTrim(3.7, 1.725, -3.86, 1.1, 1.65, 0);
+
+  // Single-draw-call outdoor falling rain streaks 3-12m beyond the East desk window (behind glass, before pines)
+  const WIN_RAIN_COUNT = 220;
+  const winRainGeo = new PlaneGeometry(0.02, 0.95);
+  const winRainSeeds = new Float32Array(WIN_RAIN_COUNT * 4);
+  for (let i = 0; i < WIN_RAIN_COUNT; i++) {
+    winRainSeeds[i * 4] = (i * 0.6180339887) % 1; // low-discrepancy x [7.6..16.2]
+    winRainSeeds[i * 4 + 1] = ((i * 0.3819660113) % 1); // y phase
+    winRainSeeds[i * 4 + 2] = ((i * 0.7548776662) % 1); // z spread [-4.8..5.2]
+    winRainSeeds[i * 4 + 3] = 0.78 + ((i * 37) % 100) / 100 * 0.48;
+  }
+  winRainGeo.setAttribute('aSeed', new InstancedBufferAttribute(winRainSeeds, 4));
+  const winRainMat = new ShaderMaterial({
+    precision: 'highp',
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aSeed;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vNearLamp;
+      void main() {
+        vUv = uv;
+        float speed = 11.8 * aSeed.w;
+        float wx = 7.6 + aSeed.x * 8.6;
+        float wz = -4.8 + aSeed.z * 10.0;
+        float wy = mod(aSeed.y * 8.5 - uTime * speed, 8.5) - 1.5;
+        vec3 up = normalize(vec3(0.0, 0.994, 0.105));
+        vec3 wp = vec3(wx, wy, wz) + vec3(0.0, position.y * aSeed.w, position.x) + up * 0.0;
+        wp.z += position.y * 0.105 * aSeed.w;
+        vNearLamp = smoothstep(14.5, 7.6, wx);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      varying vec2 vUv;
+      varying float vNearLamp;
+      void main() {
+        float ex = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
+        float ty = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+        float s = ex * ty;
+        if (s < 0.01) discard;
+        vec3 cool = vec3(0.624, 0.722, 0.847);
+        vec3 warm = vec3(1.0, 0.78, 0.52);
+        vec3 col = mix(cool, warm, vNearLamp * 0.42);
+        gl_FragColor = vec4(col * (0.95 + vNearLamp * 0.55), s * (0.24 + vNearLamp * 0.14));
+      }
+    `,
+  });
+  const winRainMesh = new InstancedMesh(winRainGeo, winRainMat, WIN_RAIN_COUNT);
+  winRainMesh.frustumCulled = false;
+  winRainMesh.visible = false;
+  const wrId = new Matrix4();
+  for (let i = 0; i < WIN_RAIN_COUNT; i++) winRainMesh.setMatrixAt(i, wrId);
+  winRainMesh.instanceMatrix.needsUpdate = true;
+  group.add(winRainMesh);
 
   // ── 5. Interactive Zone A: Craft Wall (03 · WORK, North Wall z = -3.84) ─
   const texLoader = new TextureLoader();
@@ -2206,10 +2289,15 @@ export function buildInterior(
       0.075 + mood.skyHorizon.b * 0.2
     );
     const gPreset = GLASS_MOOD_PRESETS[moodId];
+    const showRain = !isLiteTier && rainEnabled;
     glassPaneMat.uniforms.uTime!.value = time;
     glassPaneMat.uniforms.uInteriorReflStrength!.value = gPreset.refl;
     glassPaneMat.uniforms.uFrostOpacity!.value = gPreset.frost;
-    glassPaneMat.uniforms.uRainEnabled!.value = !isLiteTier && rainEnabled ? 1.0 : 0.0;
+    glassPaneMat.uniforms.uRainEnabled!.value = showRain ? 1.0 : 0.0;
+    winRainMesh.visible = showRain;
+    if (showRain) {
+      winRainMat.uniforms.uTime!.value = time;
+    }
 
     // Warm open-hearth firebox flicker + flames + 10 rising sparks
     const flicker = computeBonfireFlicker(time, 1.0);
@@ -2292,6 +2380,8 @@ export function buildInterior(
     emberBedGeo.dispose();
     charLogGeo.dispose();
     probeRT.dispose();
+    winRainGeo.dispose();
+    winRainMat.dispose();
   };
 
   return { group, interactables, ready, setQuality, captureReflectionProbe, update, dispose };

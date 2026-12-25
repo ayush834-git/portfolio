@@ -662,13 +662,22 @@ export function createCabinExperience(
       cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
-      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
+      atmosphere.update(
+        elapsed,
+        dt,
+        currentMood,
+        renderer.getPixelRatio(),
+        true,
+        rainEnabled,
+        camera.position,
+        bonfire.worldPos
+      );
     } else {
       if (interiorPropsReady) {
         interior.captureReflectionProbe(renderer, scene);
       }
       interior.update(elapsed, dt, currentMood, activeMoodId, rainEnabled);
-      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false, rainEnabled);
     }
 
     if (transitionT >= 1.0) {
@@ -873,13 +882,22 @@ export function createCabinExperience(
           : 1.0;
       cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
-      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), true);
+      atmosphere.update(
+        elapsed,
+        0.016,
+        currentMood,
+        renderer.getPixelRatio(),
+        true,
+        rainEnabled,
+        camera.position,
+        bonfire.worldPos
+      );
     } else {
       if (interiorPropsReady) {
         interior.captureReflectionProbe(renderer, scene);
       }
       interior.update(elapsed, 0.016, currentMood, activeMoodId, rainEnabled);
-      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false);
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false, rainEnabled);
     }
     sceneRenderer.render(0.016);
     onFrame({
