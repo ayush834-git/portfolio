@@ -138,6 +138,45 @@ export class ContentModal {
     });
   }
 
+  public openProcess(config: PortfolioConfig): void {
+    this.activeGalleryIndex = -1;
+    const capsHtml = config.capabilities
+      .map(
+        (c) => `
+        <article class="drawer-section process-card">
+          <div class="mono-label">${escapeHtml(c.index)} · Capability</div>
+          <h3 class="drawer-subheading">${escapeHtml(c.title)}</h3>
+          <p>${escapeHtml(c.description)}</p>
+          <div class="drawer-tags">
+            ${c.tools.map((t) => `<span class="drawer-tag">${escapeHtml(t)}</span>`).join('')}
+          </div>
+        </article>`
+      )
+      .join('');
+
+    const stepsHtml = config.process
+      .map(
+        (s) => `
+        <div class="process-drawer-step">
+          <span class="mono-label">${escapeHtml(s.phase)}</span>
+          <strong>${escapeHtml(s.title)}</strong>
+          <p>${escapeHtml(s.detail)}</p>
+        </div>`
+      )
+      .join('');
+
+    this.showDrawer(
+      '05 / HEARTH · PROCESS & CAPABILITIES',
+      'From memory layout to motion.',
+      `<p class="drawer-subtitle">How systems, shaders, and interfaces are scoped and built inside this clearing.</p>
+       <div class="drawer-stack">${capsHtml}</div>
+       <div class="drawer-section" style="margin-top:1.4rem;">
+         <h3>Workflow</h3>
+         <div class="process-drawer-grid">${stepsHtml}</div>
+       </div>`
+    );
+  }
+
   public openContact(config: PortfolioConfig, onCopyEmail: () => void): void {
     this.activeGalleryIndex = -1;
     const socials = config.owner.socials

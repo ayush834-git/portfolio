@@ -88,6 +88,8 @@ function boot(): void {
   if (!PORTFOLIO.sceneOptions.enableFilmGrain) {
     document.querySelector('.film-grain')?.remove();
   }
+  // Resolve relative frosted glass micro-grain PNG cleanly for both dev & subpath prod builds
+  document.documentElement.style.setProperty('--glass-grain-url', "url('./ui/glass-grain.png')");
 
   const preloader = new Preloader(PORTFOLIO.owner.name);
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
@@ -123,6 +125,7 @@ function boot(): void {
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
     onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
     onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
+    onOpenProcess: () => modal.openProcess(PORTFOLIO),
     onResumeClick: handleResumeClick,
     onCopyEmail: () => copyEmail(PORTFOLIO.owner.email),
   });

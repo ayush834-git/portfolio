@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import {
   DESK_CUT_T,
   DOOR_THRESHOLD_OPEN_END,
@@ -16,6 +16,10 @@ export interface CameraPose {
   target: { x: number; y: number; z: number };
   fov: number;
   rollDeg: number;
+  /** Optional exact quaternion orientation (used in Stop 07 slerp sky reveal to avoid gimbal lock). */
+  quaternion?: { x: number; y: number; z: number; w: number };
+  /** True when camera sits in the panoramic finale. */
+  isFinale?: boolean;
 }
 
 export interface AxisTelemetry {
@@ -38,6 +42,11 @@ function lerpVec(
   u: number
 ): [number, number, number] {
   return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
+}
+
+export function easeInOutQuint(x: number): number {
+  const c = Math.max(0, Math.min(1, x));
+  return c < 0.5 ? 16 * c * c * c * c * c : 1 - Math.pow(-2 * c + 2, 5) / 2;
 }
 
 /** 0..1 physical door-open progress around porch approach. */
@@ -70,6 +79,21 @@ export function getZoneForProgress(progress: number): 'exterior' | 'interior' {
   return isInteriorProgress(progress) ? 'interior' : 'exterior';
 }
 
+// Precomputed Stop 07 porch-chair -> panoramic sky quaternions (zero gimbal lock)
+const FINALE_HEADING_X = 0.74;
+const FINALE_HEADING_Z = 0.67;
+const FINALE_YAW = Math.atan2(-FINALE_HEADING_X, -FINALE_HEADING_Z);
+const FINALE_PITCH_START_RAD = (-2 * Math.PI) / 180; // seated eye-level view across bonfire & mug
+const FINALE_PITCH_EAVE_RAD = (6 * Math.PI) / 180; // clearing porch eave fascia
+const FINALE_PITCH_SKY_RAD = (54 * Math.PI) / 180; // panoramic Milky Way + moon + pine rim silhouette (capped <= 64 deg)
+
+const Q_PORCH_START = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_START_RAD, FINALE_YAW, 0, 'YXZ'));
+const Q_PORCH_EAVE = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_EAVE_RAD, FINALE_YAW, 0, 'YXZ'));
+const Q_PORCH_SKY = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_SKY_RAD, FINALE_YAW, 0, 'YXZ'));
+
+const _qWork = new Quaternion();
+const _fwd = new Vector3();
+
 interface StopSegment {
   t0: number;
   t1: number;
@@ -93,10 +117,9 @@ interface StopSegment {
  *  05 Direct Cut -> Hearth Lounge         t=0.600->0.740
  *  06a Side-Angle Entry Cut -> Gallery    t=0.740->0.815
  *  06b Gallery Wall Settle                t=0.815->0.880
- *  07 Porch Chair Finale — Night Sky      t=0.880->1.000
+ *  07 Porch Chair -> Panoramic Sky Finale t=0.880->1.000 (handled via Quaternion slerp)
  */
 const SEGMENTS: readonly StopSegment[] = [
-  // 01 Approach
   {
     t0: 0.0,
     t1: 0.14,
@@ -107,7 +130,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 46,
     fov1: 44,
   },
-  // 02a Porch Nameplate framing beside glowing front window
   {
     t0: 0.14,
     t1: 0.24,
@@ -118,7 +140,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 44,
     fov1: 43,
   },
-  // 02b Push straight into glowing right front window (x=1.55, y=2.16, z=1.70)
   {
     t0: 0.24,
     t1: 0.29,
@@ -130,7 +151,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov1: 35,
     ease: 'accel',
   },
-  // 03 Craft Wall / Work (4 sconce-lit frames on North Wall z=-3.84)
   {
     t0: 0.29,
     t1: 0.44,
@@ -141,7 +161,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 48,
     fov1: 46,
   },
-  // 04a Tight corner glide past right side of Craft Wall
   {
     t0: 0.44,
     t1: 0.485,
@@ -153,7 +172,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov1: 44,
     ease: 'accel',
   },
-  // 04b Macro Study Desk (~1.35m from widened tabletop at 3.72, 0.82, 0.30, angled ~25 deg downward)
   {
     t0: 0.485,
     t1: 0.6,
@@ -164,7 +182,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 47,
     fov1: 45,
   },
-  // 05 Direct Cut -> Hearth Lounge (wide hero view: stove embers, firewood, armchair, coffee table + candles, sofa, corkboard)
   {
     t0: 0.6,
     t1: 0.74,
@@ -175,7 +192,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 54,
     fov1: 52,
   },
-  // 06a Side-Angle Entry Cut -> Oblique glide along South-West Gallery Wall
   {
     t0: 0.74,
     t1: 0.815,
@@ -187,7 +203,6 @@ const SEGMENTS: readonly StopSegment[] = [
     fov1: 47,
     ease: 'linear',
   },
-  // 06b Settle squarely facing all 4 framed paintings + corner plant
   {
     t0: 0.815,
     t1: 0.88,
@@ -198,22 +213,49 @@ const SEGMENTS: readonly StopSegment[] = [
     fov0: 48,
     fov1: 50,
   },
-  // 07 Porch Chair Finale — seated in Adirondack chair keeping bonfire & railing low, tilting up past eaves to starry Night sky
-  {
-    t0: 0.88,
-    t1: 1.0,
-    pos0: [-2.22, 1.72, 2.86],
-    pos1: [-2.24, 1.68, 2.82],
-    look0: [2.95, 1.32, 6.72],
-    look1: [2.75, 3.05, 7.18],
-    fov0: 56,
-    fov1: 60,
-  },
 ];
 
 export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const t = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 16 / 9;
+  const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
+
+  // Stop 07: Two-beat Porch Chair -> Panoramic Night Sky Finale (Quaternion slerp, FOV 46 -> 72)
+  if (t >= FINALE_SWAP_T) {
+    const u = Math.max(0, Math.min(1, (t - FINALE_SWAP_T) / (1.0 - FINALE_SWAP_T)));
+    let px: number;
+    let py: number;
+    let pz: number;
+    let fov: number;
+
+    if (u <= 0.3) {
+      // Beat 1: Seated in Adirondack chair beside wooden stool + mug, gliding cleanly past porch roof eave (z = 4.82)
+      const s = smoothstep(0, 1, u / 0.3);
+      px = lerp(-1.98, -0.18, s);
+      py = lerp(1.56, 1.58, s);
+      pz = lerp(3.04, 6.08, s);
+      fov = 46;
+      _qWork.copy(Q_PORCH_START).slerp(Q_PORCH_EAVE, s);
+    } else {
+      // Beat 2: Panoramic Sky Reveal (Quaternion slerp easeInOutQuint, FOV 46 -> 72, capped <= 75)
+      const s = easeInOutQuint((u - 0.3) / 0.7);
+      px = lerp(-0.18, 0.22, s);
+      py = lerp(1.58, 1.62, s);
+      pz = lerp(6.08, 6.52, s);
+      fov = Math.min(75, lerp(46, 72, s) + narrowFactor * 3);
+      _qWork.copy(Q_PORCH_EAVE).slerp(Q_PORCH_SKY, s);
+    }
+
+    _fwd.set(0, 0, -1).applyQuaternion(_qWork);
+    return {
+      position: { x: px, y: py, z: pz },
+      target: { x: px + _fwd.x * 12, y: py + _fwd.y * 12, z: pz + _fwd.z * 12 },
+      fov: Math.min(75, fov),
+      rollDeg: 0,
+      quaternion: { x: _qWork.x, y: _qWork.y, z: _qWork.z, w: _qWork.w },
+      isFinale: true,
+    };
+  }
 
   let seg = SEGMENTS[0]!;
   for (let i = 0; i < SEGMENTS.length; i++) {
@@ -237,9 +279,7 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const lArr = lerpVec(seg.look0, seg.look1, u);
 
   const isMacroDesk = t >= DESK_CUT_T && t < HEARTH_CUT_T;
-  const isPorchFinale = t >= FINALE_SWAP_T;
-  const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
-  const pullBack = narrowFactor * (isMacroDesk || isPorchFinale ? 0.35 : 0.95);
+  const pullBack = narrowFactor * (isMacroDesk ? 0.35 : 0.95);
   const _pos = new Vector3(pArr[0], pArr[1], pArr[2]);
   const _target = new Vector3(lArr[0], lArr[1], lArr[2]);
 
@@ -248,7 +288,6 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
     _pos.addScaledVector(dir, pullBack);
   }
 
-  // Keep camera comfortably above floor/porch (macro desk sits ~1.28-1.38m)
   const safeY = Math.max(isMacroDesk ? 1.18 : 1.45, _pos.y);
 
   return {

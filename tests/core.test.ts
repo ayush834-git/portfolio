@@ -6,9 +6,11 @@ import {
   computeBlendPulse,
   computeCutPulse,
   dampScalar,
+  easeInOutQuint,
   getZoneForProgress,
   sampleRailPose,
 } from '../src/scene/cameraMath.ts';
+import { computeNightVisibility } from '../src/scene/world/nightSky.ts';
 import { computeAdaptiveUiPalette, evaluateMood } from '../src/scene/mood.ts';
 
 describe('portfolio config & chapters', () => {
@@ -104,8 +106,28 @@ describe('camera rail math', () => {
       expect(Number.isFinite(pose.position.z)).toBe(true);
       expect(pose.position.y).toBeGreaterThanOrEqual(1.18);
       expect(pose.fov).toBeGreaterThan(32);
-      expect(pose.fov).toBeLessThan(70);
+      expect(pose.fov).toBeLessThanOrEqual(75);
     }
+  });
+
+  it('uses quaternion slerp and widens FOV 46->72 (<=75) during the Stop 07 Night Sky finale', () => {
+    const start = sampleRailPose(0.88, 16 / 9);
+    const eave = sampleRailPose(0.88 + 0.12 * 0.3, 16 / 9);
+    const end = sampleRailPose(1.0, 16 / 9);
+    expect(start.fov).toBeCloseTo(46, 1);
+    expect(eave.fov).toBeCloseTo(46, 1);
+    expect(end.fov).toBeCloseTo(72, 1);
+    expect(start.quaternion).toBeDefined();
+    expect(end.quaternion).toBeDefined();
+    const qLen = Math.hypot(end.quaternion!.x, end.quaternion!.y, end.quaternion!.z, end.quaternion!.w);
+    expect(qLen).toBeCloseTo(1, 4);
+    expect(end.target.y).toBeGreaterThan(eave.target.y);
+    expect(easeInOutQuint(0)).toBe(0);
+    expect(easeInOutQuint(0.5)).toBe(0.5);
+    expect(easeInOutQuint(1)).toBe(1);
+    expect(computeNightVisibility(0)).toBe(0);
+    expect(computeNightVisibility(0.35)).toBeCloseTo(0.18, 2);
+    expect(computeNightVisibility(1)).toBe(1);
   });
 
   it('backs out and widens FOV slightly on narrow portrait screens', () => {

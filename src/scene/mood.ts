@@ -402,7 +402,7 @@ export const MOOD_PRESETS: Record<MoodPresetId, MoodPreset> = {
       doorLightIntensity: 0.98,
       sunShaftOpacity: 0.72,
       mistOpacity: 0.34,
-      starOpacity: 0.04,
+      starOpacity: 0.35,
       fireflyOpacity: 0.2,
       pollenOpacity: 0.86,
       themeBlend: 1.0,

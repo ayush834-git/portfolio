@@ -338,7 +338,11 @@ export function createCabinExperience(
   window.addEventListener('resize', onResize, { passive: true });
 
   const lookTarget = new Vector3();
+  const baseQuat = new Quaternion();
+  const microQuat = new Quaternion();
   const rollQuat = new Quaternion();
+  const xAxis = new Vector3(1, 0, 0);
+  const yAxis = new Vector3(0, 1, 0);
   const zAxis = new Vector3(0, 0, 1);
 
   let elapsed = 0;
@@ -422,41 +426,56 @@ export function createCabinExperience(
       pose = sampleRailPose(currentProgress, aspect);
 
       const isMacroOrFinale = currentProgress >= DESK_CUT_T;
-      const microX =
-        currentZone === 'interior'
-          ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
-            ? 0.05
-            : 0.1
-          : 0.18;
-      const microY =
-        currentZone === 'interior'
-          ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
-            ? 0.03
-            : 0.07
-          : 0.12;
-      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * (isMacroOrFinale ? 0.014 : 0.028);
-      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * (isMacroOrFinale ? 0.01 : 0.02);
-      camera.position.set(
-        pose.position.x + smoothMouseX * microX + breatheX,
-        pose.position.y - smoothMouseY * microY + breatheY,
-        pose.position.z
-      );
-      lookTarget.set(
-        pose.target.x + smoothMouseX * (microX * 0.6),
-        pose.target.y - smoothMouseY * (microY * 0.6),
-        pose.target.z
-      );
-      camera.lookAt(lookTarget);
+      if (pose.quaternion) {
+        // Stop 07 Quaternion slerp sky reveal (zero gimbal lock + gentle micro-parallax)
+        const breath = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.38) * 0.004;
+        camera.position.set(pose.position.x, pose.position.y + breath, pose.position.z);
+        baseQuat.set(pose.quaternion.x, pose.quaternion.y, pose.quaternion.z, pose.quaternion.w);
+        if (!prefersReducedMotion) {
+          microQuat.setFromAxisAngle(yAxis, -smoothMouseX * 0.045);
+          baseQuat.premultiply(microQuat);
+          microQuat.setFromAxisAngle(xAxis, -smoothMouseY * 0.025);
+          baseQuat.multiply(microQuat);
+        }
+        camera.quaternion.copy(baseQuat);
+      } else {
+        const microX =
+          currentZone === 'interior'
+            ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
+              ? 0.05
+              : 0.1
+            : 0.18;
+        const microY =
+          currentZone === 'interior'
+            ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
+              ? 0.03
+              : 0.07
+            : 0.12;
+        const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * (isMacroOrFinale ? 0.014 : 0.028);
+        const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * (isMacroOrFinale ? 0.01 : 0.02);
+        camera.position.set(
+          pose.position.x + smoothMouseX * microX + breatheX,
+          pose.position.y - smoothMouseY * microY + breatheY,
+          pose.position.z
+        );
+        lookTarget.set(
+          pose.target.x + smoothMouseX * (microX * 0.6),
+          pose.target.y - smoothMouseY * (microY * 0.6),
+          pose.target.z
+        );
+        camera.lookAt(lookTarget);
 
-      if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
-        rollQuat.setFromAxisAngle(zAxis, (pose.rollDeg * Math.PI) / 180);
-        camera.quaternion.multiply(rollQuat);
+        if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
+          rollQuat.setFromAxisAngle(zAxis, (pose.rollDeg * Math.PI) / 180);
+          camera.quaternion.multiply(rollQuat);
+        }
       }
 
-      const velocityKick = prefersReducedMotion ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
-      const nextFov = pose.fov + velocityKick;
-      if (Math.abs(camera.fov - nextFov) > 0.02) {
-        camera.fov = dampScalar(camera.fov, nextFov, 9.0, dt);
+      const velocityKick =
+        prefersReducedMotion || pose.isFinale ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
+      const nextFov = Math.min(75, pose.fov + velocityKick);
+      if (Math.abs(camera.fov - nextFov) > 0.01) {
+        camera.fov = dampScalar(camera.fov, nextFov, pose.isFinale ? 10.0 : 9.0, dt);
         camera.updateProjectionMatrix();
       }
     }
@@ -469,7 +488,7 @@ export function createCabinExperience(
       cabin.update(elapsed, currentMood);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
-      atmosphere.update(elapsed, dt, currentMood);
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio());
     } else {
       interior.update(elapsed, dt, currentMood);
     }
@@ -543,6 +562,7 @@ export function createCabinExperience(
       bonfire.ready,
       forest.ready,
       interior.ready,
+      atmosphere.ready,
     ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
@@ -557,7 +577,7 @@ export function createCabinExperience(
     cabin.update(0, currentMood);
     bonfire.update(0, 0.016, currentFireIntensity);
     interior.update(0, 0.016, currentMood);
-    atmosphere.update(0, 0.016, currentMood);
+    atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
     sceneRenderer.requestShadowUpdate();
 
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
@@ -623,15 +643,19 @@ export function createCabinExperience(
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const pose = sampleRailPose(clamped, aspect);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
-    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
-    camera.fov = pose.fov;
+    if (pose.quaternion) {
+      camera.quaternion.set(pose.quaternion.x, pose.quaternion.y, pose.quaternion.z, pose.quaternion.w);
+    } else {
+      camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+    }
+    camera.fov = Math.min(75, pose.fov);
     camera.updateProjectionMatrix();
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
-      atmosphere.update(elapsed, 0.016, currentMood);
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio());
     } else {
       interior.update(elapsed, 0.016, currentMood);
     }

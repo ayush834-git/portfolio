@@ -8,6 +8,13 @@ import {
   type MoodPresetId,
 } from '../scene/mood.ts';
 
+/**
+ * Minimal Apple Liquid Glass HUD:
+ *  - Glass #1: Left brand pill
+ *  - Glass #2: Right segmented navigation pill
+ *  - Glass #3: Bottom-right mood dock (Dawn 1 | Dusk 2 | Night 3)
+ *  (Telemetry readout & chapter rail stay unblurred for strict <= 4 backdrop-filter layers.)
+ */
 export class Hud {
   private readonly statusText: HTMLElement | null;
   private readonly telemetryEl: HTMLElement | null;
@@ -43,15 +50,12 @@ export class Hud {
         .join('');
 
       topbar.innerHTML = `
-        <button type="button" class="hud-brand" data-home="true" aria-label="Scroll to start">
-          <span class="hud-monogram">${config.owner.monogram}</span>
-          <span>${config.owner.wordmark}</span>
+        <button type="button" class="hud-brand liquid-glass-pill" data-home="true" aria-label="Scroll to start">
+          <span class="hud-dot" aria-hidden="true"></span>
+          <span class="hud-wordmark">${config.owner.wordmark}</span>
+          <span class="hud-brand-status" id="hud-status-text">${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label}</span>
         </button>
-        <div class="hud-center-status" aria-hidden="true">
-          <span class="hud-dot"></span>
-          <span id="hud-status-text">01 / APPROACH · ${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label.toUpperCase()}</span>
-        </div>
-        <nav class="hud-nav" aria-label="Primary sections">
+        <nav class="hud-nav liquid-glass-pill" aria-label="Primary sections">
           ${navButtonsHtml}
           <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
             Explore
@@ -101,6 +105,7 @@ export class Hud {
     }
 
     if (moodDock) {
+      moodDock.classList.add('liquid-glass-pill');
       moodDock.innerHTML = MOOD_PRESET_ORDER.map((id) => {
         const p = MOOD_PRESETS[id];
         const isDefault = id === DEFAULT_MOOD_PRESET_ID;
@@ -140,7 +145,7 @@ export class Hud {
     }
 
     if (this.exploreHint) {
-      const zoneAction = frame.zone === 'interior' ? 'Step Outside' : 'Step Inside';
+      const zoneAction = frame.zone === 'interior' ? 'Outside' : 'Inside';
       const nextHint = `<span>WASD</span> Move <span class="hud-sep">·</span> <span>Shift</span> Sprint <span class="hud-sep">·</span> <span>Drag</span> Look <span class="hud-sep">·</span> <span>F</span> ${zoneAction} <span class="hud-sep">·</span> <span>E</span> Story`;
       if (this.exploreHint.dataset.zone !== frame.zone) {
         this.exploreHint.dataset.zone = frame.zone;
@@ -176,10 +181,7 @@ export class Hud {
     }
 
     if (this.statusText) {
-      const idx = String(CHAPTERS.findIndex((c) => c.id === ch.id) + 1).padStart(2, '0');
-      const next = exploring
-        ? `FREE ROAM · ${frame.mood.label.toUpperCase()}`
-        : `${idx} / ${ch.title.toUpperCase()} · ${frame.mood.label.toUpperCase()}`;
+      const next = exploring ? `Free Roam · ${frame.mood.label}` : `${ch.title} · ${frame.mood.label}`;
       if (this.statusText.textContent !== next) {
         this.statusText.textContent = next;
       }
@@ -188,28 +190,12 @@ export class Hud {
     if (this.telemetryEl) {
       const t = frame.telemetry;
       const fpsInt = Math.round(frame.fps);
-      const key = `${frame.mode}-${t.axisCode}-${t.elevationM}-${t.headingDeg}-${t.progressPct}-${fpsInt}`;
+      const key = `${frame.mode}-${t.axisLabel}-${t.elevationM}-${t.headingDeg}-${t.progressPct}-${fpsInt}`;
       if (key !== this.lastTelemetryKey) {
         this.lastTelemetryKey = key;
         this.telemetryEl.innerHTML = exploring
-          ? `
-          <span><strong>FREE ROAM</strong></span>
-          <span class="hud-sep">·</span>
-          <span>Y ${t.elevationM.toFixed(1)}M</span>
-          <span class="hud-sep">·</span>
-          <span>HDG ${String(t.headingDeg).padStart(3, '0')}°</span>
-          <span class="hud-sep">·</span>
-          <span>${fpsInt} FPS</span>
-        `
-          : `
-          <span><strong>${t.axisLabel}</strong></span>
-          <span class="hud-sep">·</span>
-          <span>Y ${t.elevationM.toFixed(1)}M</span>
-          <span class="hud-sep">·</span>
-          <span>HDG ${String(t.headingDeg).padStart(3, '0')}°</span>
-          <span class="hud-sep">·</span>
-          <span>${String(t.progressPct).padStart(2, '0')}%</span>
-        `;
+          ? `<span>Free Roam</span><span class="hud-sep">·</span><span>${t.elevationM.toFixed(1)}m</span><span class="hud-sep">·</span><span>${fpsInt} fps</span>`
+          : `<span>${t.axisLabel}</span><span class="hud-sep">·</span><span>${String(t.progressPct).padStart(2, '0')}%</span><span class="hud-sep">·</span><span>${fpsInt} fps</span>`;
       }
     }
   }
