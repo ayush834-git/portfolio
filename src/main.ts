@@ -1,8 +1,10 @@
 import './styles/main.css';
+import { CabinAmbience } from './audio/cabinAmbience.ts';
 import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
 import { createCabinExperience, type ExperienceController } from './scene/experience.ts';
+import type { MoodPresetId } from './scene/mood.ts';
 import { isWebGLAvailable } from './scene/renderer.ts';
 import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
@@ -20,6 +22,64 @@ function showToast(message: string, durationMs = 2800): void {
   window.clearTimeout(Number(el.dataset.timer || '0'));
   const timer = window.setTimeout(() => {
     el.classList.remove('is-visible');
+  }, durationMs);
+  el.dataset.timer = String(timer);
+}
+
+function getLocalMoodSuggestion(date: Date): { id: MoodPresetId; label: string } {
+  const hr = date.getHours();
+  if (hr >= 5 && hr < 12) return { id: 'dawn', label: 'Dawn' };
+  if (hr >= 12 && hr < 19) return { id: 'dusk', label: 'Dusk' };
+  return { id: 'night', label: 'Night' };
+}
+
+function showActionToast(
+  message: string,
+  buttonLabel: string,
+  onAction: () => void,
+  durationMs = 6500
+): void {
+  const el = document.getElementById('action-toast');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = '';
+
+  const span = document.createElement('span');
+  span.className = 'action-toast-text';
+  span.textContent = message;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pill-btn pill-btn--accent action-toast-btn';
+  btn.textContent = buttonLabel;
+  btn.addEventListener('click', () => {
+    onAction();
+    el.classList.remove('is-visible');
+    window.setTimeout(() => {
+      el.hidden = true;
+    }, 240);
+  });
+
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.className = 'action-toast-dismiss';
+  dismiss.setAttribute('aria-label', 'Dismiss');
+  dismiss.textContent = '×';
+  dismiss.addEventListener('click', () => {
+    el.classList.remove('is-visible');
+    window.setTimeout(() => {
+      el.hidden = true;
+    }, 240);
+  });
+
+  el.append(span, btn, dismiss);
+  requestAnimationFrame(() => el.classList.add('is-visible'));
+  window.clearTimeout(Number(el.dataset.timer || '0'));
+  const timer = window.setTimeout(() => {
+    el.classList.remove('is-visible');
+    window.setTimeout(() => {
+      if (!el.classList.contains('is-visible')) el.hidden = true;
+    }, 240);
   }, durationMs);
   el.dataset.timer = String(timer);
 }
@@ -119,9 +179,58 @@ function boot(): void {
   };
 
   let hudRef: Hud | null = null;
+  const ambience = new CabinAmbience();
+  const curiosities = new Set<string>();
+  let userExplicitlyMuted = false;
+
   const phonographPlayer = new PhonographPlayer((playing) => {
-    hudRef?.setMusicPlaying(playing);
+    ambience.setYouTubeActive(playing);
+    syncSoundHud();
   });
+
+  const syncSoundHud = () => {
+    hudRef?.setMusicPlaying(phonographPlayer.isPlayingNow() || ambience.isActive());
+  };
+
+  const recordCuriosity = (key: string, title: string) => {
+    curiosities.add(key);
+    showToast(`Curiosity ${curiosities.size}/4 · ${title}`, 3200);
+  };
+
+  const unlockAmbienceDefaultOn = () => {
+    if (userExplicitlyMuted) return;
+    ambience.setUserMuted(false);
+    ambience.unlockAndFadeIn();
+    syncSoundHud();
+  };
+
+  const onFirstGesture = (e: Event) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-sound-toggle], #hero-enter-sound')) return;
+    unlockAmbienceDefaultOn();
+    window.removeEventListener('pointerdown', onFirstGesture);
+    window.removeEventListener('keydown', onFirstGesture);
+  };
+  window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+  window.addEventListener('keydown', onFirstGesture, { passive: true });
+
+  // Pointer-tracked Liquid Glass specular sheen on desktop HIGH/BAL only
+  const isCoarseTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  const onSheenMove = (e: PointerEvent) => {
+    if (document.documentElement.dataset.quality === 'lite') return;
+    const surfaces = document.querySelectorAll<HTMLElement>('.liquid-glass-pill, .liquid-glass-card');
+    surfaces.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const mx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+      const my = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+      el.style.setProperty('--mx', `${mx.toFixed(1)}%`);
+      el.style.setProperty('--my', `${my.toFixed(1)}%`);
+    });
+  };
+  if (!isCoarseTouch) {
+    window.addEventListener('pointermove', onSheenMove, { passive: true });
+  }
 
   const hud = new Hud(PORTFOLIO, {
     onNavigate: navigate,
@@ -132,7 +241,21 @@ function boot(): void {
       const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
       showToast(`Quality: ${label}`, 2000);
     },
-    onToggleSound: () => phonographPlayer.toggleFromGlobalSound(),
+    onToggleSound: () => {
+      if (phonographPlayer.isPlayingNow() || phonographPlayer.isOpenNow() || ambience.isActive()) {
+        userExplicitlyMuted = true;
+        ambience.setUserMuted(true);
+        phonographPlayer.closeAndPause();
+        syncSoundHud();
+        showToast('Audio muted', 1800);
+      } else {
+        userExplicitlyMuted = false;
+        ambience.setUserMuted(false);
+        ambience.unlockAndFadeIn();
+        syncSoundHud();
+        showToast('Cabin ambience on', 1800);
+      }
+    },
     onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
     onOpenProject: (project) => {
       const dummyBtn = document.createElement('button');
@@ -150,10 +273,18 @@ function boot(): void {
   });
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
+    onEnterWithSound: () => {
+      userExplicitlyMuted = false;
+      ambience.setUserMuted(false);
+      ambience.unlockAndFadeIn();
+      syncSoundHud();
+      showToast('Soothing cabin ambience on', 2000);
+    },
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
     onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
     onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
     onOpenProcess: () => modal.openProcess(PORTFOLIO),
+    onOpenPhonograph: () => phonographPlayer.openAndPlay(),
     onResumeClick: handleResumeClick,
     onCopyEmail: () => copyEmail(PORTFOLIO.owner.email),
   });
@@ -209,8 +340,32 @@ function boot(): void {
             modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
           } else if (payload.kind === 'phonograph') {
             phonographPlayer.openAndPlay();
+          } else if (payload.kind === 'lantern') {
+            const bright = experience?.toggleLanternBoost() ?? false;
+            recordCuriosity('lantern', bright ? 'Porch Lantern Brightened' : 'Porch Lantern Softened');
+          } else if (payload.kind === 'fireplace') {
+            experience?.stokeFireplace();
+            if (!userExplicitlyMuted) ambience.playStokePop();
+            recordCuriosity('fireplace', 'Stoked Hearth');
+          } else if (payload.kind === 'moon') {
+            experience?.triggerWishMeteor();
+            recordCuriosity('moon', 'Shooting Star');
+          } else if (payload.kind === 'watch') {
+            const now = new Date();
+            const suggested = getLocalMoodSuggestion(now);
+            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            recordCuriosity('watch', `Pocket Watch (${timeStr})`);
+            showActionToast(
+              `Sync cabin mood to your local time? (${timeStr} → ${suggested.label})`,
+              `Set ${suggested.label}`,
+              () => {
+                experience?.setMoodPreset(suggested.id);
+                showToast(`Mood synced to ${suggested.label}`, 2000);
+              }
+            );
           }
         },
+        onZoneChange: (zone) => ambience.setZone(zone),
         getPlaybackState: () => phonographPlayer.getPlaybackState(),
         onHoverProp: (label) => cursor.setPropHoverLabel(label),
         onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
@@ -234,10 +389,16 @@ function boot(): void {
     updateDebug = setupDebugPanel(experience);
 
     window.addEventListener('beforeunload', () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      if (!isCoarseTouch) {
+        window.removeEventListener('pointermove', onSheenMove);
+      }
       cursor.destroy();
       drawer.destroy();
       modal.destroy();
       phonographPlayer.dispose();
+      ambience.dispose();
       experience?.destroy();
     });
   } catch (err) {

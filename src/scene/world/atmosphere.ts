@@ -25,8 +25,10 @@ export interface AtmosphereRig {
   group: Group;
   /** Shared real sky dome + NASA Milky Way Night Sky (stays visible behind interior windows!). */
   skyGroup: Group;
+  moonHitMesh: Mesh;
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
+  triggerWishMeteor: () => void;
   update: (time: number, dt: number, mood: MoodState, dpr?: number, includeOutdoorFx?: boolean) => void;
   dispose: () => void;
 }
@@ -481,5 +483,14 @@ export function buildAtmosphere(
     ffMat.dispose();
   };
 
-  return { group, skyGroup, ready: nightSky.ready, setQuality, update, dispose };
+  return {
+    group,
+    skyGroup,
+    moonHitMesh: nightSky.moonHitMesh,
+    ready: nightSky.ready,
+    setQuality,
+    triggerWishMeteor: () => nightSky.triggerWishMeteor(),
+    update,
+    dispose,
+  };
 }

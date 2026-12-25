@@ -1,5 +1,10 @@
+import gsap from 'gsap';
+import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin';
+import { SplitText } from 'gsap/SplitText';
 import { CHAPTERS, getChapterOpacity, type ChapterId } from '../config/chapters.ts';
 import type { PortfolioConfig, ProjectItem } from '../config/portfolio.ts';
+
+gsap.registerPlugin(SplitText, ScrambleTextPlugin);
 
 function escapeHtml(value: string): string {
   return value
@@ -10,27 +15,45 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+const CHAPTER_GUIDANCE: Record<ChapterId, string> = {
+  approach: 'Scroll to enter the clearing · Click anywhere or Sound to enable cabin audio',
+  threshold: 'Click the brass plaque to connect · Keep scrolling to step inside',
+  craft: 'Click any framed project on the timber wall to open its case study',
+  desk: 'Click the open journal for notes, the clipboard for resume, or the pocket watch',
+  hearth: 'Click the brass phonograph for YouTube music · Click the logs to stoke the fire',
+  gallery: 'Click any painting to inspect the unfiltered original',
+  finale: 'Click the moon to launch a shooting star · Try Explore to roam freely',
+};
+
 /**
- * Non-blocking spatial editorial overlay:
- *  - Stop 01 (Hero): Clean floating Clash Display typography on the left.
- *  - Stops 02–07: Sleek, compact bottom-edge frosted squircle caption bars leaving
- *    80–85% of the 3D cabin unobstructed. Full details open cleanly in a rounded glass drawer.
+ * Non-blocking spatial editorial overlay with actionable guidance cues
+ * and GSAP SplitText + ScrambleTextPlugin arrival beats.
  */
 export class ChaptersOverlay {
   private readonly panels = new Map<ChapterId, HTMLElement>();
+  private readonly guidancePill: HTMLElement | null;
+  private readonly reducedMotion: boolean;
+  private lastArrivedChapter: ChapterId | '' = '';
+  private activeSplit: SplitText | null = null;
 
   constructor(
     config: PortfolioConfig,
     actions: {
       onScrollTo: (progress: number) => void;
+      onEnterWithSound: () => void;
       onOpenProject: (project: ProjectItem, trigger: HTMLButtonElement) => void;
       onOpenContact: () => void;
       onOpenBlog: () => void;
       onOpenProcess: () => void;
+      onOpenPhonograph: () => void;
       onResumeClick: () => void;
       onCopyEmail: () => void;
     }
   ) {
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.guidancePill = document.getElementById('chapter-guidance');
     const root = document.getElementById('chapters-root');
     if (!root) return;
 
@@ -42,16 +65,22 @@ export class ChaptersOverlay {
       .join('');
 
     root.innerHTML = `
-      <!-- 01. Approach (Exterior Trailhead — clean floating serif hero, zero card) -->
+      <!-- 01. Approach (Exterior Trailhead) -->
       <section class="chapter-panel chapter-panel--approach" data-chapter="approach" aria-label="Introduction">
         <div class="chapter-content hero-content">
-          <div class="eyebrow">${escapeHtml(config.hero.eyebrow)}</div>
-          <h1 class="hero-title">${escapeHtml(config.hero.headlinePrefix)}<br /><span class="title-accent">${escapeHtml(config.hero.headlineItalic)}</span></h1>
+          <div class="eyebrow" data-scramble-label="01 / APPROACH">${escapeHtml(config.hero.eyebrow)}</div>
+          <h1 class="hero-title" data-split-heading="true">${escapeHtml(config.hero.headlinePrefix)}<br /><span class="title-accent">${escapeHtml(config.hero.headlineItalic)}</span></h1>
           <p class="lead-copy">${escapeHtml(config.hero.subline)}</p>
-          <button type="button" class="scroll-cue" id="hero-scroll-cue">
-            <span class="scroll-cue-line" aria-hidden="true"></span>
-            <span>Walk toward the porch</span>
-          </button>
+          <div class="hero-cta-row">
+            <button type="button" class="scroll-cue" id="hero-scroll-cue">
+              <span class="scroll-cue-line" aria-hidden="true"></span>
+              <span>Walk toward the porch</span>
+            </button>
+            <button type="button" class="pill-btn pill-btn--accent hero-sound-btn" id="hero-enter-sound">
+              Enter with Sound
+            </button>
+          </div>
+          <p class="hero-guidance-line">${CHAPTER_GUIDANCE.approach}</p>
         </div>
       </section>
 
@@ -59,8 +88,8 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--bar" data-chapter="threshold" aria-label="Porch Contact">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">02 / Porch</span>
-            <h2 class="caption-title">Click the brass plaque to connect</h2>
+            <span class="caption-eyebrow" data-scramble-label="02 / PORCH">02 / Porch</span>
+            <h2 class="caption-title" data-split-heading="true">Click the brass plaque to connect</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="porch-contact-btn">Contact</button>
@@ -73,8 +102,8 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--bar" data-chapter="craft" aria-label="Craft Wall Work">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">03 / Work</span>
-            <h2 class="caption-title">Selected projects</h2>
+            <span class="caption-eyebrow" data-scramble-label="03 / WORK">03 / Work</span>
+            <h2 class="caption-title" data-split-heading="true">Selected projects</h2>
           </div>
           <div class="caption-bar-actions">${projectPills}</div>
         </div>
@@ -84,8 +113,8 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--bar" data-chapter="desk" aria-label="Study Desk Blog and Resume">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">04 / Desk</span>
-            <h2 class="caption-title">Field notes &amp; resume</h2>
+            <span class="caption-eyebrow" data-scramble-label="04 / DESK">04 / Desk</span>
+            <h2 class="caption-title" data-split-heading="true">Field notes &amp; resume</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="desk-blog-btn">Journal</button>
@@ -94,15 +123,16 @@ export class ChaptersOverlay {
         </div>
       </section>
 
-      <!-- 05. Hearth Lounge / Process (full capabilities open in frosted drawer on demand!) -->
+      <!-- 05. Hearth Lounge / Process -->
       <section class="chapter-panel chapter-panel--bar" data-chapter="hearth" aria-label="Process and Capabilities">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">05 / Process</span>
-            <h2 class="caption-title">From memory layout to motion</h2>
+            <span class="caption-eyebrow" data-scramble-label="05 / PROCESS">05 / Process</span>
+            <h2 class="caption-title" data-split-heading="true">From memory layout to motion</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="hearth-process-btn">Capabilities &amp; Process</button>
+            <button type="button" class="pill-btn" id="hearth-phonograph-btn">Play Vinyl</button>
           </div>
         </div>
       </section>
@@ -111,8 +141,8 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--bar" data-chapter="gallery" aria-label="Gallery Wall">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">06 / Gallery</span>
-            <h2 class="caption-title">Click any painting for the unfiltered original</h2>
+            <span class="caption-eyebrow" data-scramble-label="06 / GALLERY">06 / Gallery</span>
+            <h2 class="caption-title" data-split-heading="true">Click any painting for the unfiltered original</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn" id="gallery-next-btn">Night Sky →</button>
@@ -124,8 +154,8 @@ export class ChaptersOverlay {
       <section class="chapter-panel chapter-panel--bar" data-chapter="finale" aria-label="Night Sky Finale">
         <div class="caption-bar liquid-glass-card">
           <div class="caption-bar-copy">
-            <span class="caption-eyebrow">07 / Night Sky</span>
-            <h2 class="caption-title">Stay a while under the pines</h2>
+            <span class="caption-eyebrow" data-scramble-label="07 / NIGHT SKY">07 / Night Sky</span>
+            <h2 class="caption-title" data-split-heading="true">Stay a while under the pines</h2>
           </div>
           <div class="caption-bar-actions">
             <button type="button" class="pill-btn pill-btn--accent" id="finale-contact-btn">Get in Touch</button>
@@ -143,11 +173,16 @@ export class ChaptersOverlay {
     root.querySelector('#hero-scroll-cue')?.addEventListener('click', () => {
       actions.onScrollTo(CHAPTERS[1]!.anchor);
     });
+    root.querySelector('#hero-enter-sound')?.addEventListener('click', () => {
+      actions.onEnterWithSound();
+      actions.onScrollTo(CHAPTERS[1]!.anchor);
+    });
     root.querySelector('#porch-contact-btn')?.addEventListener('click', actions.onOpenContact);
     root.querySelector('#porch-copy-email')?.addEventListener('click', actions.onCopyEmail);
     root.querySelector('#desk-blog-btn')?.addEventListener('click', actions.onOpenBlog);
     root.querySelector('#desk-resume-btn')?.addEventListener('click', actions.onResumeClick);
     root.querySelector('#hearth-process-btn')?.addEventListener('click', actions.onOpenProcess);
+    root.querySelector('#hearth-phonograph-btn')?.addEventListener('click', actions.onOpenPhonograph);
     root.querySelector('#gallery-next-btn')?.addEventListener('click', () => actions.onScrollTo(CHAPTERS[6]!.anchor));
     root.querySelector('#finale-contact-btn')?.addEventListener('click', actions.onOpenContact);
     root.querySelector('#finale-top-btn')?.addEventListener('click', () => actions.onScrollTo(0));
@@ -160,7 +195,49 @@ export class ChaptersOverlay {
     }
   }
 
+  private playArrivalBeat(chapterId: ChapterId, panel: HTMLElement): void {
+    if (this.reducedMotion) return;
+    // Revert previous SplitText safely so DOM stays clean across revisits
+    if (this.activeSplit) {
+      this.activeSplit.revert();
+      this.activeSplit = null;
+    }
+
+    const labelEl = panel.querySelector<HTMLElement>('[data-scramble-label]');
+    if (labelEl) {
+      const finalText = labelEl.dataset.scrambleLabel ?? labelEl.textContent ?? '';
+      gsap.fromTo(
+        labelEl,
+        { scrambleText: { text: finalText, chars: '0123456789/·_', speed: 0.65 } },
+        { duration: 0.28, scrambleText: { text: finalText, chars: '0123456789/·_', speed: 0.65 }, overwrite: 'auto' }
+      );
+    }
+
+    const headingEl = panel.querySelector<HTMLElement>('[data-split-heading]');
+    if (headingEl && chapterId !== 'approach') {
+      try {
+        this.activeSplit = SplitText.create(headingEl, {
+          type: 'lines',
+          mask: 'lines',
+          autoSplit: true,
+        });
+        gsap.from(this.activeSplit.lines, {
+          yPercent: 105,
+          opacity: 0,
+          duration: 0.42,
+          stagger: 0.05,
+          ease: 'power3.out',
+          clearProps: 'transform,opacity',
+        });
+      } catch {
+        // Fallback silently if fonts haven't settled yet
+      }
+    }
+  }
+
   public update(progress: number): void {
+    let dominant: { id: ChapterId; opacity: number; panel: HTMLElement } | null = null;
+
     for (const ch of CHAPTERS) {
       const panel = this.panels.get(ch.id);
       if (!panel) continue;
@@ -176,6 +253,26 @@ export class ChaptersOverlay {
       const interactive = opacity > 0.45;
       panel.classList.toggle('is-interactive', interactive);
       panel.setAttribute('aria-hidden', interactive ? 'false' : 'true');
+
+      if (!dominant || opacity > dominant.opacity) {
+        dominant = { id: ch.id, opacity, panel };
+      }
+    }
+
+    if (dominant && dominant.opacity > 0.65 && dominant.id !== this.lastArrivedChapter) {
+      this.lastArrivedChapter = dominant.id;
+      this.playArrivalBeat(dominant.id, dominant.panel);
+    }
+
+    if (this.guidancePill) {
+      const showDockGuidance = dominant && dominant.id !== 'approach' && dominant.opacity > 0.35;
+      this.guidancePill.hidden = !showDockGuidance;
+      if (showDockGuidance && dominant) {
+        const text = CHAPTER_GUIDANCE[dominant.id];
+        if (this.guidancePill.textContent !== text) {
+          this.guidancePill.textContent = text;
+        }
+      }
     }
   }
 }

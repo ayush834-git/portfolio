@@ -8,6 +8,7 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  setSize?: (width: number, height: number) => void;
   destroy: () => void;
 }
 
@@ -185,6 +186,7 @@ export class PhonographPlayer {
     this.notify();
 
     if (this.ready && this.player) {
+      this.syncEmbedDimensions();
       try {
         this.player.playVideo();
       } catch {
@@ -192,6 +194,25 @@ export class PhonographPlayer {
       }
     } else {
       void this.ensurePlayerLoaded();
+    }
+  }
+
+  private syncEmbedDimensions(): void {
+    const wrap = this.root.querySelector<HTMLElement>('.sleeve-frame-wrap');
+    const iframe = this.root.querySelector<HTMLIFrameElement>('iframe');
+    const targetW = Math.max(240, Math.round(wrap?.clientWidth || 260));
+    if (iframe) {
+      iframe.setAttribute('width', String(targetW));
+      iframe.setAttribute('height', '200');
+      iframe.style.width = '100%';
+      iframe.style.height = '200px';
+      iframe.style.minWidth = '240px';
+      iframe.style.display = 'block';
+    }
+    try {
+      this.player?.setSize?.(targetW, 200);
+    } catch {
+      // Ignore
     }
   }
 
@@ -281,6 +302,7 @@ export class PhonographPlayer {
           this.ready = true;
           this.loading = false;
           this.setHint('');
+          this.syncEmbedDimensions();
           if (this.wantsPlay && this.isOpen) {
             try {
               this.player?.playVideo();

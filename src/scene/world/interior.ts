@@ -56,7 +56,11 @@ export type InteractablePayload =
   | { kind: 'resume'; label: string }
   | { kind: 'gallery'; item: GalleryItem; label: string }
   | { kind: 'contact'; label: string }
-  | { kind: 'phonograph'; label: string };
+  | { kind: 'phonograph'; label: string }
+  | { kind: 'watch'; label: string }
+  | { kind: 'fireplace'; label: string }
+  | { kind: 'lantern'; label: string }
+  | { kind: 'moon'; label: string };
 
 export interface InteriorInteractable {
   mesh: Object3D;
@@ -69,6 +73,7 @@ export interface InteriorRig {
   interactables: InteriorInteractable[];
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
+  stokeFireplace: () => void;
   captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => void;
   update: (
     time: number,
@@ -1328,6 +1333,29 @@ export function buildInterior(
     fbLogs.setMatrixAt(i, fbDummy.matrix);
   }
   fbLogs.instanceMatrix.needsUpdate = true;
+
+  // Clickable fireplace logs curiosity hitbox + stoke flare state
+  let stokeEnergy = 0;
+  let logsHovered = false;
+  const stokeFireplace = () => {
+    stokeEnergy = 1.0;
+    for (let i = 0; i < fbSparkCount; i++) {
+      fbSparkLife[i] = (i / fbSparkCount) * 0.25;
+    }
+  };
+  const logHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  disposableMaterials.push(logHitMat);
+  const logHitMesh = new Mesh(new BoxGeometry(0.68, 0.44, 0.72), logHitMat);
+  logHitMesh.position.set(fbCenter.x + 0.04, fbCenter.y + 0.2, fbCenter.z);
+  logHitMesh.name = 'fireplace-logs-hitbox';
+  group.add(logHitMesh);
+  interactables.push({
+    mesh: logHitMesh,
+    payload: { kind: 'fireplace', label: 'Fireplace Logs · Stoke Fire' },
+    setHover: (h) => {
+      logsHovered = h;
+    },
+  });
   group.add(fbLogs);
 
   // Scaled-down bonfire.ts procedural flame shader (~16 AdditiveBlending particles, gl_PointSize capped)
@@ -1823,9 +1851,51 @@ export function buildInterior(
       },
     });
 
-    // vintage_pocket_watch cleanly visible in the foreground between journal and resume folio
+    // vintage_pocket_watch with live local-time hour & minute hands + clickable curiosity hitbox!
+    let watchHourPivot: Group | null = null;
+    let watchMinPivot: Group | null = null;
     if (pocketWatchGlb) {
-      placeOnTable(pocketWatchGlb, 0.088, tCenter.x - 0.25, tCenter.z + 0.09, -Math.PI * 0.56, 0.002);
+      const wb = placeOnTable(pocketWatchGlb, 0.088, tCenter.x - 0.25, tCenter.z + 0.09, -Math.PI * 0.56, 0.002);
+      const wc = wb.getCenter(new Vector3());
+      // Crisp ivory clock hands mounted right at front face of pocket watch dial
+      const handMat = new MeshBasicMaterial({ color: '#f6ebda' });
+      const pinMat = new MeshBasicMaterial({ color: '#e2b25e' });
+      disposableMaterials.push(handMat, pinMat);
+      const handsAnchor = new Group();
+      handsAnchor.position.set(wc.x - 0.025, wc.y + 0.004, wc.z + 0.005);
+      handsAnchor.rotation.y = -Math.PI / 2;
+      const pin = new Mesh(new CylinderGeometry(0.0028, 0.0028, 0.004, 10), pinMat);
+      pin.rotation.x = Math.PI / 2;
+      handsAnchor.add(pin);
+      watchHourPivot = new Group();
+      const hBar = new Mesh(new BoxGeometry(0.0032, 0.0155, 0.0022), handMat);
+      hBar.position.y = 0.0068;
+      watchHourPivot.add(hBar);
+      watchMinPivot = new Group();
+      const mBar = new Mesh(new BoxGeometry(0.002, 0.0225, 0.0022), handMat);
+      mBar.position.y = 0.01;
+      watchMinPivot.add(mBar);
+      handsAnchor.add(watchHourPivot, watchMinPivot);
+      group.add(handsAnchor);
+
+      const watchHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+      disposableMaterials.push(watchHitMat);
+      const watchHit = new Mesh(new SphereGeometry(0.085, 8, 8), watchHitMat);
+      watchHit.position.copy(wc);
+      watchHit.name = 'pocket-watch-hitbox';
+      group.add(watchHit);
+      const watchGlow = new PointLight(0xffb868, 0, 0.55, 2.0);
+      watchGlow.position.set(wc.x - 0.08, wc.y + 0.08, wc.z);
+      group.add(watchGlow);
+      interactables.push({
+        mesh: watchHit,
+        payload: { kind: 'watch', label: 'Pocket Watch · Sync Time' },
+        setHover: (h) => {
+          watchGlow.intensity = h ? 0.55 : 0;
+        },
+      });
+      watchHourHandRef = watchHourPivot;
+      watchMinHandRef = watchMinPivot;
     }
 
     // Brass-Clipped Resume Folio — cleanly separated beside journal & pocket watch
@@ -2139,6 +2209,8 @@ export function buildInterior(
   };
 
   const phonograph = buildVintagePhonograph(walnutMat);
+  let watchHourHandRef: Group | null = null;
+  let watchMinHandRef: Group | null = null;
 
   const GLASS_MOOD_PRESETS: Record<MoodPresetId, { refl: number; frost: number }> = {
     night: { refl: 0.28, frost: 0.3 },
@@ -2154,6 +2226,16 @@ export function buildInterior(
     playback?: PhonographPlaybackState
   ) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
+    if (stokeEnergy > 0) stokeEnergy = Math.max(0, stokeEnergy - safeDt * 0.58);
+
+    // Drive live local-time pocket watch hands from real Date() clock
+    if (watchHourHandRef && watchMinHandRef) {
+      const nowDate = new Date();
+      const mins = nowDate.getMinutes() + nowDate.getSeconds() / 60;
+      const hrs = (nowDate.getHours() % 12) + mins / 60;
+      watchHourHandRef.rotation.z = -(hrs / 12) * Math.PI * 2;
+      watchMinHandRef.rotation.z = -(mins / 60) * Math.PI * 2;
+    }
 
     // Tint detailed 13-tier Douglas-fir silhouettes subtly with mood horizon (dark needle silhouettes)
     pineNeedleMat.color.setRGB(
@@ -2169,22 +2251,23 @@ export function buildInterior(
       phonograph.updatePlayback(safeDt, playback);
     }
 
-    // Warm open-hearth firebox flicker + flames + 10 rising sparks
+    // Warm open-hearth firebox flicker + stoke burst + flames + 10 rising sparks
     const flicker = computeBonfireFlicker(time, 1.0);
-    hearthLight.intensity = (4.2 + mood.lanternIntensity * 0.55) * flicker;
-    charLogMat.emissiveIntensity = 0.05 + flicker * 0.11;
+    const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
+    hearthLight.intensity = (4.2 + mood.lanternIntensity * 0.55) * flicker * stokeBoost;
+    charLogMat.emissiveIntensity = (0.05 + flicker * 0.11) * (1.0 + stokeEnergy * 2.2);
     fireboxEmberMat.uniforms.uTime!.value = time;
     fbFlameMat.uniforms.uTime!.value = time;
     const fbSparkPosAttr = fbSparkGeo.attributes.position as BufferAttribute;
     for (let i = 0; i < fbSparkCount; i++) {
-      let life = fbSparkLife[i]! + safeDt * (0.42 + (i % 3) * 0.14);
+      let life = fbSparkLife[i]! + safeDt * ((0.42 + (i % 3) * 0.14) * (1.0 + stokeEnergy * 1.4));
       if (life >= 1) life -= 1;
       fbSparkLife[i] = life;
       fbSparkPosAttr.setXYZ(
         i,
-        fbCenter.x + Math.sin(time * 3.1 + i * 2.1) * 0.08,
-        fbCenter.y + 0.12 + life * 0.68,
-        fbCenter.z + Math.cos(time * 2.7 + i * 1.7) * 0.14
+        fbCenter.x + Math.sin(time * 3.1 + i * 2.1) * (0.08 + stokeEnergy * 0.1),
+        fbCenter.y + 0.12 + life * (0.68 + stokeEnergy * 0.52),
+        fbCenter.z + Math.cos(time * 2.7 + i * 1.7) * (0.14 + stokeEnergy * 0.12)
       );
     }
     fbSparkPosAttr.needsUpdate = true;
@@ -2253,5 +2336,5 @@ export function buildInterior(
     phonograph.dispose();
   };
 
-  return { group, interactables, ready, setQuality, captureReflectionProbe, update, dispose };
+  return { group, interactables, ready, setQuality, stokeFireplace, captureReflectionProbe, update, dispose };
 }

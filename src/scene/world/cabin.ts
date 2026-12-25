@@ -46,6 +46,8 @@ export interface CabinRig {
   lanternWorld: Vector3;
   pushInWindowWorld: Vector3;
   nameplate: PorchNameplateHook;
+  lanternHit: PorchNameplateHook;
+  toggleLanternBoost: () => boolean;
   setDoorOpenFactor: (factor: number) => void;
   setQuality: (cfg: QualityTierConfig) => void;
   ready: Promise<void>;
@@ -1239,6 +1241,25 @@ export function buildCabin(
   lanternLight.castShadow = false;
   lanternPivot.add(lanternLight);
 
+  const lanternHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const lanternHitMesh = new Mesh(new SphereGeometry(0.38, 10, 10), lanternHitMat);
+  lanternHitMesh.position.set(0, -0.7, 0);
+  lanternHitMesh.name = 'porch-lantern-hitbox';
+  lanternPivot.add(lanternHitMesh);
+
+  let lanternBoosted = false;
+  let lanternHovered = false;
+  const toggleLanternBoost = () => {
+    lanternBoosted = !lanternBoosted;
+    return lanternBoosted;
+  };
+  const lanternHit: PorchNameplateHook = {
+    mesh: lanternHitMesh,
+    setHover: (h) => {
+      lanternHovered = h;
+    },
+  };
+
   anchorGroup.add(lanternPivot);
 
   // 10. Porch Storytelling Props: Adirondack Chair, Low Side Table + Ceramic Mug, Stacked Firewood Rack!
@@ -1667,11 +1688,16 @@ export function buildCabin(
     lanternPivot.rotation.x = Math.cos(time * 0.92) * 0.018;
 
     const flicker = 0.92 + 0.08 * Math.sin(time * 5.8) * Math.sin(time * 2.9 + 1.1);
+    const boostFlicker = lanternBoosted
+      ? 1.45 + 0.22 * Math.sin(time * 16.5) * Math.cos(time * 7.2)
+      : lanternHovered
+        ? 1.18
+        : 1.0;
     // Warm amber bounce on underside porch rafters matching golden-hour mood
-    lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker;
+    lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker;
     doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker;
 
-    const glowScale = 0.5 + mood.lanternIntensity * 0.72;
+    const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
     wedgeMat.opacity = Math.min(0.45, mood.doorLightIntensity * 0.062 + doorSwingOpen * 0.24);
 
@@ -1714,7 +1740,8 @@ export function buildCabin(
     contactTex.dispose();
     contactMat.dispose();
     contactGeo.dispose();
+    lanternHitMat.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, pushInWindowWorld, nameplate, setDoorOpenFactor, setQuality, ready, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, pushInWindowWorld, nameplate, lanternHit, toggleLanternBoost, setDoorOpenFactor, setQuality, ready, update, dispose };
 }

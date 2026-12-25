@@ -72,6 +72,9 @@ export interface ExperienceController {
   getQualityPreference: () => QualityPreference;
   focusWallFrame: (wall: 'craft' | 'gallery' | null, index?: number) => void;
   setTouchMoveInput: (dir: 'forward' | 'back' | 'left' | 'right', active: boolean) => void;
+  toggleLanternBoost: () => boolean;
+  stokeFireplace: () => void;
+  triggerWishMeteor: () => void;
   toggleZone: () => void;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
@@ -81,6 +84,7 @@ export interface ExperienceController {
 export interface ExperienceCallbacks {
   onInteract?: (payload: InteractablePayload) => void;
   onHoverProp?: (microLabel: string | null) => void;
+  onZoneChange?: (zone: ExploreZone) => void;
   onExploreModeChange?: (exploring: boolean) => void;
   onExploreDragChange?: (dragging: boolean) => void;
   onQualityDowngrade?: (tier: QualityTier) => void;
@@ -169,12 +173,22 @@ export function createCabinExperience(
   const interior = buildInterior(config, textures, maxAniso);
   interiorGroup.add(interior.group);
 
-  // Unified interactive raycast registry (exterior porch plaque + interior 4 zones)
+  // Unified interactive raycast registry (exterior porch plaque, lantern, moon + interior zones)
   const exteriorInteractables: InteriorInteractable[] = [
     {
       mesh: cabin.nameplate.mesh,
-      payload: { kind: 'contact', label: 'Porch Nameplate · Contact' },
+      payload: { kind: 'contact', label: 'Porch Nameplate · Connect' },
       setHover: (h) => cabin.nameplate.setHover(h),
+    },
+    {
+      mesh: cabin.lanternHit.mesh,
+      payload: { kind: 'lantern', label: 'Porch Lantern · Flicker' },
+      setHover: (h) => cabin.lanternHit.setHover(h),
+    },
+    {
+      mesh: atmosphere.moonHitMesh,
+      payload: { kind: 'moon', label: 'Moon · Wish' },
+      setHover: () => {},
     },
   ];
 
@@ -242,11 +256,28 @@ export function createCabinExperience(
   syncDomMood(activeMoodId);
 
   const getCursorMicroLabel = (payload: InteractablePayload): string => {
-    if (payload.kind === 'blog') return 'READ';
-    if (payload.kind === 'resume') return 'RESUME';
-    if (payload.kind === 'contact') return 'CONTACT';
-    if (payload.kind === 'phonograph') return 'PLAY';
-    return 'INSPECT';
+    switch (payload.kind) {
+      case 'phonograph':
+        return 'PLAY VINYL';
+      case 'blog':
+        return 'OPEN JOURNAL';
+      case 'resume':
+        return 'VIEW RESUME';
+      case 'watch':
+        return 'SYNC TIME';
+      case 'fireplace':
+        return 'STOKE FIRE';
+      case 'lantern':
+        return 'FLICKER';
+      case 'moon':
+        return 'WISH';
+      case 'contact':
+        return 'CONNECT';
+      case 'project':
+      case 'gallery':
+      default:
+        return 'INSPECT';
+    }
   };
 
   const clearHover = () => {
@@ -280,6 +311,7 @@ export function createCabinExperience(
     }
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     sceneRenderer.requestShadowUpdate();
+    cb.onZoneChange?.(zone);
   };
 
   const toggleZone = () => {
@@ -936,6 +968,9 @@ export function createCabinExperience(
     getQualityPreference: () => qualityController.getPreference(),
     focusWallFrame,
     setTouchMoveInput: (dir, active) => exploreController.setTouchMoveInput(dir, active),
+    toggleLanternBoost: () => cabin.toggleLanternBoost(),
+    stokeFireplace: () => interior.stokeFireplace(),
+    triggerWishMeteor: () => atmosphere.triggerWishMeteor(),
     toggleZone,
     toggleExploreMode: () => exploreController.toggleMode(),
     getExploreMode: () => exploreController.getMode(),

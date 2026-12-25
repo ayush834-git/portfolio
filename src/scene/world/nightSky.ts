@@ -10,6 +10,7 @@ import {
   LineBasicMaterial,
   LineSegments,
   Mesh,
+  MeshBasicMaterial,
   Points,
   RepeatWrapping,
   ShaderMaterial,
@@ -23,8 +24,10 @@ import type { QualityTierConfig } from '../qualityTier.ts';
 
 export interface NightSkyRig {
   group: Group;
+  moonHitMesh: Mesh;
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
+  triggerWishMeteor: () => void;
   update: (time: number, dt: number, mood: MoodState, dpr: number) => void;
   dispose: () => void;
 }
@@ -373,6 +376,14 @@ export function buildNightSky(): NightSkyRig {
   meteorsLine.frustumCulled = false;
   group.add(meteorsLine);
 
+  // Invisible raycast sphere centered on the Moon disc for the "WISH" curiosity
+  const moonHitGeo = new SphereGeometry(18, 12, 12);
+  const moonHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const moonHitMesh = new Mesh(moonHitGeo, moonHitMat);
+  moonHitMesh.position.copy(moonDir).multiplyScalar(140);
+  moonHitMesh.name = 'moon-wish-hitbox';
+  group.add(moonHitMesh);
+
   const meteors: MeteorState[] = Array.from({ length: METEOR_SLOTS }, (_, i) => ({
     active: false,
     age: 0,
@@ -418,6 +429,19 @@ export function buildNightSky(): NightSkyRig {
   const mPosAttr = meteorGeo.attributes.position as BufferAttribute;
   const mColAttr = meteorGeo.attributes.color as BufferAttribute;
   let allowCirrusAndMeteors = true;
+  let wishActiveBoost = 0;
+
+  const triggerWishMeteor = () => {
+    const m = meteors[0]!;
+    // Launch a slow, luminous streak arcing dramatically across Stop 07 night sky near the moon
+    m.origin.set(62, 118, 38);
+    m.dir.set(-0.78, -0.34, 0.52).normalize();
+    m.age = 0;
+    m.duration = 2.05;
+    m.length = 28;
+    m.active = true;
+    wishActiveBoost = 1.0;
+  };
 
   const setQuality = (cfg: QualityTierConfig) => {
     const count = Math.max(200, Math.min(STAR_COUNT, cfg.starCount));
@@ -437,7 +461,7 @@ export function buildNightSky(): NightSkyRig {
 
     domeMesh.visible = showNight;
     stars.visible = showNight;
-    meteorsLine.visible = showNight && allowCirrusAndMeteors && nightVis > 0.5;
+    meteorsLine.visible = showNight && (allowCirrusAndMeteors || wishActiveBoost > 0.01) && nightVis > 0.3;
 
     if (!showNight) return;
 
@@ -486,17 +510,18 @@ export function buildNightSky(): NightSkyRig {
         const life = m.age / m.duration;
         if (life >= 1.0) {
           m.active = false;
+          if (i === 0) wishActiveBoost = 0;
           m.cooldown = 6.0 + rng() * 6.0;
           mColAttr.setXYZ(v0, 0, 0, 0);
           mColAttr.setXYZ(v0 + 1, 0, 0, 0);
           continue;
         }
-        const travel = life * 36.0;
+        const travel = life * (i === 0 && wishActiveBoost > 0.5 ? 64.0 : 36.0);
         const hx = m.origin.x + m.dir.x * travel;
         const hy = m.origin.y + m.dir.y * travel;
         const hz = m.origin.z + m.dir.z * travel;
         const tailLen = m.length * Math.sin(life * Math.PI);
-        const env = Math.sin(life * Math.PI) * nightVis;
+        const env = Math.sin(life * Math.PI) * nightVis * (i === 0 && wishActiveBoost > 0.5 ? 1.8 : 1.0);
         mPosAttr.setXYZ(v0, hx - m.dir.x * tailLen, hy - m.dir.y * tailLen, hz - m.dir.z * tailLen);
         mPosAttr.setXYZ(v0 + 1, hx, hy, hz);
         mColAttr.setXYZ(v0, 0.0, 0.0, 0.0);
@@ -514,9 +539,11 @@ export function buildNightSky(): NightSkyRig {
     starMat.dispose();
     meteorGeo.dispose();
     meteorMat.dispose();
+    moonHitGeo.dispose();
+    moonHitMat.dispose();
     for (const tex of loadedTextures) tex?.dispose();
     loadedTextures = [];
   };
 
-  return { group, ready, setQuality, update, dispose };
+  return { group, moonHitMesh, ready, setQuality, triggerWishMeteor, update, dispose };
 }

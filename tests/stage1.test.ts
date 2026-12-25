@@ -409,3 +409,39 @@ describe('phonograph & compliant YouTube player', () => {
     expect(atmSrc).not.toMatch(/extRainMesh/);
   });
 });
+
+describe('Step 3 guidance, soothing ambience, curiosities & sleeve sizing', () => {
+  it('wires SplitText + ScrambleTextPlugin, CabinAmbience, 4 curiosities, and full-width mobile iframe', () => {
+    const root = path.resolve(__dirname, '..');
+    const overlaySrc = fs.readFileSync(path.join(root, 'src/ui/ChaptersOverlay.ts'), 'utf8');
+    const ambienceSrc = fs.readFileSync(path.join(root, 'src/audio/cabinAmbience.ts'), 'utf8');
+    const expSrc = fs.readFileSync(path.join(root, 'src/scene/experience.ts'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(root, 'src/styles/main.css'), 'utf8');
+
+    expect(overlaySrc).toContain('SplitText');
+    expect(overlaySrc).toContain('ScrambleTextPlugin');
+    expect(overlaySrc).toContain('Enter with Sound');
+    expect(overlaySrc).toContain('Click the brass phonograph for YouTube music');
+    expect(overlaySrc).toContain('Click the moon to launch a shooting star');
+
+    expect(ambienceSrc).toContain('Dmaj9');
+    expect(ambienceSrc).toContain('setYouTubeActive');
+    expect(ambienceSrc).toContain('playStokePop');
+    expect(ambienceSrc).toContain('./audio/cabin-ambient.mp3');
+
+    for (const label of [
+      'PLAY VINYL',
+      'OPEN JOURNAL',
+      'VIEW RESUME',
+      'SYNC TIME',
+      'STOKE FIRE',
+      'FLICKER',
+      'WISH',
+      'CONNECT',
+    ]) {
+      expect(expSrc).toContain(`'${label}'`);
+    }
+    expect(cssSrc).toContain('min-width: 240px');
+    expect(cssSrc).toContain('var(--mx, 50%) var(--my, 50%)');
+  });
+});

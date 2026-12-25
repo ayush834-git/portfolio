@@ -72,9 +72,10 @@ export class CabinCursor {
     if (explicit) return explicit;
     const id = interactive.id;
     const text = (interactive.textContent ?? '').trim().toUpperCase();
-    if (id.includes('resume') || text.includes('RESUME')) return 'RESUME';
-    if (id.includes('blog') || id.includes('journal') || text.includes('JOURNAL')) return 'READ';
-    if (id.includes('contact') || text.includes('CONTACT') || text.includes('TOUCH')) return 'CONTACT';
+    if (id.includes('resume') || text.includes('RESUME')) return 'VIEW RESUME';
+    if (id.includes('blog') || id.includes('journal') || text.includes('JOURNAL')) return 'OPEN JOURNAL';
+    if (id.includes('contact') || text.includes('CONTACT') || text.includes('TOUCH')) return 'CONNECT';
+    if (text.includes('VINYL') || id.includes('phonograph')) return 'PLAY VINYL';
     if (interactive.matches('[data-project-id]') || id.includes('process')) return 'OPEN';
     return 'OPEN';
   }
@@ -153,7 +154,7 @@ export class CabinCursor {
     this.ringX += (this.targetX - this.ringX) * ease;
     this.ringY += (this.targetY - this.ringY) * ease;
     this.ring.style.transform = `translate3d(${this.ringX.toFixed(1)}px, ${this.ringY.toFixed(1)}px, 0) translate(-50%, -50%)`;
-    const labelX = this.ringX > window.innerWidth - 110 ? this.ringX - 76 : this.ringX + 26;
+    const labelX = this.ringX > window.innerWidth - 155 ? this.ringX - 134 : this.ringX + 26;
     this.labelEl.style.transform = `translate3d(${labelX.toFixed(1)}px, ${(this.ringY - 8).toFixed(1)}px, 0)`;
     this.rafId = requestAnimationFrame(this.tick);
   };
