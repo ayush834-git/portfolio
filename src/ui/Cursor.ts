@@ -37,8 +37,12 @@ export class CabinCursor {
 
     this.root.append(this.ring, this.dot, this.labelEl);
 
+    const coarseOrNoHover =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(hover: none), (pointer: coarse)').matches;
     const finePointer =
       typeof window !== 'undefined' &&
+      !coarseOrNoHover &&
       window.matchMedia('(pointer: fine)').matches &&
       window.matchMedia('(hover: hover)').matches;
     this.reducedMotion =

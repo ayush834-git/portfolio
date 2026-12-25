@@ -19,10 +19,12 @@ import {
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 
 export interface NightSkyRig {
   group: Group;
   ready: Promise<void>;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number, dt: number, mood: MoodState, dpr: number) => void;
   dispose: () => void;
 }
@@ -129,6 +131,7 @@ export function buildNightSky(): NightSkyRig {
       uCirrusMap: { value: null },
       uHasMilkyWay: { value: 0.0 },
       uHasCirrus: { value: 0.0 },
+      uEnableCirrus: { value: 1.0 },
       uNightVis: { value: 1.0 },
       uZenith: { value: new Color('#02050d') },
       uHorizon: { value: new Color('#111829') },
@@ -151,6 +154,7 @@ export function buildNightSky(): NightSkyRig {
       uniform sampler2D uCirrusMap;
       uniform float uHasMilkyWay;
       uniform float uHasCirrus;
+      uniform float uEnableCirrus;
       uniform float uNightVis;
       uniform vec3 uZenith;
       uniform vec3 uHorizon;
@@ -218,7 +222,7 @@ export function buildNightSky(): NightSkyRig {
         }
 
         // 2-tap drifting night cirrus wisps (smoothly faded near zenith to avoid radial pole pinch)
-        if (uHasCirrus > 0.5 && d.y > 0.03) {
+        if (uHasCirrus > 0.5 && uEnableCirrus > 0.5 && d.y > 0.03) {
           vec2 cuv = d.xz / (d.y + 0.36);
           float c1 = texture2D(uCirrusMap, cuv * 0.38 + uWindA).r;
           float c2 = texture2D(uCirrusMap, cuv * 0.74 - uWindB + vec2(0.37, 0.61)).r;
@@ -288,6 +292,7 @@ export function buildNightSky(): NightSkyRig {
       uDpr: { value: 1.0 },
       uCirrusMap: { value: null },
       uHasCirrus: { value: 0.0 },
+      uEnableCirrus: { value: 1.0 },
       uWindA: { value: new Vector3(0, 0, 0) },
       uWindB: { value: new Vector3(0, 0, 0) },
     },
@@ -299,6 +304,7 @@ export function buildNightSky(): NightSkyRig {
       uniform float uDpr;
       uniform sampler2D uCirrusMap;
       uniform float uHasCirrus;
+      uniform float uEnableCirrus;
       uniform vec2 uWindA;
       uniform vec2 uWindB;
       varying vec3 vColor;
@@ -310,7 +316,7 @@ export function buildNightSky(): NightSkyRig {
         float horizonFade = smoothstep(0.04, 0.2, d.y);
 
         float cloudOcc = 1.0;
-        if (uHasCirrus > 0.5 && d.y > 0.03 && d.y < 0.88) {
+        if (uHasCirrus > 0.5 && uEnableCirrus > 0.5 && d.y > 0.03 && d.y < 0.88) {
           vec2 cuv = d.xz / (d.y + 0.36);
           float c1 = texture2D(uCirrusMap, cuv * 0.38 + uWindA).r;
           float c2 = texture2D(uCirrusMap, cuv * 0.74 - uWindB + vec2(0.37, 0.61)).r;
@@ -411,6 +417,18 @@ export function buildNightSky(): NightSkyRig {
 
   const mPosAttr = meteorGeo.attributes.position as BufferAttribute;
   const mColAttr = meteorGeo.attributes.color as BufferAttribute;
+  let allowCirrusAndMeteors = true;
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    const count = Math.max(200, Math.min(STAR_COUNT, cfg.starCount));
+    starGeo.setDrawRange(0, count);
+    allowCirrusAndMeteors = cfg.enableCirrusAndMeteors;
+    domeMat.uniforms.uEnableCirrus!.value = allowCirrusAndMeteors ? 1.0 : 0.0;
+    starMat.uniforms.uEnableCirrus!.value = allowCirrusAndMeteors ? 1.0 : 0.0;
+    if (!allowCirrusAndMeteors) {
+      meteorsLine.visible = false;
+    }
+  };
 
   const update = (time: number, dt: number, mood: MoodState, dpr: number) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
@@ -419,7 +437,7 @@ export function buildNightSky(): NightSkyRig {
 
     domeMesh.visible = showNight;
     stars.visible = showNight;
-    meteorsLine.visible = showNight && nightVis > 0.5;
+    meteorsLine.visible = showNight && allowCirrusAndMeteors && nightVis > 0.5;
 
     if (!showNight) return;
 
@@ -500,5 +518,5 @@ export function buildNightSky(): NightSkyRig {
     loadedTextures = [];
   };
 
-  return { group, ready, update, dispose };
+  return { group, ready, setQuality, update, dispose };
 }

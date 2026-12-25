@@ -33,6 +33,7 @@ import { GALLERY_ITEMS, type GalleryItem } from '../../config/gallery.ts';
 import type { PortfolioConfig, ProjectItem } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUv, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodState } from '../mood.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { computeBonfireFlicker } from './bonfire.ts';
 import { buildDroopingConiferFoliageGeometry } from './forest.ts';
@@ -54,6 +55,7 @@ export interface InteriorRig {
   group: Group;
   interactables: InteriorInteractable[];
   ready: Promise<void>;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number, dt: number, mood: MoodState) => void;
   dispose: () => void;
 }
@@ -578,7 +580,7 @@ export function buildInterior(
   const ironMat = new MeshStandardMaterial({ color: '#1b1d20', roughness: 0.42, metalness: 0.82 });
   const lacquerMat = new MeshStandardMaterial({ color: '#261412', roughness: 0.25, metalness: 0.15 });
   const creamPageMat = new MeshStandardMaterial({ color: '#ebe0cb', roughness: 0.88, metalness: 0.0 });
-  const logEndMat = new MeshStandardMaterial({ color: '#c49b6c', roughness: 0.88 });
+  const logEndMat = new MeshStandardMaterial({ color: '#6b4e33', roughness: 0.96 });
   const pineNeedleMat = new MeshBasicMaterial({
     map: textures.pineBough,
     alphaTest: 0.42,
@@ -1358,6 +1360,49 @@ export function buildInterior(
   bounceLight.position.set(0.3, 2.65, 0.2);
   group.add(bounceLight);
 
+  // Baked radial-gradient contact shadows for Lite tier (no shadow maps)
+  const csCanvas = document.createElement('canvas');
+  csCanvas.width = 128;
+  csCanvas.height = 128;
+  const csCtx = csCanvas.getContext('2d')!;
+  const csGrad = csCtx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  csGrad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
+  csGrad.addColorStop(0.55, 'rgba(0, 0, 0, 0.26)');
+  csGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  csCtx.fillStyle = csGrad;
+  csCtx.fillRect(0, 0, 128, 128);
+  const contactTex = new CanvasTexture(csCanvas);
+  disposableTextures.push(contactTex);
+  const contactMat = new MeshBasicMaterial({
+    map: contactTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.78,
+  });
+  disposableMaterials.push(contactMat);
+  const contactGeo = new PlaneGeometry(1, 1);
+  contactGeo.rotateX(-Math.PI / 2);
+  const contactShadowGroup = new Group();
+  contactShadowGroup.name = 'interior-lite-contact-shadows';
+  contactShadowGroup.visible = false;
+  const addContactShadow = (x: number, y: number, z: number, sx: number, sz: number) => {
+    const plane = new Mesh(contactGeo, contactMat);
+    plane.position.set(x, y + 0.004, z);
+    plane.scale.set(sx, 1, sz);
+    contactShadowGroup.add(plane);
+  };
+  // Grounded furniture & plants (y + 0.004 above floor / rug)
+  addContactShadow(-0.92, 0.012, -0.55, 1.38, 2.55); // sofa_03
+  addContactShadow(-2.18, 0.012, -0.55, 1.24, 1.24); // coffee_table_round_01
+  addContactShadow(-2.68, 0.012, 1.05, 1.12, 1.12); // mid_century_lounge_chair
+  addContactShadow(3.72, 0.0, 0.3, 1.32, 2.6); // wooden_table_02 desk
+  addContactShadow(2.94, 0.0, -0.78, 0.68, 0.68); // study chair
+  addContactShadow(-4.1, 0.0, 1.68, 0.72, 1.48); // vintage_cabinet_01
+  addContactShadow(4.02, 0.0, -1.62, 0.64, 0.64); // desk potted plant
+  addContactShadow(-4.04, 0.0, 3.16, 0.64, 0.64); // gallery potted plant
+  addContactShadow(-4.04, 0.0, -1.86, 0.68, 0.78); // firewood cradle
+  group.add(contactShadowGroup);
+
   // ── 9. Async Load of All 16 Poly Haven Interior Props + Gallery Art ──────
   const loadInteriorProps = async () => {
     const loader = await createMeshoptLoader();
@@ -1536,6 +1581,7 @@ export function buildInterior(
       });
       const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.24, tCenter.z - 0.02, -Math.PI * 0.56);
       const lc = lb.getCenter(new Vector3());
+      addContactShadow(lc.x, deskTopY, lc.z, 0.34, 0.34); // desk_lamp_arm_01 tabletop contact shadow
       deskLampLight.intensity = 0.95;
       deskLampLight.position.set(lc.x - 0.22, lb.max.y - 0.04, lc.z + 0.08);
       moteAnchor.set(lc.x - 0.16, deskTopY + 0.02, lc.z + 0.12);
@@ -1852,6 +1898,17 @@ export function buildInterior(
   const steamPosAttr = steamGeo.attributes.position as BufferAttribute;
   const steamLifeAttr = steamGeo.attributes.aLife as BufferAttribute;
   const motePosAttr = moteGeo.attributes.position as BufferAttribute;
+  let allowVolumetrics = true;
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    contactShadowGroup.visible = cfg.useContactShadows;
+    allowVolumetrics = cfg.enableVolumetrics;
+    motePoints.visible = cfg.enableVolumetrics;
+    const fCount = cfg.tier === 'lite' ? 12 : cfg.tier === 'balanced' ? 12 : 16;
+    const sCount = cfg.tier === 'lite' ? 4 : cfg.tier === 'balanced' ? 6 : fbSparkCount;
+    fbFlameGeo.setDrawRange(0, fCount);
+    fbSparkGeo.setDrawRange(0, sCount);
+  };
 
   const update = (time: number, dt: number, mood: MoodState) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
@@ -1909,16 +1966,18 @@ export function buildInterior(
     steamPosAttr.needsUpdate = true;
     steamLifeAttr.needsUpdate = true;
 
-    // ~22 drifting golden dust motes floating inside desk lamp cone
-    for (let i = 0; i < moteCount; i++) {
-      motePosAttr.setXYZ(
-        i,
-        moteAnchor.x + moteBase[i * 3]! + Math.sin(time * 0.55 + i * 1.7) * 0.045,
-        moteAnchor.y + moteBase[i * 3 + 1]! + Math.cos(time * 0.42 + i * 2.1) * 0.035,
-        moteAnchor.z + moteBase[i * 3 + 2]! + Math.sin(time * 0.48 + i * 1.3) * 0.045
-      );
+    // ~22 drifting golden dust motes floating inside desk lamp cone (hidden on Lite tier)
+    if (allowVolumetrics) {
+      for (let i = 0; i < moteCount; i++) {
+        motePosAttr.setXYZ(
+          i,
+          moteAnchor.x + moteBase[i * 3]! + Math.sin(time * 0.55 + i * 1.7) * 0.045,
+          moteAnchor.y + moteBase[i * 3 + 1]! + Math.cos(time * 0.42 + i * 2.1) * 0.035,
+          moteAnchor.z + moteBase[i * 3 + 2]! + Math.sin(time * 0.48 + i * 1.3) * 0.045
+        );
+      }
+      motePosAttr.needsUpdate = true;
     }
-    motePosAttr.needsUpdate = true;
   };
 
   const dispose = () => {
@@ -1944,5 +2003,5 @@ export function buildInterior(
     charLogGeo.dispose();
   };
 
-  return { group, interactables, ready, update, dispose };
+  return { group, interactables, ready, setQuality, update, dispose };
 }

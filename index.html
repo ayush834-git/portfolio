@@ -2,7 +2,7 @@
 <html lang="en" data-mood="night">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="A 3D scroll-driven creative software engineering & CS portfolio set inside a cedar forest cabin — built with Three.js, GLSL shaders, GSAP ScrollTrigger, and Lenis."
@@ -59,10 +59,16 @@
     </div>
 
     <!-- Fixed Editorial HUD -->
+    <div class="mobile-progress-track" aria-hidden="true">
+      <div class="mobile-progress-bar" id="mobile-progress-bar"></div>
+    </div>
     <header class="hud-topbar" id="hud-topbar"></header>
     <nav class="hud-rail" id="hud-rail" aria-label="Scroll chapters"></nav>
     <aside class="hud-telemetry" id="hud-telemetry" aria-hidden="true"></aside>
-    <nav class="hud-mood-dock" id="hud-mood-dock" aria-label="Time of day lighting"></nav>
+    <nav class="hud-mood-dock" id="hud-mood-dock" aria-label="Time of day lighting and quality"></nav>
+    <div class="mobile-frame-strip" id="mobile-frame-strip" hidden aria-label="Wall frames"></div>
+    <div class="mobile-menu-sheet" id="mobile-menu-sheet" hidden></div>
+    <div class="mobile-explore-controls" id="mobile-explore-controls" hidden aria-label="Touch explore controls"></div>
     <aside class="explore-hint" id="explore-hint" hidden>
       <span>Drag</span> to look
       <span class="hud-sep">·</span>
@@ -72,6 +78,16 @@
       <span class="hud-sep">·</span>
       <span>Esc</span> Exit
     </aside>
+
+    <!-- WebGL Context Recovery Overlay -->
+    <div id="context-lost-overlay" class="context-lost-overlay" hidden role="alertdialog" aria-modal="true" aria-labelledby="context-lost-title">
+      <div class="context-lost-card liquid-glass-card">
+        <span class="mono-label">WEBGL RECOVERY</span>
+        <h2 id="context-lost-title" class="drawer-subheading">Restoring 3D cabin...</h2>
+        <p class="body-copy">Your browser reclaimed graphics memory. Waiting to restore automatically.</p>
+        <button type="button" class="btn-primary" id="context-lost-reload">Reload Cabin</button>
+      </div>
+    </div>
 
     <!-- Accessible Scroll-Synced Editorial Overlay -->
     <main id="chapters-root" class="chapters-overlay"></main>

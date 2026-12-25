@@ -15,12 +15,14 @@ import {
 } from 'three';
 import { sampleRailPose } from '../cameraMath.ts';
 import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight, getTrailCenterX } from './terrain.ts';
 
 export interface ForestRig {
   group: Group;
   ready: Promise<void>;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number) => void;
   dispose: () => void;
 }
@@ -292,6 +294,12 @@ export function buildForest(
       );
   };
 
+  // Sort non-hero trees by distance ascending so lowering instance .count trims distant backdrop first
+  // and always preserves the clearing perimeter & hero framing trunks!
+  const heroCount = heroTrunks.length;
+  const fillTrees = trees.slice(heroCount).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  trees.splice(heroCount, fillTrees.length, ...fillTrees);
+
   const trunkMesh = new InstancedMesh(trunkGeo, trunkMat, trees.length);
   trunkMesh.castShadow = true;
   trunkMesh.receiveShadow = true;
@@ -443,6 +451,17 @@ export function buildForest(
   // Fallen mossy log replaced in Phase 3 by real scanned dead_tree_trunk.glb assets in cabin.ts.
   const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => undefined);
 
+  const setQuality = (cfg: QualityTierConfig) => {
+    const keepTrees = Math.max(heroCount + 18, Math.round(trees.length * cfg.treeRatio));
+    trunkMesh.count = Math.min(trees.length, keepTrees);
+    foliageMesh.count = Math.min(trees.length, keepTrees);
+    const keepFerns = Math.max(24, Math.round(fernPositions.length * cfg.treeRatio));
+    ferns.count = Math.min(fernPositions.length, keepFerns);
+    trunkMesh.castShadow = cfg.shadowMapEnabled;
+    foliageMesh.castShadow = cfg.shadowMapEnabled;
+    rockMesh.castShadow = cfg.shadowMapEnabled;
+  };
+
   const update = (time: number) => {
     windUniform.value = time;
   };
@@ -458,5 +477,5 @@ export function buildForest(
     rockPbr.dispose();
   };
 
-  return { group, ready, update, dispose };
+  return { group, ready, setQuality, update, dispose };
 }

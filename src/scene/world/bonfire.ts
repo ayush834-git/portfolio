@@ -21,6 +21,7 @@ import {
   Vector3,
 } from 'three';
 import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 
@@ -30,6 +31,7 @@ export interface BonfireRig {
   ready: Promise<void>;
   /** Replaces fallback ring stones with instanced stones cloned from loaded rock_moss_set_01.glb */
   attachRingStonesFromGlb: (rockGlbRoot: Object3D) => void;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number, dt: number, intensity: number) => void;
   dispose: () => void;
 }
@@ -443,6 +445,19 @@ export function buildBonfire(
   const sparkAttr = sparkGeo.attributes.position as BufferAttribute;
   const smokePosAttr = smokeGeo.attributes.position as BufferAttribute;
   const smokeLifeAttr = smokeGeo.attributes.aLife as BufferAttribute;
+  let smokeDrawCount = SMOKE_COUNT;
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    const fCount = cfg.tier === 'lite' ? 14 : cfg.tier === 'balanced' ? 16 : FLAME_COUNT;
+    const sCount = cfg.tier === 'lite' ? 8 : Math.max(8, Math.round(SPARK_COUNT * cfg.particleRatio));
+    smokeDrawCount = cfg.tier === 'lite' ? 0 : Math.max(4, Math.round(SMOKE_COUNT * cfg.particleRatio));
+    flameGeo.setDrawRange(0, fCount);
+    sparkGeo.setDrawRange(0, sCount);
+    smokeGeo.setDrawRange(0, smokeDrawCount);
+    ashMesh.castShadow = cfg.shadowMapEnabled;
+    ringMesh.castShadow = cfg.shadowMapEnabled;
+    logsMesh.castShadow = cfg.shadowMapEnabled;
+  };
 
   const update = (time: number, dt: number, intensity: number) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
@@ -451,7 +466,7 @@ export function buildBonfire(
 
     flames.visible = active;
     sparks.visible = active;
-    smoke.visible = active;
+    smoke.visible = active && smokeDrawCount > 0;
     emberBed.visible = active;
     groundGlow.visible = active;
 
@@ -534,5 +549,5 @@ export function buildBonfire(
     smokeMat.dispose();
   };
 
-  return { group, worldPos, ready, attachRingStonesFromGlb, update, dispose };
+  return { group, worldPos, ready, attachRingStonesFromGlb, setQuality, update, dispose };
 }

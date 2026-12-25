@@ -11,7 +11,7 @@ import { Hud } from './ui/Hud.ts';
 import { Preloader } from './ui/Preloader.ts';
 import { ProjectDrawer } from './ui/ProjectDrawer.ts';
 
-function showToast(message: string): void {
+function showToast(message: string, durationMs = 2800): void {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = message;
@@ -19,7 +19,7 @@ function showToast(message: string): void {
   window.clearTimeout(Number(el.dataset.timer || '0'));
   const timer = window.setTimeout(() => {
     el.classList.remove('is-visible');
-  }, 2800);
+  }, durationMs);
   el.dataset.timer = String(timer);
 }
 
@@ -117,12 +117,29 @@ function boot(): void {
     }
   };
 
-  const hud = new Hud(
-    PORTFOLIO,
-    navigate,
-    () => experience?.toggleExploreMode(),
-    (moodId) => experience?.setMoodPreset(moodId)
-  );
+  const hud = new Hud(PORTFOLIO, {
+    onNavigate: navigate,
+    onToggleExplore: () => experience?.toggleExploreMode(),
+    onSelectMood: (moodId) => experience?.setMoodPreset(moodId),
+    onSelectQuality: (pref) => {
+      experience?.setQualityPreference(pref);
+      const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
+      showToast(`Quality: ${label}`, 2000);
+    },
+    onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
+    onOpenProject: (project) => {
+      const dummyBtn = document.createElement('button');
+      drawer.open(project, dummyBtn);
+    },
+    onOpenGallery: (item) => modal.openGallery(item, GALLERY_ITEMS),
+    onTouchMove: (dir, active) => experience?.setTouchMoveInput(dir, active),
+    onLockScroll: (locked) => experience?.setScrollLocked(locked),
+  });
+
+  const ctxOverlay = document.getElementById('context-lost-overlay');
+  document.getElementById('context-lost-reload')?.addEventListener('click', () => {
+    window.location.reload();
+  });
   const overlay = new ChaptersOverlay(PORTFOLIO, {
     onScrollTo: navigate,
     onOpenProject: (project, trigger) => drawer.open(project, trigger),
@@ -187,6 +204,20 @@ function boot(): void {
         onHoverProp: (label) => cursor.setPropHoverLabel(label),
         onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
         onExploreDragChange: (dragging) => cursor.setDragging(dragging),
+        onQualityDowngrade: (tier) => {
+          const msg =
+            tier === 'lite'
+              ? 'Switched to Lite mode for smoother motion'
+              : 'Switched to Balanced mode for smoother motion';
+          showToast(msg, 3500);
+        },
+        onContextLost: () => {
+          if (ctxOverlay) ctxOverlay.hidden = false;
+        },
+        onContextRestored: () => {
+          if (ctxOverlay) ctxOverlay.hidden = true;
+          showToast('3D cabin restored', 2200);
+        },
       }
     );
     updateDebug = setupDebugPanel(experience);

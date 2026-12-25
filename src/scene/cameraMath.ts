@@ -10,6 +10,7 @@ import {
   smoothstep,
   WINDOW_SWAP_T,
 } from '../config/chapters.ts';
+import { GALLERY_ITEMS } from '../config/gallery.ts';
 
 export interface CameraPose {
   position: { x: number; y: number; z: number };
@@ -219,14 +220,16 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const t = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 16 / 9;
   const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
+  const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
 
-  // Stop 07: Two-beat Porch Chair -> Panoramic Night Sky Finale (Quaternion slerp, FOV 46 -> 72)
+  // Stop 07: Two-beat Porch Chair -> Panoramic Night Sky Finale (Quaternion slerp, FOV 46 -> 72, portrait <= 78)
   if (t >= FINALE_SWAP_T) {
     const u = Math.max(0, Math.min(1, (t - FINALE_SWAP_T) / (1.0 - FINALE_SWAP_T)));
     let px: number;
     let py: number;
     let pz: number;
     let fov: number;
+    const finaleCap = portraitFactor > 0.1 ? 78 : 75;
 
     if (u <= 0.3) {
       // Beat 1: Seated in Adirondack chair beside wooden stool + mug, gliding cleanly past porch roof eave (z = 4.82)
@@ -234,15 +237,15 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
       px = lerp(-1.98, -0.18, s);
       py = lerp(1.56, 1.58, s);
       pz = lerp(3.04, 6.08, s);
-      fov = 46;
+      fov = 46 + portraitFactor * 10;
       _qWork.copy(Q_PORCH_START).slerp(Q_PORCH_EAVE, s);
     } else {
-      // Beat 2: Panoramic Sky Reveal (Quaternion slerp easeInOutQuint, FOV 46 -> 72, capped <= 75)
+      // Beat 2: Panoramic Sky Reveal (Quaternion slerp easeInOutQuint, capped <= 75 desktop / <= 78 portrait)
       const s = easeInOutQuint((u - 0.3) / 0.7);
       px = lerp(-0.18, 0.22, s);
       py = lerp(1.58, 1.62, s);
       pz = lerp(6.08, 6.52, s);
-      fov = Math.min(75, lerp(46, 72, s) + narrowFactor * 3);
+      fov = Math.min(finaleCap, lerp(46, 72, s) + portraitFactor * 6);
       _qWork.copy(Q_PORCH_EAVE).slerp(Q_PORCH_SKY, s);
     }
 
@@ -250,7 +253,7 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
     return {
       position: { x: px, y: py, z: pz },
       target: { x: px + _fwd.x * 12, y: py + _fwd.y * 12, z: pz + _fwd.z * 12 },
-      fov: Math.min(75, fov),
+      fov: Math.min(finaleCap, fov),
       rollDeg: 0,
       quaternion: { x: _qWork.x, y: _qWork.y, z: _qWork.z, w: _qWork.w },
       isFinale: true,
@@ -279,13 +282,30 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const lArr = lerpVec(seg.look0, seg.look1, u);
 
   const isMacroDesk = t >= DESK_CUT_T && t < HEARTH_CUT_T;
-  const pullBack = narrowFactor * (isMacroDesk ? 0.35 : 0.95);
+  const isPullbackHero =
+    t < 0.14 || // 01 Approach
+    (t >= WINDOW_SWAP_T && t < 0.44) || // 03 Craft Wall
+    (t >= HEARTH_CUT_T && t < GALLERY_CUT_T) || // 05 Hearth
+    (t >= GALLERY_CUT_T && t < FINALE_SWAP_T); // 06 Gallery
+
+  const basePull = isMacroDesk ? 0.58 : isPullbackHero ? 1.25 : 0.8;
+  const pullBack = Math.max(narrowFactor * (isMacroDesk ? 0.35 : 0.9), portraitFactor * basePull);
   const _pos = new Vector3(pArr[0], pArr[1], pArr[2]);
   const _target = new Vector3(lArr[0], lArr[1], lArr[2]);
 
   if (pullBack > 0.001) {
     const dir = _pos.clone().sub(_target).normalize();
     _pos.addScaledVector(dir, pullBack);
+    // Bias portrait framing downward so hero sits cleanly in upper 65% above bottom dock
+    if (portraitFactor > 0.01 && isPullbackHero) {
+      _target.y -= portraitFactor * 0.15;
+    }
+  }
+
+  // Clamp interior pullback inside cabin walls so portrait phones never clip behind timber
+  if (isInteriorProgress(t)) {
+    _pos.x = Math.max(-4.2, Math.min(4.2, _pos.x));
+    _pos.z = Math.max(-3.45, Math.min(3.45, _pos.z));
   }
 
   const safeY = Math.max(isMacroDesk ? 1.18 : 1.45, _pos.y);
@@ -293,7 +313,37 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   return {
     position: { x: _pos.x, y: safeY, z: _pos.z },
     target: { x: _target.x, y: _target.y, z: _target.z },
-    fov: lerp(seg.fov0, seg.fov1, u) + narrowFactor * 10,
+    fov: Math.min(72, lerp(seg.fov0, seg.fov1, u) + portraitFactor * 12),
+    rollDeg: 0,
+  };
+}
+
+const CRAFT_FRAME_XS = [-2.16, -0.72, 0.72, 2.16] as const;
+
+/** Centers a specific Craft Wall or Gallery Wall frame cleanly for mobile swipe-assist pills. */
+export function computeWallFocusPose(
+  wall: 'craft' | 'gallery',
+  index: number,
+  aspect = 390 / 844
+): CameraPose {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 390 / 844;
+  const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
+  if (wall === 'craft') {
+    const i = Math.max(0, Math.min(CRAFT_FRAME_XS.length - 1, index));
+    const fx = CRAFT_FRAME_XS[i]!;
+    return {
+      position: { x: fx, y: 1.96, z: -1.45 + portraitFactor * 1.65 },
+      target: { x: fx, y: 1.96 - portraitFactor * 0.14, z: -3.84 },
+      fov: 48 + portraitFactor * 12,
+      rollDeg: 0,
+    };
+  }
+  const gIdx = Math.max(0, Math.min(GALLERY_ITEMS.length - 1, index));
+  const g = GALLERY_ITEMS[gIdx]!;
+  return {
+    position: { x: g.wallPos[0], y: 1.84, z: 1.45 - portraitFactor * 1.35 },
+    target: { x: g.wallPos[0], y: g.wallPos[1] - 0.08 - portraitFactor * 0.12, z: g.wallPos[2] },
+    fov: 48 + portraitFactor * 12,
     rollDeg: 0,
   };
 }

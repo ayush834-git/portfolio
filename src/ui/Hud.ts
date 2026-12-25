@@ -1,5 +1,6 @@
 import { CHAPTERS, getActiveChapter } from '../config/chapters.ts';
-import type { PortfolioConfig } from '../config/portfolio.ts';
+import { GALLERY_ITEMS, type GalleryItem } from '../config/gallery.ts';
+import type { PortfolioConfig, ProjectItem } from '../config/portfolio.ts';
 import type { FrameUpdate } from '../scene/experience.ts';
 import {
   DEFAULT_MOOD_PRESET_ID,
@@ -7,74 +8,136 @@ import {
   MOOD_PRESETS,
   type MoodPresetId,
 } from '../scene/mood.ts';
+import type { QualityPreference, QualityTier } from '../scene/qualityTier.ts';
+
+function deriveInitials(wordmark: string): string {
+  const words = wordmark.trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0]![0]}${words[1]![0]}`.toUpperCase();
+  }
+  const caps = wordmark.replace(/[^A-Z]/g, '');
+  if (caps.length >= 2) return caps.slice(0, 2);
+  return wordmark.slice(0, 2).toUpperCase();
+}
+
+export interface HudCallbacks {
+  onNavigate: (anchorProgress: number) => void;
+  onToggleExplore: () => void;
+  onSelectMood: (id: MoodPresetId) => void;
+  onSelectQuality: (pref: QualityPreference) => void;
+  onFocusWallFrame: (wall: 'craft' | 'gallery', index: number) => void;
+  onOpenProject: (project: ProjectItem) => void;
+  onOpenGallery: (item: GalleryItem) => void;
+  onTouchMove: (dir: 'forward' | 'back' | 'left' | 'right', active: boolean) => void;
+  onLockScroll: (locked: boolean) => void;
+}
 
 /**
- * Minimal Apple Liquid Glass HUD:
- *  - Glass #1: Left brand pill
- *  - Glass #2: Right segmented navigation pill
- *  - Glass #3: Bottom-right mood dock (Dawn 1 | Dusk 2 | Night 3)
- *  (Telemetry readout & chapter rail stay unblurred for strict <= 4 backdrop-filter layers.)
+ * Minimal Apple Liquid Glass HUD (strictly <= 4 simultaneous backdrop-filter layers):
+ *  - Desktop: Brand pill (#1), Nav pill (#2), Mood+Quality dock (#3), Caption bar (#4).
+ *  - Mobile (<= 768px): Compact YN brand + Explore icon + Menu sheet, top 2px progress bar,
+ *    horizontal Craft/Gallery swipe strip, and touch Explore directional pad.
  */
 export class Hud {
   private readonly statusText: HTMLElement | null;
   private readonly telemetryEl: HTMLElement | null;
   private readonly railFill: HTMLElement | null;
+  private readonly mobileProgressBar: HTMLElement | null;
   private readonly exploreBtn: HTMLButtonElement | null;
+  private readonly mobileExploreBtn: HTMLButtonElement | null;
+  private readonly mobileMenuBtn: HTMLButtonElement | null;
+  private readonly mobileMenuSheet: HTMLElement | null;
+  private readonly mobileFrameStrip: HTMLElement | null;
+  private readonly mobileExploreControls: HTMLElement | null;
   private readonly exploreHint: HTMLElement | null;
+
   private readonly railButtons = new Map<string, HTMLButtonElement>();
   private readonly navButtons = new Map<string, HTMLButtonElement>();
-  private readonly moodButtons = new Map<MoodPresetId, HTMLButtonElement>();
+  private readonly moodButtons = new Map<MoodPresetId, HTMLButtonElement[]>();
+  private readonly qualityButtons = new Map<QualityPreference, HTMLButtonElement[]>();
+  private readonly menuStopButtons = new Map<string, HTMLButtonElement>();
+
+  private readonly config: PortfolioConfig;
+  private readonly cb: HudCallbacks;
+
   private lastChapterId = '';
   private lastTelemetryKey = '';
   private lastMode = '';
   private lastMoodId: MoodPresetId | '' = '';
+  private lastQualityPref: QualityPreference | '' = '';
+  private lastQualityTier: QualityTier | '' = '';
+  private lastStripWall: 'craft' | 'gallery' | '' = '';
+  private lastStripActiveIndex = -1;
+  private menuOpen = false;
 
-  constructor(
-    config: PortfolioConfig,
-    onNavigate: (anchorProgress: number) => void,
-    onToggleExplore?: () => void,
-    onSelectMood?: (id: MoodPresetId) => void
-  ) {
+  constructor(config: PortfolioConfig, cb: HudCallbacks) {
+    this.config = config;
+    this.cb = cb;
+
     const topbar = document.getElementById('hud-topbar');
     const rail = document.getElementById('hud-rail');
     const moodDock = document.getElementById('hud-mood-dock');
     this.telemetryEl = document.getElementById('hud-telemetry');
     this.exploreHint = document.getElementById('explore-hint');
+    this.mobileProgressBar = document.getElementById('mobile-progress-bar');
+    this.mobileMenuSheet = document.getElementById('mobile-menu-sheet');
+    this.mobileFrameStrip = document.getElementById('mobile-frame-strip');
+    this.mobileExploreControls = document.getElementById('mobile-explore-controls');
+
+    const initials = deriveInitials(config.owner.wordmark);
 
     if (topbar) {
       const navButtonsHtml = CHAPTERS.slice(1)
-        .map(
-          (ch) =>
-            `<button type="button" data-nav="${ch.id}">${ch.navLabel}</button>`
-        )
+        .map((ch) => `<button type="button" data-nav="${ch.id}">${ch.navLabel}</button>`)
         .join('');
 
       topbar.innerHTML = `
         <button type="button" class="hud-brand liquid-glass-pill" data-home="true" aria-label="Scroll to start">
           <span class="hud-dot" aria-hidden="true"></span>
-          <span class="hud-wordmark">${config.owner.wordmark}</span>
+          <span class="hud-wordmark hud-wordmark--full">${config.owner.wordmark}</span>
+          <span class="hud-wordmark hud-wordmark--short" aria-hidden="true">${initials}</span>
           <span class="hud-brand-status" id="hud-status-text">${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label}</span>
         </button>
-        <nav class="hud-nav liquid-glass-pill" aria-label="Primary sections">
+        <nav class="hud-nav hud-nav--desktop liquid-glass-pill" aria-label="Primary sections">
           ${navButtonsHtml}
           <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
             Explore
           </button>
         </nav>
+        <div class="hud-nav--mobile liquid-glass-pill">
+          <button type="button" class="mobile-icon-btn" id="mobile-explore-toggle" aria-label="Toggle Explore mode" aria-pressed="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          </button>
+          <button type="button" class="mobile-icon-btn mobile-menu-btn" id="mobile-menu-toggle" aria-label="Open menu" aria-expanded="false">
+            Menu
+          </button>
+        </div>
       `;
 
-      topbar.querySelector('[data-home]')?.addEventListener('click', () => onNavigate(0));
+      topbar.querySelector('[data-home]')?.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        cb.onNavigate(0);
+      });
       for (const ch of CHAPTERS.slice(1)) {
         const btn = topbar.querySelector<HTMLButtonElement>(`[data-nav="${ch.id}"]`);
         if (btn) {
-          btn.addEventListener('click', () => onNavigate(ch.anchor));
+          btn.addEventListener('click', () => cb.onNavigate(ch.anchor));
           this.navButtons.set(ch.id, btn);
         }
       }
       this.exploreBtn = topbar.querySelector<HTMLButtonElement>('#hud-explore-toggle');
-      this.exploreBtn?.addEventListener('click', () => onToggleExplore?.());
+      this.exploreBtn?.addEventListener('click', () => cb.onToggleExplore());
+      this.mobileExploreBtn = topbar.querySelector<HTMLButtonElement>('#mobile-explore-toggle');
+      this.mobileExploreBtn?.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        cb.onToggleExplore();
+      });
+      this.mobileMenuBtn = topbar.querySelector<HTMLButtonElement>('#mobile-menu-toggle');
+      this.mobileMenuBtn?.addEventListener('click', () => this.setMenuOpen(!this.menuOpen));
     } else {
       this.exploreBtn = null;
+      this.mobileExploreBtn = null;
+      this.mobileMenuBtn = null;
     }
 
     if (rail) {
@@ -98,7 +161,7 @@ export class Hud {
       for (const ch of CHAPTERS) {
         const btn = rail.querySelector<HTMLButtonElement>(`[data-rail="${ch.id}"]`);
         if (btn) {
-          btn.addEventListener('click', () => onNavigate(ch.anchor));
+          btn.addEventListener('click', () => cb.onNavigate(ch.anchor));
           this.railButtons.set(ch.id, btn);
         }
       }
@@ -106,7 +169,7 @@ export class Hud {
 
     if (moodDock) {
       moodDock.classList.add('liquid-glass-pill');
-      moodDock.innerHTML = MOOD_PRESET_ORDER.map((id) => {
+      const moodHtml = MOOD_PRESET_ORDER.map((id) => {
         const p = MOOD_PRESETS[id];
         const isDefault = id === DEFAULT_MOOD_PRESET_ID;
         return `<button type="button" class="mood-btn${isDefault ? ' is-active' : ''}" data-mood-btn="${id}" aria-pressed="${isDefault}">
@@ -115,20 +178,238 @@ export class Hud {
         </button>`;
       }).join('');
 
-      for (const id of MOOD_PRESET_ORDER) {
-        const btn = moodDock.querySelector<HTMLButtonElement>(`[data-mood-btn="${id}"]`);
-        if (btn) {
-          btn.addEventListener('click', () => {
-            btn.blur();
-            onSelectMood?.(id);
-          });
-          this.moodButtons.set(id, btn);
-        }
-      }
+      const qualOpts: Array<{ pref: QualityPreference; label: string }> = [
+        { pref: 'auto', label: 'Auto' },
+        { pref: 'high', label: 'High' },
+        { pref: 'lite', label: 'Lite' },
+      ];
+      const qualHtml = qualOpts
+        .map(
+          (q) =>
+            `<button type="button" class="quality-btn" data-quality-btn="${q.pref}" aria-pressed="false">${q.label}</button>`
+        )
+        .join('');
+
+      moodDock.innerHTML = `
+        <div class="dock-group dock-mood-group">${moodHtml}</div>
+        <span class="dock-divider" aria-hidden="true"></span>
+        <div class="dock-group dock-quality-group" role="group" aria-label="Render quality">${qualHtml}</div>
+      `;
+
+      this.registerMoodButtons(moodDock);
+      this.registerQualityButtons(moodDock);
     }
+
+    this.buildMobileMenuSheet();
+    this.buildMobileExploreControls();
 
     this.statusText = document.getElementById('hud-status-text');
     this.railFill = document.getElementById('rail-fill');
+  }
+
+  private registerMoodButtons(scope: ParentNode): void {
+    for (const id of MOOD_PRESET_ORDER) {
+      const btn = scope.querySelector<HTMLButtonElement>(`[data-mood-btn="${id}"]`);
+      if (!btn) continue;
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.cb.onSelectMood(id);
+      });
+      const list = this.moodButtons.get(id) ?? [];
+      list.push(btn);
+      this.moodButtons.set(id, list);
+    }
+  }
+
+  private registerQualityButtons(scope: ParentNode): void {
+    for (const pref of ['auto', 'high', 'balanced', 'lite'] as QualityPreference[]) {
+      const btn = scope.querySelector<HTMLButtonElement>(`[data-quality-btn="${pref}"]`);
+      if (!btn) continue;
+      btn.addEventListener('click', () => {
+        btn.blur();
+        this.cb.onSelectQuality(pref);
+      });
+      const list = this.qualityButtons.get(pref) ?? [];
+      list.push(btn);
+      this.qualityButtons.set(pref, list);
+    }
+  }
+
+  private buildMobileMenuSheet(): void {
+    if (!this.mobileMenuSheet) return;
+    const stopsHtml = CHAPTERS.map(
+      (ch) => `
+      <button type="button" class="sheet-stop-btn" data-menu-stop="${ch.id}">
+        <span class="sheet-stop-roman">${ch.roman}</span>
+        <span>${ch.title}</span>
+      </button>`
+    ).join('');
+
+    const moodHtml = MOOD_PRESET_ORDER.map((id) => {
+      const p = MOOD_PRESETS[id];
+      return `<button type="button" class="mood-btn" data-mood-btn="${id}" aria-pressed="false">${p.label}</button>`;
+    }).join('');
+
+    const qualHtml = (
+      [
+        { pref: 'auto', label: 'Auto' },
+        { pref: 'high', label: 'High' },
+        { pref: 'balanced', label: 'Bal' },
+        { pref: 'lite', label: 'Lite' },
+      ] as Array<{ pref: QualityPreference; label: string }>
+    )
+      .map(
+        (q) =>
+          `<button type="button" class="quality-btn" data-quality-btn="${q.pref}" aria-pressed="false">${q.label}</button>`
+      )
+      .join('');
+
+    this.mobileMenuSheet.innerHTML = `
+      <div class="sheet-backdrop" data-sheet-close="true">
+        <div class="sheet-panel liquid-glass-card" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div class="sheet-head">
+            <span class="mono-label">Cabin Index</span>
+            <button type="button" class="drawer-close" data-sheet-close="true">Close</button>
+          </div>
+          <div class="sheet-stops">${stopsHtml}</div>
+          <div class="sheet-section">
+            <span class="mono-label">Mood</span>
+            <div class="sheet-row">${moodHtml}</div>
+          </div>
+          <div class="sheet-section">
+            <span class="mono-label">Quality</span>
+            <div class="sheet-row">${qualHtml}</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    for (const ch of CHAPTERS) {
+      const btn = this.mobileMenuSheet.querySelector<HTMLButtonElement>(`[data-menu-stop="${ch.id}"]`);
+      if (btn) {
+        btn.addEventListener('click', () => {
+          this.setMenuOpen(false);
+          this.cb.onNavigate(ch.anchor);
+        });
+        this.menuStopButtons.set(ch.id, btn);
+      }
+    }
+    this.mobileMenuSheet.querySelectorAll('[data-sheet-close="true"]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).dataset.sheetClose === 'true') {
+          this.setMenuOpen(false);
+        }
+      });
+    });
+
+    this.registerMoodButtons(this.mobileMenuSheet);
+    this.registerQualityButtons(this.mobileMenuSheet);
+  }
+
+  private buildMobileExploreControls(): void {
+    if (!this.mobileExploreControls) return;
+    this.mobileExploreControls.innerHTML = `
+      <button type="button" class="mobile-exit-explore liquid-glass-pill" id="mobile-exit-explore-btn">
+        Exit Explore
+      </button>
+      <div class="touch-dpad liquid-glass-card" role="group" aria-label="Move camera">
+        <button type="button" class="dpad-btn dpad-up" data-dir="forward" aria-label="Move forward">↑</button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Move left">←</button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="back" aria-label="Move back">↓</button>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Move right">→</button>
+      </div>
+    `;
+
+    this.mobileExploreControls
+      .querySelector('#mobile-exit-explore-btn')
+      ?.addEventListener('click', () => this.cb.onToggleExplore());
+
+    this.mobileExploreControls
+      .querySelectorAll<HTMLButtonElement>('[data-dir]')
+      .forEach((btn) => {
+        const dir = btn.dataset.dir as 'forward' | 'back' | 'left' | 'right';
+        const set = (active: boolean) => {
+          btn.classList.toggle('is-pressed', active);
+          this.cb.onTouchMove(dir, active);
+        };
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          btn.setPointerCapture?.(e.pointerId);
+          set(true);
+        });
+        btn.addEventListener('pointerup', () => set(false));
+        btn.addEventListener('pointercancel', () => set(false));
+        btn.addEventListener('lostpointercapture', () => set(false));
+      });
+  }
+
+  private setMenuOpen(open: boolean): void {
+    if (this.menuOpen === open) return;
+    this.menuOpen = open;
+    if (this.mobileMenuSheet) this.mobileMenuSheet.hidden = !open;
+    if (this.mobileMenuBtn) this.mobileMenuBtn.setAttribute('aria-expanded', String(open));
+    this.cb.onLockScroll(open);
+  }
+
+  private syncFrameStrip(wall: 'craft' | 'gallery' | '', activeIndex: number): void {
+    if (!this.mobileFrameStrip) return;
+    if (!wall) {
+      if (!this.mobileFrameStrip.hidden) this.mobileFrameStrip.hidden = true;
+      this.lastStripWall = '';
+      this.lastStripActiveIndex = -1;
+      return;
+    }
+
+    this.mobileFrameStrip.hidden = false;
+    this.mobileFrameStrip.dataset.wall = wall;
+    if (this.lastStripWall !== wall) {
+      this.lastStripWall = wall;
+      this.lastStripActiveIndex = -1;
+      const items =
+        wall === 'craft'
+          ? this.config.projects.map((p, i) => ({
+              label: p.title,
+              index: i,
+              onOpen: () => this.cb.onOpenProject(p),
+            }))
+          : GALLERY_ITEMS.map((g, i) => ({
+              label: g.title.split(' ').slice(0, 2).join(' '),
+              index: i,
+              onOpen: () => this.cb.onOpenGallery(g),
+            }));
+
+      this.mobileFrameStrip.innerHTML = items
+        .map(
+          (item) =>
+            `<button type="button" class="strip-pill" data-strip-index="${item.index}">${item.label}</button>`
+        )
+        .join('');
+
+      items.forEach((item) => {
+        const btn = this.mobileFrameStrip!.querySelector<HTMLButtonElement>(
+          `[data-strip-index="${item.index}"]`
+        );
+        btn?.addEventListener('click', () => {
+          if (this.lastStripActiveIndex === item.index) {
+            item.onOpen();
+          } else {
+            this.cb.onFocusWallFrame(wall, item.index);
+          }
+        });
+      });
+    }
+
+    if (this.lastStripActiveIndex !== activeIndex) {
+      this.lastStripActiveIndex = activeIndex;
+      this.mobileFrameStrip
+        .querySelectorAll<HTMLButtonElement>('.strip-pill')
+        .forEach((btn) => {
+          const isMatch = Number(btn.dataset.stripIndex) === activeIndex;
+          btn.classList.toggle('is-active', isMatch);
+          btn.setAttribute('aria-pressed', String(isMatch));
+        });
+    }
   }
 
   public update(frame: FrameUpdate): void {
@@ -137,17 +418,27 @@ export class Hud {
 
     if (this.lastMoodId !== frame.moodId) {
       this.lastMoodId = frame.moodId;
-      for (const [id, btn] of this.moodButtons) {
+      for (const [id, btns] of this.moodButtons) {
         const active = id === frame.moodId;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-pressed', String(active));
+        for (const btn of btns) {
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', String(active));
+        }
       }
     }
 
-    if (this.exploreHint) {
-      const nextHint = `<span>Drag</span> to look <span class="hud-sep">·</span> <span>Scroll / WASD</span> to move <span class="hud-sep">·</span> <span>F</span> Inside/Outside <span class="hud-sep">·</span> <span>Esc</span> Exit`;
-      if (this.exploreHint.innerHTML !== nextHint) {
-        this.exploreHint.innerHTML = nextHint;
+    if (this.lastQualityPref !== frame.qualityPref || this.lastQualityTier !== frame.qualityTier) {
+      this.lastQualityPref = frame.qualityPref;
+      this.lastQualityTier = frame.qualityTier;
+      for (const [pref, btns] of this.qualityButtons) {
+        const active = pref === frame.qualityPref;
+        for (const btn of btns) {
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', String(active));
+          if (pref === 'auto') {
+            btn.title = `Auto quality (active: ${frame.qualityTier})`;
+          }
+        }
       }
     }
 
@@ -158,14 +449,30 @@ export class Hud {
         this.exploreBtn.setAttribute('aria-pressed', String(exploring));
         this.exploreBtn.classList.toggle('is-active', exploring);
       }
+      if (this.mobileExploreBtn) {
+        this.mobileExploreBtn.setAttribute('aria-pressed', String(exploring));
+        this.mobileExploreBtn.classList.toggle('is-active', exploring);
+      }
       if (this.exploreHint) {
         this.exploreHint.hidden = !exploring;
+      }
+      if (this.mobileExploreControls) {
+        this.mobileExploreControls.hidden = !exploring;
       }
     }
 
     if (this.railFill) {
       this.railFill.style.height = `${(frame.progress * 100).toFixed(1)}%`;
     }
+    if (this.mobileProgressBar) {
+      this.mobileProgressBar.style.transform = `scaleX(${Math.max(0, Math.min(1, frame.progress)).toFixed(4)})`;
+    }
+
+    const wall: 'craft' | 'gallery' | '' =
+      !exploring && ch.id === 'craft' ? 'craft' : !exploring && ch.id === 'gallery' ? 'gallery' : '';
+    const activeIdx =
+      wall && frame.focusedWall && frame.focusedWall.wall === wall ? frame.focusedWall.index : -1;
+    this.syncFrameStrip(wall, activeIdx);
 
     if (this.lastChapterId !== ch.id) {
       this.lastChapterId = ch.id;
@@ -176,10 +483,15 @@ export class Hud {
       for (const [id, btn] of this.navButtons) {
         btn.classList.toggle('is-active', id === ch.id);
       }
+      for (const [id, btn] of this.menuStopButtons) {
+        btn.classList.toggle('is-active', id === ch.id);
+      }
     }
 
     if (this.statusText) {
-      const next = exploring ? `Free Roam · ${frame.mood.label}` : `${ch.title} · ${frame.mood.label}`;
+      const next = exploring
+        ? `Free Roam · ${frame.mood.label}`
+        : `${ch.title} · ${frame.mood.label}`;
       if (this.statusText.textContent !== next) {
         this.statusText.textContent = next;
       }

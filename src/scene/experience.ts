@@ -12,11 +12,13 @@ import {
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import {
   computeAxisReadout,
+  computeWallFocusPose,
   dampScalar,
   getDoorOpenFactor,
   getZoneForProgress,
   sampleRailPose,
   type AxisTelemetry,
+  type CameraPose,
 } from './cameraMath.ts';
 import { ExploreController, type CameraMode, type ExploreZone } from './controls/exploreController.ts';
 import {
@@ -27,6 +29,12 @@ import {
   type MoodPresetId,
   type MoodState,
 } from './mood.ts';
+import {
+  QualityController,
+  type QualityPreference,
+  type QualityTier,
+  type QualityTierConfig,
+} from './qualityTier.ts';
 import { createSceneRenderer, type RenderStats } from './renderer.ts';
 import { createProceduralTextures } from './textures.ts';
 import { buildAtmosphere } from './world/atmosphere.ts';
@@ -45,6 +53,9 @@ export interface FrameUpdate {
   zone: ExploreZone;
   telemetry: AxisTelemetry;
   mode: CameraMode;
+  qualityTier: QualityTier;
+  qualityPref: QualityPreference;
+  focusedWall: { wall: 'craft' | 'gallery'; index: number } | null;
   fps: number;
   stats: RenderStats;
 }
@@ -55,6 +66,11 @@ export interface ExperienceController {
   setProgressManual: (progress: number) => void;
   setMoodPreset: (id: MoodPresetId) => void;
   getMoodPreset: () => MoodPresetId;
+  setQualityPreference: (pref: QualityPreference) => void;
+  getQualityTier: () => QualityTier;
+  getQualityPreference: () => QualityPreference;
+  focusWallFrame: (wall: 'craft' | 'gallery' | null, index?: number) => void;
+  setTouchMoveInput: (dir: 'forward' | 'back' | 'left' | 'right', active: boolean) => void;
   toggleZone: () => void;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
@@ -66,6 +82,9 @@ export interface ExperienceCallbacks {
   onHoverProp?: (microLabel: string | null) => void;
   onExploreModeChange?: (exploring: boolean) => void;
   onExploreDragChange?: (dragging: boolean) => void;
+  onQualityDowngrade?: (tier: QualityTier) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 }
 
 export function createCabinExperience(
@@ -83,14 +102,36 @@ export function createCabinExperience(
   const isDebugMode =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('debug') === '1';
+  const isCoarseTouch =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(hover: none), (pointer: coarse)').matches;
   Cache.enabled = true;
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  onLoadProgress(10, 'INIT · WEBGL2, N8AO & ACES FILMIC PIPELINE');
+  const qualityController = new QualityController();
+  let activeQualityConfig: QualityTierConfig = qualityController.getConfig();
+
+  onLoadProgress(10, 'INIT · WEBGL2 & ACES FILMIC PIPELINE');
   const textures = createProceduralTextures();
-  const sceneRenderer = createSceneRenderer(canvas, config.sceneOptions.enableBloom);
+  const sceneRenderer = createSceneRenderer(
+    canvas,
+    config.sceneOptions.enableBloom,
+    activeQualityConfig
+  );
   const { scene, camera, renderer } = sceneRenderer;
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = Math.min(activeQualityConfig.maxAnisotropy, renderer.capabilities.getMaxAnisotropy());
+
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    cb.onContextLost?.();
+  };
+  const onContextRestored = () => {
+    sceneRenderer.setQuality(qualityController.getConfig());
+    sceneRenderer.requestShadowUpdate();
+    cb.onContextRestored?.();
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
 
   // ── World Separation: heavy exterior culled completely while inside studio ──
   const exteriorGroup = new Group();
@@ -135,21 +176,44 @@ export function createCabinExperience(
     },
   ];
 
-  // Smooth Lenis virtual scroll wired into GSAP ticker (paused automatically in Explore mode).
-  const lenis = new Lenis({
-    duration: prefersReducedMotion ? 0.45 : 1.28,
-    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-    smoothWheel: true,
-    wheelMultiplier: 0.92,
-    touchMultiplier: 1.5,
+  // Crisp native touch scrolling on coarse-pointer phones; smooth Lenis wheel on desktop.
+  const lenis = isCoarseTouch
+    ? null
+    : new Lenis({
+        duration: prefersReducedMotion ? 0.45 : 1.28,
+        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        smoothWheel: true,
+        wheelMultiplier: 0.92,
+        touchMultiplier: 1.5,
+      });
+
+  const applyQualityToWorld = (cfg: QualityTierConfig) => {
+    activeQualityConfig = cfg;
+    sceneRenderer.setQuality(cfg);
+    forest.setQuality(cfg);
+    atmosphere.setQuality(cfg);
+    bonfire.setQuality(cfg);
+    cabin.setQuality(cfg);
+    interior.setQuality(cfg);
+  };
+
+  const unsubscribeQuality = qualityController.subscribe((cfg, _pref, reason) => {
+    applyQualityToWorld(cfg);
+    if (reason === 'watchdog') {
+      cb.onQualityDowngrade?.(cfg.tier);
+    }
   });
 
   let targetProgress = 0;
   let currentProgress = 0;
   let scrollVelocity = 0;
+  let lastNativeScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
   let currentMode: CameraMode = 'story';
   let currentZone: ExploreZone = 'exterior';
   let smoothedFps = 60;
+  let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
+  let focusBlendPose: CameraPose | null = null;
+  let assetsBooted = false;
 
   // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
   let activeMoodId: MoodPresetId = DEFAULT_MOOD_PRESET_ID;
@@ -250,7 +314,14 @@ export function createCabinExperience(
     camera,
     domElement: canvas,
     getTerrainHeight: getGroundHeight,
-    scrollController: lenis,
+    scrollController: lenis ?? {
+      stop: () => {
+        document.body.style.overflow = 'hidden';
+      },
+      start: () => {
+        document.body.style.overflow = '';
+      },
+    },
     bounds: {
       maxRadius: 21,
       eyeHeight: 1.65,
@@ -350,10 +421,28 @@ export function createCabinExperience(
   window.addEventListener('pointerdown', onPointerDown, { passive: true });
   window.addEventListener('pointerup', onPointerUp, { passive: true });
 
-  lenis.on('scroll', (e) => {
+  lenis?.on('scroll', (e) => {
     scrollVelocity = e.velocity;
+    if (Math.abs(e.velocity) > 0.08 && focusedWall) {
+      focusedWall = null;
+      focusBlendPose = null;
+    }
     ScrollTrigger.update();
   });
+
+  const onNativeScroll = () => {
+    const sy = window.scrollY;
+    const dy = sy - lastNativeScrollY;
+    lastNativeScrollY = sy;
+    scrollVelocity = dy * 0.25;
+    if (Math.abs(dy) > 3 && focusedWall) {
+      focusedWall = null;
+      focusBlendPose = null;
+    }
+  };
+  if (isCoarseTouch) {
+    window.addEventListener('scroll', onNativeScroll, { passive: true });
+  }
 
   const scrollTrigger = ScrollTrigger.create({
     trigger: scrollTrack,
@@ -366,6 +455,9 @@ export function createCabinExperience(
   });
 
   const onResize = () => {
+    qualityController.refreshViewport();
+    activeQualityConfig = qualityController.getConfig();
+    sceneRenderer.setQuality(activeQualityConfig);
     sceneRenderer.resize(window.innerWidth, window.innerHeight);
     ScrollTrigger.refresh();
   };
@@ -393,6 +485,9 @@ export function createCabinExperience(
 
     const instFps = 1 / dt;
     smoothedFps = smoothedFps * 0.92 + instFps * 0.08;
+    if (assetsBooted) {
+      qualityController.recordFrame(dt);
+    }
 
     // Step smooth Dawn/Dusk/Night transition + trough HDRI/shadow swap
     if (transitionT < 1.0) {
@@ -429,7 +524,7 @@ export function createCabinExperience(
         position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
       };
     } else {
-      lenis.raf(timeSec * 1000);
+      lenis?.raf(timeSec * 1000);
       const dampFactor = prefersReducedMotion ? 16 : 6.2;
       if (!manualOverride) {
         currentProgress = dampScalar(currentProgress, targetProgress, dampFactor, dt);
@@ -437,6 +532,18 @@ export function createCabinExperience(
       smoothMouseX = dampScalar(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt);
       smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
       scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
+
+      // Clear wall-frame mobile focus automatically if scrolled off that chapter
+      if (focusedWall) {
+        const expectedZone: ExploreZone = 'interior';
+        const onWall =
+          (focusedWall.wall === 'craft' && currentProgress >= WINDOW_SWAP_T && currentProgress < 0.44) ||
+          (focusedWall.wall === 'gallery' && currentProgress >= GALLERY_CUT_T && currentProgress < FINALE_SWAP_T);
+        if (!onWall || currentZone !== expectedZone) {
+          focusedWall = null;
+          focusBlendPose = null;
+        }
+      }
 
       // Physical exterior door swing & seamless zone swap at window push-in (0.29) and finale (0.88)
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
@@ -457,7 +564,28 @@ export function createCabinExperience(
       prevProgressForCut = currentProgress;
       cutFlashAlpha = Math.max(0, cutFlashAlpha - dt * 4.6);
 
-      pose = sampleRailPose(currentProgress, aspect);
+      if (focusedWall) {
+        const goal = computeWallFocusPose(focusedWall.wall, focusedWall.index, aspect);
+        if (!focusBlendPose) {
+          focusBlendPose = {
+            position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            target: { x: goal.target.x, y: goal.target.y, z: goal.target.z },
+            fov: camera.fov,
+            rollDeg: 0,
+          };
+        }
+        const fDamp = prefersReducedMotion ? 16 : 8.5;
+        focusBlendPose.position.x = dampScalar(focusBlendPose.position.x, goal.position.x, fDamp, dt);
+        focusBlendPose.position.y = dampScalar(focusBlendPose.position.y, goal.position.y, fDamp, dt);
+        focusBlendPose.position.z = dampScalar(focusBlendPose.position.z, goal.position.z, fDamp, dt);
+        focusBlendPose.target.x = dampScalar(focusBlendPose.target.x, goal.target.x, fDamp, dt);
+        focusBlendPose.target.y = dampScalar(focusBlendPose.target.y, goal.target.y, fDamp, dt);
+        focusBlendPose.target.z = dampScalar(focusBlendPose.target.z, goal.target.z, fDamp, dt);
+        focusBlendPose.fov = dampScalar(focusBlendPose.fov, goal.fov, fDamp, dt);
+        pose = focusBlendPose;
+      } else {
+        pose = sampleRailPose(currentProgress, aspect);
+      }
 
       const isMacroOrFinale = currentProgress >= DESK_CUT_T;
       if (pose.quaternion) {
@@ -507,7 +635,8 @@ export function createCabinExperience(
 
       const velocityKick =
         prefersReducedMotion || pose.isFinale ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
-      const nextFov = Math.min(75, pose.fov + velocityKick);
+      const maxFov = pose.isFinale && aspect < 0.85 ? 78 : 75;
+      const nextFov = Math.min(maxFov, pose.fov + velocityKick);
       if (Math.abs(camera.fov - nextFov) > 0.01) {
         camera.fov = dampScalar(camera.fov, nextFov, pose.isFinale ? 10.0 : 9.0, dt);
         camera.updateProjectionMatrix();
@@ -558,6 +687,8 @@ export function createCabinExperience(
         zone: currentZone,
         mood: activeMoodId,
         moodsAvailable: MOOD_PRESET_ORDER,
+        qualityTier: qualityController.getTier(),
+        qualityPref: qualityController.getPreference(),
         progress: Number(currentProgress.toFixed(3)),
         fps: Math.round(smoothedFps),
         drawCalls: stats.drawCalls,
@@ -579,6 +710,9 @@ export function createCabinExperience(
       zone: currentZone,
       telemetry,
       mode: currentMode,
+      qualityTier: qualityController.getTier(),
+      qualityPref: qualityController.getPreference(),
+      focusedWall,
       fps: smoothedFps,
       stats,
     });
@@ -607,7 +741,8 @@ export function createCabinExperience(
     await Promise.all(loads);
     if (destroyed) return;
 
-    onLoadProgress(92, 'BAKE · STATIC SHADOWS, N8AO & SHADERS');
+    onLoadProgress(92, 'BAKE · LIGHTING, SHADOWS & SHADERS');
+    applyQualityToWorld(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     terrain.updateMood(currentMood);
@@ -627,6 +762,7 @@ export function createCabinExperience(
     sceneRenderer.render(0.016);
 
     lastTime = performance.now() / 1000;
+    assetsBooted = true;
     gsap.ticker.add(tickerFn);
     gsap.ticker.lagSmoothing(0);
     tickerAttached = true;
@@ -643,29 +779,52 @@ export function createCabinExperience(
     if (exploreController.isExploring()) {
       exploreController.setMode('story');
     }
+    focusedWall = null;
+    focusBlendPose = null;
     manualOverride = false;
     const clamped = Math.max(0, Math.min(1, progress));
     const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
-    lenis.scrollTo(clamped * maxScroll, {
-      duration: prefersReducedMotion ? 0.2 : 1.25,
-      immediate: false,
-    });
+    if (lenis) {
+      lenis.scrollTo(clamped * maxScroll, {
+        duration: prefersReducedMotion ? 0.2 : 1.25,
+        immediate: false,
+      });
+    } else {
+      window.scrollTo({
+        top: clamped * maxScroll,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }
   };
 
   const setScrollLocked = (locked: boolean) => {
     if (locked) {
-      lenis.stop();
+      lenis?.stop();
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
-      if (!exploreController.isExploring()) lenis.start();
+      if (!exploreController.isExploring()) lenis?.start();
     }
+  };
+
+  const focusWallFrame = (wall: 'craft' | 'gallery' | null, index = 0) => {
+    if (!wall) {
+      focusedWall = null;
+      focusBlendPose = null;
+      return;
+    }
+    if (exploreController.isExploring()) {
+      exploreController.setMode('story');
+    }
+    focusedWall = { wall, index };
   };
 
   const setProgressManual = (progress: number) => {
     if (exploreController.isExploring()) {
       exploreController.setMode('story');
     }
+    focusedWall = null;
+    focusBlendPose = null;
     manualOverride = true;
     clearHover();
     const clamped = Math.max(0, Math.min(1, progress));
@@ -685,7 +844,7 @@ export function createCabinExperience(
     } else {
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     }
-    camera.fov = Math.min(75, pose.fov);
+    camera.fov = Math.min(aspect < 0.85 && pose.isFinale ? 78 : 75, pose.fov);
     camera.updateProjectionMatrix();
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
@@ -705,6 +864,9 @@ export function createCabinExperience(
       zone: currentZone,
       telemetry: computeAxisReadout(clamped, pose),
       mode: currentMode,
+      qualityTier: qualityController.getTier(),
+      qualityPref: qualityController.getPreference(),
+      focusedWall,
       fps: smoothedFps,
       stats: sceneRenderer.getStats(),
     });
@@ -713,14 +875,20 @@ export function createCabinExperience(
   const destroy = () => {
     destroyed = true;
     if (tickerAttached) gsap.ticker.remove(tickerFn);
+    unsubscribeQuality();
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
     window.removeEventListener('keydown', onMoodKeyDown);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerdown', onPointerDown);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('resize', onResize);
+    if (isCoarseTouch) {
+      window.removeEventListener('scroll', onNativeScroll);
+    }
     exploreController.dispose();
     scrollTrigger.kill();
-    lenis.destroy();
+    lenis?.destroy();
     terrain.dispose();
     cabin.dispose();
     bonfire.dispose();
@@ -739,6 +907,11 @@ export function createCabinExperience(
     setProgressManual,
     setMoodPreset,
     getMoodPreset: () => activeMoodId,
+    setQualityPreference: (pref) => qualityController.setPreference(pref),
+    getQualityTier: () => qualityController.getTier(),
+    getQualityPreference: () => qualityController.getPreference(),
+    focusWallFrame,
+    setTouchMoveInput: (dir, active) => exploreController.setTouchMoveInput(dir, active),
     toggleZone,
     toggleExploreMode: () => exploreController.toggleMode(),
     getExploreMode: () => exploreController.getMode(),

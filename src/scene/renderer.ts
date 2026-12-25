@@ -24,6 +24,7 @@ import {
   createCinematicComposer,
   type CinematicComposerHandle,
 } from './post/cinematicComposer.ts';
+import type { QualityTierConfig } from './qualityTier.ts';
 
 export interface RenderStats {
   drawCalls: number;
@@ -40,6 +41,7 @@ export interface SceneRenderer {
   setEnvironmentPreset: (id: MoodPresetId, envIntensityScale?: number) => void;
   setExposureScale: (scale: number) => void;
   setZone: (zone: 'exterior' | 'interior') => void;
+  setQuality: (cfg: QualityTierConfig) => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
@@ -62,29 +64,30 @@ export function isWebGLAvailable(): boolean {
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
-  enableBloom: boolean
+  enableBloom: boolean,
+  initialQuality: QualityTierConfig
 ): SceneRenderer {
   const width = Math.max(1, window.innerWidth);
   const height = Math.max(1, window.innerHeight);
+  let activeQuality: QualityTierConfig = initialQuality;
 
   const renderer = new WebGLRenderer({
     canvas,
-    // EffectComposer + N8AOPass renders into an offscreen target cleanly at 1080p.
-    antialias: false,
+    // Keep antialiasing clean when rendering directly without composer on Lite/mobile.
+    antialias: !initialQuality.useComposer,
     powerPreference: 'high-performance',
     stencil: false,
   });
-  const MAX_PIXEL_RATIO = 1.25;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.04;
+  renderer.toneMappingExposure = 1.04 * activeQuality.exposureBoost;
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
   // Static golden-hour clearing: bake shadows once after assets load instead of every frame.
   renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
+  renderer.shadowMap.needsUpdate = activeQuality.shadowMapEnabled;
 
   const scene = new Scene();
   const fog = new FogExp2(0x111829, 0.0185);
@@ -92,11 +95,12 @@ export function createSceneRenderer(
 
   const camera = new PerspectiveCamera(46, width / height, 0.15, 220);
 
-  // Single golden-hour directional sun with crisp 2048x2048 PCFSoft shadows covering the clearing.
+  // Single golden-hour directional sun with crisp PCFSoft shadows (2048 High / 1024 Balanced / off Lite).
   const sunLight = new DirectionalLight(0xffb46a, 2.8);
   sunLight.position.set(22, 11.5, -22);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.castShadow = activeQuality.shadowMapEnabled;
+  const initShadowSize = Math.max(512, activeQuality.shadowMapSize || 1024);
+  sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
   sunLight.shadow.camera.near = 2;
   sunLight.shadow.camera.far = 92;
   sunLight.shadow.camera.left = -28;
@@ -111,13 +115,13 @@ export function createSceneRenderer(
   const hemiLight = new HemisphereLight(0xc8ad94, 0x2d241d, 0.68);
   scene.add(hemiLight);
 
-  const composerHandle: CinematicComposerHandle = createCinematicComposer(
-    renderer,
-    scene,
-    camera,
-    width,
-    height,
-    {
+  // Lazily allocate EffectComposer + N8AOPass only when a tier requires post-processing.
+  let composerHandle: CinematicComposerHandle | null = null;
+  const ensureComposer = (): CinematicComposerHandle => {
+    if (composerHandle) return composerHandle;
+    const cw = Math.max(1, window.innerWidth);
+    const ch = Math.max(1, window.innerHeight);
+    composerHandle = createCinematicComposer(renderer, scene, camera, cw, ch, {
       qualityMode: 'Low',
       aoSamples: 8,
       denoiseSamples: 4,
@@ -132,8 +136,14 @@ export function createSceneRenderer(
       bloomStrength: enableBloom ? 0.22 : 0.0,
       bloomRadius: 0.42,
       bloomResolutionScale: 0.5,
-    }
-  );
+    });
+    return composerHandle;
+  };
+  if (activeQuality.useComposer) {
+    const ch = ensureComposer();
+    ch.setN8aoEnabled(activeQuality.useN8ao);
+    ch.setBloomEnabled(enableBloom && activeQuality.useBloom);
+  }
 
   const envRenderTargets = new Map<MoodPresetId, WebGLRenderTarget>();
   let hdriActive = false;
@@ -207,14 +217,49 @@ export function createSceneRenderer(
   let lastSunKey = '';
   let activeZone: 'exterior' | 'interior' = 'exterior';
 
-  const setZone = (zone: 'exterior' | 'interior') => {
-    if (activeZone === zone) return;
-    activeZone = zone;
-    if (zone === 'interior') {
+  const syncAoConfigForZone = () => {
+    if (!composerHandle) return;
+    if (activeZone === 'interior') {
       // Tighter indoor contact shadows for desk still-life, books, sofa & hearth
       composerHandle.n8aoPass.configuration.aoRadius = 0.85;
       composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
       composerHandle.n8aoPass.configuration.intensity = 2.3;
+    } else {
+      // Restore wider outdoor clearing AO
+      composerHandle.n8aoPass.configuration.aoRadius = 1.6;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.15;
+      composerHandle.n8aoPass.configuration.intensity = 1.75;
+    }
+  };
+
+  const applyTextureAnisotropy = (maxAniso: number) => {
+    const cap = Math.max(1, Math.min(maxAniso, renderer.capabilities.getMaxAnisotropy()));
+    const seen = new Set<object>();
+    scene.traverse((obj) => {
+      const mesh = obj as { material?: unknown };
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of mats) {
+        if (!m || typeof m !== 'object') continue;
+        const rec = m as Record<string, unknown>;
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap']) {
+          const tex = rec[key] as { isTexture?: boolean; anisotropy?: number; needsUpdate?: boolean } | null | undefined;
+          if (tex && tex.isTexture && !seen.has(tex)) {
+            seen.add(tex);
+            if (tex.anisotropy !== cap) {
+              tex.anisotropy = cap;
+              tex.needsUpdate = true;
+            }
+          }
+        }
+      }
+    });
+  };
+
+  const setZone = (zone: 'exterior' | 'interior') => {
+    if (activeZone === zone) return;
+    activeZone = zone;
+    syncAoConfigForZone();
+    if (zone === 'interior') {
       sunLight.shadow.camera.left = -7.5;
       sunLight.shadow.camera.right = 7.5;
       sunLight.shadow.camera.top = 6;
@@ -222,10 +267,6 @@ export function createSceneRenderer(
       sunLight.shadow.camera.near = 1;
       sunLight.shadow.camera.far = 26;
     } else {
-      // Restore wider outdoor clearing AO
-      composerHandle.n8aoPass.configuration.aoRadius = 1.6;
-      composerHandle.n8aoPass.configuration.distanceFalloff = 1.15;
-      composerHandle.n8aoPass.configuration.intensity = 1.75;
       sunLight.shadow.camera.left = -28;
       sunLight.shadow.camera.right = 28;
       sunLight.shadow.camera.top = 24;
@@ -236,11 +277,40 @@ export function createSceneRenderer(
     sunLight.shadow.camera.updateProjectionMatrix();
     // Static single shadow bake on zone switch
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.needsUpdate = activeQuality.shadowMapEnabled;
+  };
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    activeQuality = cfg;
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), false);
+
+    if (cfg.useComposer) {
+      const ch = ensureComposer();
+      ch.setN8aoEnabled(cfg.useN8ao);
+      ch.setBloomEnabled(enableBloom && cfg.useBloom);
+      syncAoConfigForZone();
+      ch.resize(window.innerWidth, window.innerHeight);
+    }
+
+    renderer.shadowMap.enabled = cfg.shadowMapEnabled;
+    sunLight.castShadow = cfg.shadowMapEnabled;
+    if (cfg.shadowMapEnabled && cfg.shadowMapSize > 0) {
+      if (sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
+        sunLight.shadow.map?.dispose();
+        sunLight.shadow.map = null;
+        sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+      }
+      renderer.shadowMap.needsUpdate = true;
+    }
+    applyTextureAnisotropy(cfg.maxAnisotropy);
   };
 
   const requestShadowUpdate = () => {
-    renderer.shadowMap.needsUpdate = true;
+    if (activeQuality.shadowMapEnabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
   };
 
   const applyMood = (mood: MoodState, fogScale: number) => {
@@ -265,8 +335,11 @@ export function createSceneRenderer(
       if (activeEnvId) {
         scene.environmentIntensity = Math.min(0.45, MOOD_PRESETS[activeEnvId].envIntensity * 0.52) * envIntensityScale;
       }
-      renderer.toneMappingExposure = Math.max(1.06, mood.exposure) * exposureScale;
-      if (enableBloom) composerHandle.bloomPass.strength = 0.18;
+      renderer.toneMappingExposure =
+        Math.max(1.06, mood.exposure) * exposureScale * activeQuality.exposureBoost;
+      if (enableBloom && composerHandle && activeQuality.useBloom) {
+        composerHandle.bloomPass.strength = 0.18;
+      }
       return;
     }
 
@@ -289,8 +362,8 @@ export function createSceneRenderer(
       scene.environmentIntensity = MOOD_PRESETS[activeEnvId].envIntensity * envIntensityScale;
     }
 
-    renderer.toneMappingExposure = mood.exposure * exposureScale;
-    if (enableBloom) {
+    renderer.toneMappingExposure = mood.exposure * exposureScale * activeQuality.exposureBoost;
+    if (enableBloom && composerHandle && activeQuality.useBloom) {
       composerHandle.bloomPass.strength = 0.18 + Math.min(0.14, mood.lanternIntensity * 0.036);
     }
 
@@ -303,9 +376,9 @@ export function createSceneRenderer(
     const safeH = Math.max(1, h);
     camera.aspect = safeW / safeH;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
     renderer.setSize(safeW, safeH, false);
-    composerHandle.resize(safeW, safeH);
+    composerHandle?.resize(safeW, safeH);
   };
 
   let lastSceneDrawCalls = 0;
@@ -328,7 +401,13 @@ export function createSceneRenderer(
   const render = (dt = 0.016) => {
     frameMaxCalls = 0;
     frameMaxTriangles = 0;
-    composerHandle.render(dt);
+    if (activeQuality.useComposer && composerHandle) {
+      composerHandle.render(dt);
+    } else {
+      origRender(scene, camera);
+      frameMaxCalls = renderer.info.render.calls;
+      frameMaxTriangles = renderer.info.render.triangles;
+    }
     if (frameMaxTriangles > 0) {
       lastSceneDrawCalls = frameMaxCalls;
       lastSceneTriangles = frameMaxTriangles;
@@ -344,7 +423,7 @@ export function createSceneRenderer(
 
   const dispose = () => {
     renderer.render = origRender;
-    composerHandle.dispose();
+    composerHandle?.dispose();
     for (const rt of envRenderTargets.values()) rt.dispose();
     envRenderTargets.clear();
     renderer.dispose();
@@ -358,6 +437,7 @@ export function createSceneRenderer(
     setEnvironmentPreset,
     setExposureScale,
     setZone,
+    setQuality,
     requestShadowUpdate,
     applyMood,
     resize,

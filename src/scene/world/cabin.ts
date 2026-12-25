@@ -29,6 +29,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PortfolioConfig } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodState } from '../mood.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 
@@ -44,6 +45,7 @@ export interface CabinRig {
   lanternWorld: Vector3;
   nameplate: PorchNameplateHook;
   setDoorOpenFactor: (factor: number) => void;
+  setQuality: (cfg: QualityTierConfig) => void;
   ready: Promise<void>;
   update: (time: number, mood: MoodState) => void;
   dispose: () => void;
@@ -1404,6 +1406,47 @@ export function buildCabin(
   // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
   ensureAoUvOnObject(anchorGroup);
 
+  // Baked radial-gradient contact shadows (Lite tier fallback when shadow maps are disabled)
+  const contactCanvas = document.createElement('canvas');
+  contactCanvas.width = 128;
+  contactCanvas.height = 128;
+  const cCtx = contactCanvas.getContext('2d')!;
+  const grad = cCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  cCtx.fillStyle = grad;
+  cCtx.fillRect(0, 0, 128, 128);
+  const contactTex = new CanvasTexture(contactCanvas);
+  const contactMat = new MeshBasicMaterial({
+    map: contactTex,
+    transparent: true,
+    depthWrite: false,
+    opacity: 0.72,
+  });
+  const contactGeo = new PlaneGeometry(1, 1);
+  contactGeo.rotateX(-Math.PI / 2);
+  const contactShadowGroup = new Group();
+  contactShadowGroup.name = 'cabin-lite-contact-shadows';
+  contactShadowGroup.visible = false;
+  const addContactShadow = (x: number, y: number, z: number, sx: number, sz: number) => {
+    const m = new Mesh(contactGeo, contactMat);
+    m.position.set(x, y + 0.004, z);
+    m.scale.set(sx, 1, sz);
+    contactShadowGroup.add(m);
+  };
+  // Grounded porch Adirondack chair, stool, front steps & stone foundation apron
+  const porchFloorY = deckY + 0.072;
+  addContactShadow(-1.95, porchFloorY, 2.75, 1.35, 1.35);
+  addContactShadow(-1.02, porchFloorY, 2.78, 0.56, 0.56);
+  addContactShadow(-0.55, getGroundHeight(-0.55, porchZCenter + porchD / 2 + 1.05) - groundY, porchZCenter + porchD / 2 + 1.05, 3.1, 1.35);
+  addContactShadow(0, getGroundHeight(0, porchZCenter) - groundY, porchZCenter, bodyW + 1.6, porchD + 1.2);
+  group.add(contactShadowGroup);
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    contactShadowGroup.visible = cfg.useContactShadows;
+  };
+
   const ready = Promise.all([pbrReady, loadProps()]).then(() => undefined);
 
   const chimneyTopWorld = new Vector3(bodyW / 2 - 0.15, groundY + deckY + wallH + ridgeExtra + 1.38, bodyZ - 0.9);
@@ -1449,7 +1492,10 @@ export function buildCabin(
       mat.dispose();
     }
     plaqueTex.dispose();
+    contactTex.dispose();
+    contactMat.dispose();
+    contactGeo.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, nameplate, setDoorOpenFactor, ready, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, nameplate, setDoorOpenFactor, setQuality, ready, update, dispose };
 }

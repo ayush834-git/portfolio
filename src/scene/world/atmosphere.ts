@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { buildNightSky } from './nightSky.ts';
 
@@ -25,6 +26,7 @@ export interface AtmosphereRig {
   /** Shared real sky dome + NASA Milky Way Night Sky (stays visible behind interior windows!). */
   skyGroup: Group;
   ready: Promise<void>;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number, dt: number, mood: MoodState, dpr?: number, includeOutdoorFx?: boolean) => void;
   dispose: () => void;
 }
@@ -371,6 +373,17 @@ export function buildAtmosphere(
   const fireflyPoints = new Points(ffGeo, ffMat);
   group.add(fireflyPoints);
 
+  const setQuality = (cfg: QualityTierConfig) => {
+    nightSky.setQuality(cfg);
+    for (const s of shafts) s.visible = cfg.enableVolumetrics;
+    pollenPoints.visible = cfg.enableVolumetrics;
+    smokeGeo.setDrawRange(0, Math.max(4, Math.round(smokeCount * cfg.particleRatio)));
+    ffGeo.setDrawRange(0, Math.max(10, Math.round(fireflyCount * cfg.particleRatio)));
+    for (let i = 0; i < mistCards.length; i++) {
+      mistCards[i]!.mesh.visible = cfg.tier === 'lite' ? i < 2 : true;
+    }
+  };
+
   const update = (time: number, dt: number, mood: MoodState, dpr = 1.0, includeOutdoorFx = true) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
     nightSky.update(time, safeDt, mood, dpr);
@@ -468,5 +481,5 @@ export function buildAtmosphere(
     ffMat.dispose();
   };
 
-  return { group, skyGroup, ready: nightSky.ready, update, dispose };
+  return { group, skyGroup, ready: nightSky.ready, setQuality, update, dispose };
 }

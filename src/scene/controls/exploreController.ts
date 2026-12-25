@@ -78,7 +78,7 @@ export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
 };
 
 const INTERACTIVE_UI_SELECTOR =
-  'button, a, input, select, textarea, .glass-panel, .drawer, .drawer-panel, .drawer-backdrop, .lightbox-backdrop, .hud-pill, .liquid-glass-pill, .liquid-glass-card, .debug-panel';
+  'button, a, input, select, textarea, .glass-panel, .drawer, .drawer-panel, .drawer-backdrop, .lightbox-backdrop, .hud-pill, .liquid-glass-pill, .liquid-glass-card, .debug-panel, .mobile-explore-controls, .mobile-menu-sheet, .mobile-frame-strip';
 
 function pushOutOfAabb(pos: THREE.Vector3, box: Aabb2D): void {
   if (pos.x > box.minX && pos.x < box.maxX && pos.z > box.minZ && pos.z < box.maxZ) {
@@ -147,6 +147,7 @@ export class ExploreController {
   private mode: CameraMode = 'story';
   private zone: ExploreZone = 'exterior';
   private keys = new Set<string>();
+  private touchMove = { forward: false, back: false, left: false, right: false };
   private isDragging = false;
   private activePointerId: number | null = null;
   private lastPointerX = 0;
@@ -218,6 +219,10 @@ export class ExploreController {
       this.syncFromCamera();
     } else {
       this.keys.clear();
+      this.touchMove.forward = false;
+      this.touchMove.back = false;
+      this.touchMove.left = false;
+      this.touchMove.right = false;
       this.isDragging = false;
       this.activePointerId = null;
       this.onDragChange?.(false);
@@ -253,6 +258,10 @@ export class ExploreController {
     else this.keys.delete(code);
   }
 
+  setTouchMoveInput(dir: 'forward' | 'back' | 'left' | 'right', active: boolean): void {
+    this.touchMove[dir] = active;
+  }
+
   update(dt: number): void {
     if (this.mode !== 'explore') return;
 
@@ -274,10 +283,14 @@ export class ExploreController {
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize();
 
     this.moveDelta.set(0, 0, 0);
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) this.moveDelta.add(this.forward);
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) this.moveDelta.sub(this.forward);
-    if (this.keys.has('KeyD')) this.moveDelta.add(this.right);
-    if (this.keys.has('KeyA')) this.moveDelta.sub(this.right);
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touchMove.forward) {
+      this.moveDelta.add(this.forward);
+    }
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touchMove.back) {
+      this.moveDelta.sub(this.forward);
+    }
+    if (this.keys.has('KeyD') || this.touchMove.right) this.moveDelta.add(this.right);
+    if (this.keys.has('KeyA') || this.touchMove.left) this.moveDelta.sub(this.right);
 
     if (this.moveDelta.lengthSq() > 0) {
       const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1.55 : 1.0;
@@ -342,10 +355,11 @@ export class ExploreController {
     this.keys.delete(event.code);
   };
 
-  // Attach pointer listeners on window so transparent DOM wrappers never swallow drag events
+  // Attach pointer listeners on window so transparent DOM wrappers never swallow mouse or touch drag events
   private readonly handlePointerDown = (event: PointerEvent) => {
     if (this.mode !== 'explore') return;
-    if (event.button !== 0 && event.button !== 2) return;
+    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
+    if (event.pointerType === 'touch' && !event.isPrimary) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target && target.closest(INTERACTIVE_UI_SELECTOR)) return;
 

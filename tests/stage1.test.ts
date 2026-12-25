@@ -232,7 +232,139 @@ describe('Stage 1 CC0 assets on disk', () => {
     expect(html).not.toMatch(/Instrument\+Serif|Instrument Serif/i);
     expect(css).not.toMatch(/Instrument Serif/i);
     expect(html).toContain('clash-display');
+    expect(html).toContain('viewport-fit=cover');
     expect(css).toContain('Clash Display');
+    expect(css).toContain('100dvh');
     expect(hud).not.toMatch(/\bfps\b/i);
+  });
+});
+
+import {
+  detectInitialQualityTier,
+  getQualityTierConfig,
+  parseQualityParam,
+  QualityWatchdog,
+  stepDownTier,
+} from '../src/scene/qualityTier.ts';
+import { computeWallFocusPose, sampleRailPose } from '../src/scene/cameraMath.ts';
+
+describe('qualityTier engine & portrait camera framing', () => {
+  it('classifies weak GPUs, low memory, software WebGL, and reduced motion as lite', () => {
+    expect(
+      detectInitialQualityTier({
+        prefersReducedMotion: true,
+        rendererInfo: 'NVIDIA RTX 4080',
+        hardwareConcurrency: 16,
+        deviceMemory: 16,
+        isCoarsePointer: false,
+        devicePixelRatio: 1,
+        viewportWidth: 1920,
+      })
+    ).toBe('lite');
+    expect(
+      detectInitialQualityTier({
+        prefersReducedMotion: false,
+        rendererInfo: 'Google SwiftShader',
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+        isCoarsePointer: false,
+        devicePixelRatio: 1,
+        viewportWidth: 1440,
+      })
+    ).toBe('lite');
+    expect(
+      detectInitialQualityTier({
+        prefersReducedMotion: false,
+        rendererInfo: 'Intel UHD Graphics 620',
+        hardwareConcurrency: 8,
+        deviceMemory: 8,
+        isCoarsePointer: false,
+        devicePixelRatio: 1,
+        viewportWidth: 1440,
+      })
+    ).toBe('lite');
+    expect(
+      detectInitialQualityTier({
+        prefersReducedMotion: false,
+        rendererInfo: 'Intel(R) Arc(TM) 130T GPU',
+        hardwareConcurrency: 16,
+        deviceMemory: 16,
+        isCoarsePointer: false,
+        devicePixelRatio: 1,
+        viewportWidth: 1920,
+      })
+    ).toBe('high');
+    expect(
+      detectInitialQualityTier({
+        prefersReducedMotion: false,
+        rendererInfo: 'Apple GPU',
+        hardwareConcurrency: 6,
+        isCoarsePointer: true,
+        devicePixelRatio: 3,
+        viewportWidth: 390,
+      })
+    ).toBe('balanced');
+  });
+
+  it('enforces per-tier budgets and caps lite mobile dpr at 0.9 when physical width > 1080', () => {
+    const high = getQualityTierConfig('high');
+    const bal = getQualityTierConfig('balanced', { isCoarsePointer: false });
+    const liteMobile = getQualityTierConfig('lite', {
+      isCoarsePointer: true,
+      viewportWidth: 390,
+      devicePixelRatio: 3,
+    });
+    expect(high.useN8ao).toBe(true);
+    expect(high.shadowMapSize).toBe(2048);
+    expect(high.starCount).toBe(5500);
+    expect(bal.useN8ao).toBe(false);
+    expect(bal.shadowMapSize).toBe(1024);
+    expect(bal.starCount).toBe(3000);
+    expect(liteMobile.useComposer).toBe(false);
+    expect(liteMobile.shadowMapEnabled).toBe(false);
+    expect(liteMobile.useContactShadows).toBe(true);
+    expect(liteMobile.maxDpr).toBe(0.9);
+    expect(liteMobile.starCount).toBe(1500);
+    expect(liteMobile.maxAnisotropy).toBe(1);
+    expect(stepDownTier('high')).toBe('balanced');
+    expect(stepDownTier('balanced')).toBe('lite');
+    expect(stepDownTier('lite')).toBeNull();
+    expect(parseQualityParam('LITE')).toBe('lite');
+    expect(parseQualityParam('invalid')).toBeNull();
+  });
+
+  it('steps down only after warmup + 2 consecutive 2s windows below 32 FPS', () => {
+    const wd = new QualityWatchdog({ warmupSec: 2.5, windowSec: 2.0, thresholdFps: 32, requiredWindows: 2 });
+    // Warmup frames at low FPS should not trigger
+    for (let i = 0; i < 60; i++) expect(wd.tick(0.05, true)).toBe(false);
+    // Window 1 low (~20 fps) -> not yet (only 1 consecutive window)
+    let triggered = false;
+    for (let i = 0; i < 42; i++) {
+      if (wd.tick(0.05, true)) triggered = true;
+    }
+    expect(triggered).toBe(false);
+    // Hidden tab frames ignored
+    expect(wd.tick(0.1, false)).toBe(false);
+    // Tab-switch spike ignored
+    expect(wd.tick(1.5, true)).toBe(false);
+    // Window 2 low (~20 fps) -> triggers downgrade
+    for (let i = 0; i < 42; i++) {
+      if (wd.tick(0.05, true)) triggered = true;
+    }
+    expect(triggered).toBe(true);
+  });
+
+  it('frames portrait mobile stops wider with <= 78 FOV finale and wall focus poses', () => {
+    const d01 = sampleRailPose(0.05, 16 / 9);
+    const m01 = sampleRailPose(0.05, 390 / 844);
+    expect(m01.fov).toBeGreaterThanOrEqual(d01.fov + 9);
+    expect(m01.target.y).toBeLessThan(d01.target.y);
+    const mSky = sampleRailPose(1.0, 390 / 844);
+    expect(mSky.fov).toBeLessThanOrEqual(78);
+    const craft0 = computeWallFocusPose('craft', 0, 390 / 844);
+    const craft3 = computeWallFocusPose('craft', 3, 390 / 844);
+    expect(craft0.target.x).toBeLessThan(craft3.target.x);
+    const gal1 = computeWallFocusPose('gallery', 1, 390 / 844);
+    expect(gal1.target.z).toBeGreaterThan(3);
   });
 });

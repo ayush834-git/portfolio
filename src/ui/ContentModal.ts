@@ -136,6 +136,40 @@ export class ContentModal {
     this.root.querySelector('[data-modal-backdrop]')?.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).dataset.modalBackdrop === 'true') this.close();
     });
+
+    // Touch swipe left/right inside unfiltered Gallery Lightbox
+    const stage = this.root.querySelector<HTMLElement>('.lightbox-stage');
+    if (stage && hasNav) {
+      let sx = 0;
+      let sy = 0;
+      stage.addEventListener(
+        'touchstart',
+        (e) => {
+          sx = e.touches[0]?.clientX ?? 0;
+          sy = e.touches[0]?.clientY ?? 0;
+        },
+        { passive: true }
+      );
+      stage.addEventListener(
+        'touchend',
+        (e) => {
+          const ex = e.changedTouches[0]?.clientX ?? sx;
+          const ey = e.changedTouches[0]?.clientY ?? sy;
+          const dx = ex - sx;
+          const dy = ey - sy;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+            if (dx < 0) {
+              this.openGalleryAt((this.activeGalleryIndex + 1) % this.galleryItems.length);
+            } else {
+              this.openGalleryAt(
+                (this.activeGalleryIndex - 1 + this.galleryItems.length) % this.galleryItems.length
+              );
+            }
+          }
+        },
+        { passive: true }
+      );
+    }
   }
 
   public openProcess(config: PortfolioConfig): void {
@@ -210,6 +244,9 @@ export class ContentModal {
     this.root.innerHTML = `
       <div class="drawer-backdrop" data-modal-backdrop="true">
         <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+          <div class="drawer-handle-wrap" data-drawer-handle="true" aria-hidden="true">
+            <span class="drawer-handle"></span>
+          </div>
           <div class="drawer-top">
             <span class="mono-label">${eyebrow}</span>
             <button type="button" class="drawer-close" id="modal-close-btn">Close [ESC]</button>
@@ -225,6 +262,42 @@ export class ContentModal {
     this.root.querySelector('[data-modal-backdrop]')?.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).dataset.modalBackdrop === 'true') this.close();
     });
+
+    const panel = this.root.querySelector<HTMLElement>('.drawer-panel');
+    const handle = this.root.querySelector<HTMLElement>('[data-drawer-handle]');
+    if (panel && handle) {
+      let startY = 0;
+      let deltaY = 0;
+      handle.addEventListener(
+        'touchstart',
+        (e) => {
+          startY = e.touches[0]?.clientY ?? 0;
+          deltaY = 0;
+          panel.style.transition = 'none';
+        },
+        { passive: true }
+      );
+      handle.addEventListener(
+        'touchmove',
+        (e) => {
+          deltaY = Math.max(0, (e.touches[0]?.clientY ?? startY) - startY);
+          panel.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+        },
+        { passive: true }
+      );
+      handle.addEventListener(
+        'touchend',
+        () => {
+          panel.style.transition = '';
+          if (deltaY > 75) {
+            this.close();
+          } else {
+            panel.style.transform = '';
+          }
+        },
+        { passive: true }
+      );
+    }
   }
 
   public close(): void {

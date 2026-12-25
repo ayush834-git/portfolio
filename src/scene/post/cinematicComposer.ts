@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { N8AOPass, type N8AOQualityMode } from 'n8ao';
@@ -44,9 +45,12 @@ export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
 
 export interface CinematicComposerHandle {
   composer: EffectComposer;
+  renderPass: RenderPass;
   n8aoPass: N8AOPass;
   bloomPass: UnrealBloomPass;
   outputPass: OutputPass;
+  setN8aoEnabled: (enabled: boolean) => void;
+  setBloomEnabled: (enabled: boolean) => void;
   render: (delta?: number) => void;
   resize: (width: number, height: number) => void;
   dispose: () => void;
@@ -69,7 +73,12 @@ export function createCinematicComposer(
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(width, height);
 
-  // Replace RenderPass with N8AOPass for contact shadows + scene render in one pass.
+  // Fallback plain RenderPass used cleanly when N8AOPass is bypassed in Balanced tier.
+  const renderPass = new RenderPass(scene, camera);
+  renderPass.enabled = false;
+  composer.addPass(renderPass);
+
+  // Replace RenderPass with N8AOPass for contact shadows + scene render in one pass on High tier.
   const n8aoPass = new N8AOPass(scene, camera, width, height);
   n8aoPass.setQualityMode(cfg.qualityMode);
   n8aoPass.configuration.aoSamples = cfg.aoSamples;
@@ -96,6 +105,15 @@ export function createCinematicComposer(
   const outputPass = new OutputPass();
   composer.addPass(outputPass);
 
+  const setN8aoEnabled = (enabled: boolean) => {
+    n8aoPass.enabled = enabled;
+    renderPass.enabled = !enabled;
+  };
+
+  const setBloomEnabled = (enabled: boolean) => {
+    bloomPass.enabled = enabled;
+  };
+
   const render = (delta?: number) => {
     composer.render(delta);
   };
@@ -121,9 +139,12 @@ export function createCinematicComposer(
 
   return {
     composer,
+    renderPass,
     n8aoPass,
     bloomPass,
     outputPass,
+    setN8aoEnabled,
+    setBloomEnabled,
     render,
     resize,
     dispose,
