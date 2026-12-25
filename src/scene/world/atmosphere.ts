@@ -320,8 +320,8 @@ export function buildAtmosphere(
   const pollenPoints = new Points(pollenGeo, pollenMat);
   group.add(pollenPoints);
 
-  // 6. Dusk / Night Pulsing Fireflies clustered near porch steps & lantern
-  const fireflyCount = 46;
+  // 6. Dusk / Night Glowing Golden Fireflies clustered near porch steps, lantern & clearing pines
+  const fireflyCount = 68;
   const ffBase = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffPos = new Float32Array(fireflyCount * 3);
@@ -355,20 +355,21 @@ export function buildAtmosphere(
       uniform float uTime;
       varying float vPulse;
       void main() {
-        vPulse = 0.25 + 0.75 * pow(max(0.5 + 0.5 * sin(uTime * 1.9 + aPhase * 3.0), 0.0001), 2.2);
+        vPulse = 0.3 + 0.7 * pow(max(0.5 + 0.5 * sin(uTime * 1.9 + aPhase * 3.0), 0.0001), 2.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp((42.0 + 28.0 * vPulse) / max(1.0, -mv.z), 3.0, 14.0);
+        gl_PointSize = clamp((54.0 + 36.0 * vPulse) / max(1.0, -mv.z), 3.5, 18.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vPulse;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = vec3(1.8, 1.25, 0.42); // subtle HDR warm firefly pulse
-        gl_FragColor = vec4(col, tex.a * vPulse * uOpacity);
+        vec3 col = vec3(2.8, 1.85, 0.56); // vibrant HDR golden firefly glow catching warm bloom
+        gl_FragColor = vec4(col, tex.a * vPulse * uOpacity * 1.15);
       }
     `,
   });

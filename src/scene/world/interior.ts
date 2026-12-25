@@ -922,7 +922,7 @@ export function buildInterior(
   const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 8), ironMat);
   chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
   group.add(chandRod);
-  const chandLight = new PointLight(0xffb86b, 3.2, 11.5, 1.55);
+  const chandLight = new PointLight(0xff9e48, 2.8, 11.5, 1.55);
   chandLight.position.set(chandAnchor.x, chandAnchor.y - 0.1, chandAnchor.z);
   group.add(chandLight);
 
@@ -1254,8 +1254,8 @@ export function buildInterior(
             craftTextures.push(t);
             disposableTextures.push(t);
             artMat.map = t;
-            // Gently tone bright web UIs (~0.88) so white pages don't clip under warm sconces
-            artMat.color.setRGB(0.88, 0.88, 0.88);
+            // Tone bright web UIs (~0.76) so white pages stay razor-sharp under warm 0.85 bloom
+            artMat.color.setRGB(0.76, 0.74, 0.71);
             artMat.needsUpdate = true;
             resolve();
           },
@@ -1283,10 +1283,10 @@ export function buildInterior(
     });
   }
 
-  // Warm sconce lights over Craft Wall (castShadow = false)
-  const craftLightL = new PointLight(0xffb870, 3.1, 6.8, 1.7);
+  // Warm amber sconce lights over Craft Wall (castShadow = false)
+  const craftLightL = new PointLight(0xff9c48, 3.0, 6.8, 1.7);
   craftLightL.position.set(-1.68, 2.65, -3.15);
-  const craftLightR = new PointLight(0xffb870, 3.1, 6.8, 1.7);
+  const craftLightR = new PointLight(0xff9c48, 3.0, 6.8, 1.7);
   craftLightR.position.set(1.68, 2.65, -3.15);
   group.add(craftLightL, craftLightR);
 
@@ -1374,7 +1374,7 @@ export function buildInterior(
   group.add(motePoints);
 
   // ── 7. Zone C: Open Stone Fireplace VFX, Firewood Basket & Dark Cork Pinboard ─
-  const hearthLight = new PointLight(0xff7f2e, 5.2, 10.5, 1.55);
+  const hearthLight = new PointLight(0xff8c38, 5.6, 11.0, 1.55);
   hearthLight.position.set(-3.36, 0.58, -0.55);
   hearthLight.castShadow = false;
   group.add(hearthLight);
@@ -1643,8 +1643,8 @@ export function buildInterior(
   }
   group.add(fbFlameGroup);
 
-  // 18 subtle thin upward-drifting glowing round spark specks (zero square sprites!)
-  const fbSparkCount = 18;
+  // 26 warm glowing amber rising hearth ember motes catching selective bloom (zero squares!)
+  const fbSparkCount = 26;
   const fbSparkPos = new Float32Array(fbSparkCount * 3);
   const fbSparkLife = new Float32Array(fbSparkCount);
   for (let i = 0; i < fbSparkCount; i++) fbSparkLife[i] = i / fbSparkCount;
@@ -1661,7 +1661,7 @@ export function buildInterior(
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(10.5 / max(1.0, -mv.z), 1.6, 3.8);
+        gl_PointSize = clamp(14.5 / max(1.0, -mv.z), 2.0, 5.2);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1671,9 +1671,9 @@ export function buildInterior(
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         if (r > 1.0) discard;
-        float glow = pow(1.0 - r, 2.6);
-        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.35, vLife);
-        vec3 col = mix(vec3(2.8, 1.55, 0.42), vec3(1.6, 0.42, 0.08), vLife);
+        float glow = pow(1.0 - r, 2.2);
+        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.3, vLife);
+        vec3 col = mix(vec3(3.4, 1.85, 0.52), vec3(1.85, 0.48, 0.1), vLife);
         gl_FragColor = vec4(col * glow * env, glow * env);
       }
     `,
@@ -1784,16 +1784,16 @@ export function buildInterior(
   group.add(candleFlamesGroup);
 
   // ── 8. Zone D: Gallery Wall Sconce Lights (South-West z = +3.78) ─────────
-  const galLightL = new PointLight(0xffb86e, 2.8, 5.4, 1.7);
+  const galLightL = new PointLight(0xff9a46, 2.9, 5.6, 1.7);
   galLightL.position.set(-2.92, 2.55, 3.22);
-  const galLightR = new PointLight(0xffb86e, 2.8, 5.4, 1.7);
+  const galLightR = new PointLight(0xff9a46, 2.9, 5.6, 1.7);
   galLightR.position.set(-0.48, 2.55, 3.22);
-  const galWash = new PointLight(0xffb068, 1.75, 5.2, 1.8);
+  const galWash = new PointLight(0xff9240, 1.65, 5.2, 1.8);
   galWash.position.set(-1.7, 1.45, 3.05);
   group.add(galLightL, galLightR, galWash);
 
-  // Soft warm ambient bounce fill so dark timber corners never crush to pure black
-  const bounceLight = new PointLight(0xc9b196, 1.15, 14, 1.35);
+  // Deepened warm ambient bounce fill so timber shadows stay rich and moody (never flat gray-brown)
+  const bounceLight = new PointLight(0xe8a462, 0.58, 13, 1.5);
   bounceLight.position.set(0.3, 2.65, 0.2);
   group.add(bounceLight);
 
@@ -2173,8 +2173,8 @@ export function buildInterior(
       const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.22, tBox.min.z + 0.48, -Math.PI * 0.3);
       const lc = lb.getCenter(new Vector3());
       addDeskShadow(lc.x + 0.04, lc.z - 0.02, 0.26, 0.26);
-      deskLampLight.intensity = 0.88;
-      deskLampLight.position.set(lc.x - 0.14, lb.max.y - 0.05, lc.z + 0.24);
+      deskLampLight.intensity = 0.7;
+      deskLampLight.position.set(lc.x - 0.16, lb.max.y - 0.04, lc.z + 0.24);
       moteAnchor.set(lc.x - 0.12, deskTopY + 0.02, lc.z + 0.22);
     }
 
@@ -2199,7 +2199,7 @@ export function buildInterior(
     jPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     jPageTexRef = jPageTex;
     disposableTextures.push(jPageTex);
-    const jPageMat = new MeshStandardMaterial({ map: jPageTex, roughness: 0.94, metalness: 0.0, side: DoubleSide });
+    const jPageMat = new MeshStandardMaterial({ color: '#d0bea0', map: jPageTex, roughness: 0.96, metalness: 0.0, side: DoubleSide });
     disposableMaterials.push(jPageMat);
     const jPageGeo = createCurvedOpenPagesGeometry(journalW, journalD, 0.025);
     const jPage = new Mesh(jPageGeo, jPageMat);
@@ -2241,7 +2241,7 @@ export function buildInterior(
     rPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     rPageTexRef = rPageTex;
     disposableTextures.push(rPageTex);
-    const rPageMat = new MeshStandardMaterial({ map: rPageTex, roughness: 0.94, metalness: 0.0 });
+    const rPageMat = new MeshStandardMaterial({ color: '#d6c8ae', map: rPageTex, roughness: 0.96, metalness: 0.0 });
     disposableMaterials.push(rPageMat);
     const rPage = new Mesh(new PlaneGeometry(0.21, 0.29), rPageMat);
     rPage.rotation.x = -Math.PI / 2;
@@ -2621,15 +2621,15 @@ export function buildInterior(
       phonograph.updatePlayback(safeDt, playback);
     }
 
-    // Warm open-hearth firebox flicker: animate ONLY intensity & subtle warm color shift (fixed position!)
+    // Warm open-hearth firebox flicker: animate ONLY intensity & subtle warm amber color shift (fixed position!)
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
-    hearthLight.intensity = (4.2 + mood.lanternIntensity * 0.55) * flicker * stokeBoost;
-    const hShift = (flicker - 0.72) * 0.1;
+    hearthLight.intensity = (5.4 + mood.lanternIntensity * 0.65) * flicker * stokeBoost;
+    const hShift = (flicker - 0.72) * 0.08;
     hearthLight.color.setRGB(
       1.0,
-      Math.max(0.5, Math.min(0.68, 0.58 + hShift)),
-      Math.max(0.2, Math.min(0.36, 0.27 + hShift * 0.45))
+      Math.max(0.54, Math.min(0.64, 0.56 + hShift)),
+      Math.max(0.22, Math.min(0.32, 0.24 + hShift * 0.4))
     );
     charLogMat.emissiveIntensity = (0.06 + flicker * 0.14) * (1.0 + stokeEnergy * 2.1);
     fireboxEmberMat.uniforms.uTime!.value = time;
@@ -2653,8 +2653,8 @@ export function buildInterior(
     fbSparkPosAttr.needsUpdate = true;
     fbSparkLifeAttr.needsUpdate = true;
     chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
-    // Keep desk lamp cozy without clipping wood grain or gilded spines to white
-    deskLampLight.intensity = 1.05 + Math.min(0.28, mood.lanternIntensity * 0.08);
+    // Keep desk lamp warm & cozy without blooming the open journal ink
+    deskLampLight.intensity = 0.72 + Math.min(0.14, mood.lanternIntensity * 0.04);
 
     if (candleFlameMeshes.length > 0) {
       for (let i = 0; i < candleFlameMeshes.length; i++) {

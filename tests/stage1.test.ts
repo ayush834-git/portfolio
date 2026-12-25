@@ -67,7 +67,8 @@ describe('cinematicComposer defaults', () => {
     expect(DEFAULT_CINEMATIC_CONFIG.transparencyAware).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.gammaCorrection).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomResolutionScale).toBe(0.5);
-    expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeGreaterThanOrEqual(1.15);
+    expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeCloseTo(0.85, 2);
+    expect(DEFAULT_CINEMATIC_CONFIG.bloomStrength).toBeGreaterThanOrEqual(0.45);
   });
 });
 

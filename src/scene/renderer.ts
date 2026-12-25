@@ -1,5 +1,5 @@
 import {
-  AgXToneMapping,
+  ACESFilmicToneMapping,
   DirectionalLight,
   EquirectangularReflectionMapping,
   FogExp2,
@@ -82,8 +82,8 @@ export function createSceneRenderer(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
-  renderer.toneMapping = AgXToneMapping;
-  renderer.toneMappingExposure = 1.0 * activeQuality.exposureBoost;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12 * activeQuality.exposureBoost;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
@@ -150,9 +150,9 @@ export function createSceneRenderer(
       aoRadius: 1.5,
       distanceFalloff: 1.0,
       aoIntensity: 1.65,
-      bloomThreshold: 1.2,
-      bloomStrength: enableBloom ? 0.14 : 0.0,
-      bloomRadius: 0.35,
+      bloomThreshold: 0.85,
+      bloomStrength: enableBloom ? 0.48 : 0.0,
+      bloomRadius: 0.52,
       bloomResolutionScale: 0.5,
     });
     return composerHandle;
@@ -373,15 +373,15 @@ export function createSceneRenderer(
         mood.sunColor.g * 0.88 + 0.1,
         mood.sunColor.b * 0.85 + 0.1
       );
-      interiorSunLight.intensity = hdriActive ? 0.52 + mood.sunIntensity * 0.22 : 0.55;
-      hemiLight.intensity = 0.22;
+      interiorSunLight.intensity = hdriActive ? 0.36 + mood.sunIntensity * 0.16 : 0.42;
+      hemiLight.intensity = 0.14;
       if (activeEnvId) {
-        scene.environmentIntensity = Math.min(0.45, MOOD_PRESETS[activeEnvId].envIntensity * 0.52) * envIntensityScale;
+        scene.environmentIntensity = Math.min(0.32, MOOD_PRESETS[activeEnvId].envIntensity * 0.4) * envIntensityScale;
       }
       renderer.toneMappingExposure =
-        Math.max(0.98, Math.min(1.06, mood.exposure)) * exposureScale * activeQuality.exposureBoost;
+        Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
       if (enableBloom && composerHandle && activeQuality.useBloom) {
-        composerHandle.bloomPass.strength = 0.12;
+        composerHandle.bloomPass.strength = 0.46;
       }
       return;
     }
@@ -405,9 +405,9 @@ export function createSceneRenderer(
       scene.environmentIntensity = MOOD_PRESETS[activeEnvId].envIntensity * envIntensityScale;
     }
 
-    renderer.toneMappingExposure = Math.min(1.06, mood.exposure) * exposureScale * activeQuality.exposureBoost;
+    renderer.toneMappingExposure = Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
     if (enableBloom && composerHandle && activeQuality.useBloom) {
-      composerHandle.bloomPass.strength = 0.12 + Math.min(0.08, mood.lanternIntensity * 0.022);
+      composerHandle.bloomPass.strength = 0.46 + Math.min(0.09, mood.lanternIntensity * 0.024);
     }
 
     const sunKey = `${sx.toFixed(1)},${sy.toFixed(1)},${sz.toFixed(1)}`;
