@@ -25,7 +25,7 @@ export interface HudCallbacks {
   onToggleExplore: () => void;
   onSelectMood: (id: MoodPresetId) => void;
   onSelectQuality: (pref: QualityPreference) => void;
-  onToggleRain: () => void;
+  onToggleSound: () => void;
   onFocusWallFrame: (wall: 'craft' | 'gallery', index: number) => void;
   onOpenProject: (project: ProjectItem) => void;
   onOpenGallery: (item: GalleryItem) => void;
@@ -56,7 +56,7 @@ export class Hud {
   private readonly navButtons = new Map<string, HTMLButtonElement>();
   private readonly moodButtons = new Map<MoodPresetId, HTMLButtonElement[]>();
   private readonly qualityButtons = new Map<QualityPreference, HTMLButtonElement[]>();
-  private readonly rainButtons: HTMLButtonElement[] = [];
+  private readonly soundButtons: HTMLButtonElement[] = [];
   private readonly menuStopButtons = new Map<string, HTMLButtonElement>();
 
   private readonly config: PortfolioConfig;
@@ -68,7 +68,6 @@ export class Hud {
   private lastMoodId: MoodPresetId | '' = '';
   private lastQualityPref: QualityPreference | '' = '';
   private lastQualityTier: QualityTier | '' = '';
-  private lastRainEnabled: boolean | null = null;
   private lastStripWall: 'craft' | 'gallery' | '' = '';
   private lastStripActiveIndex = -1;
   private menuOpen = false;
@@ -95,12 +94,21 @@ export class Hud {
         .join('');
 
       topbar.innerHTML = `
-        <button type="button" class="hud-brand liquid-glass-pill" data-home="true" aria-label="Scroll to start">
-          <span class="hud-dot" aria-hidden="true"></span>
-          <span class="hud-wordmark hud-wordmark--full">${config.owner.wordmark}</span>
-          <span class="hud-wordmark hud-wordmark--short" aria-hidden="true">${initials}</span>
-          <span class="hud-brand-status" id="hud-status-text">${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label}</span>
-        </button>
+        <div class="hud-left-cluster">
+          <button type="button" class="hud-brand liquid-glass-pill" data-home="true" aria-label="Scroll to start">
+            <span class="hud-dot" aria-hidden="true"></span>
+            <span class="hud-wordmark hud-wordmark--full">${config.owner.wordmark}</span>
+            <span class="hud-wordmark hud-wordmark--short" aria-hidden="true">${initials}</span>
+            <span class="hud-brand-status" id="hud-status-text">${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label}</span>
+          </button>
+          <button type="button" class="hud-sound-pill liquid-glass-pill" data-sound-toggle="true" aria-pressed="false" aria-label="Toggle phonograph music">
+            <span class="sound-indicator" aria-hidden="true">
+              <svg class="sound-icon-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+              <span class="sound-live-dot"></span>
+            </span>
+            <span class="sound-label">Sound Off</span>
+          </button>
+        </div>
         <nav class="hud-nav hud-nav--desktop liquid-glass-pill" aria-label="Primary sections">
           ${navButtonsHtml}
           <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
@@ -116,6 +124,7 @@ export class Hud {
           </button>
         </div>
       `;
+      this.registerSoundButtons(topbar);
 
       topbar.querySelector('[data-home]')?.addEventListener('click', () => {
         this.setMenuOpen(false);
@@ -197,12 +206,10 @@ export class Hud {
         <div class="dock-group dock-mood-group">${moodHtml}</div>
         <span class="dock-divider" aria-hidden="true"></span>
         <div class="dock-group dock-quality-group" role="group" aria-label="Render quality">${qualHtml}</div>
-        <button type="button" class="quality-btn rain-toggle-btn" data-rain-toggle="true" aria-pressed="false" title="Toggle rain on study desk window">Rain</button>
       `;
 
       this.registerMoodButtons(moodDock);
       this.registerQualityButtons(moodDock);
-      this.registerRainButtons(moodDock);
     }
 
     this.buildMobileMenuSheet();
@@ -240,14 +247,27 @@ export class Hud {
     }
   }
 
-  private registerRainButtons(scope: ParentNode): void {
-    scope.querySelectorAll<HTMLButtonElement>('[data-rain-toggle="true"]').forEach((btn) => {
+  private registerSoundButtons(scope: ParentNode): void {
+    scope.querySelectorAll<HTMLButtonElement>('[data-sound-toggle="true"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         btn.blur();
-        this.cb.onToggleRain();
+        this.cb.onToggleSound();
       });
-      this.rainButtons.push(btn);
+      this.soundButtons.push(btn);
     });
+  }
+
+  public setMusicPlaying(playing: boolean): void {
+    for (const btn of this.soundButtons) {
+      btn.classList.toggle('is-playing', playing);
+      btn.setAttribute('aria-pressed', String(playing));
+      const label = btn.querySelector<HTMLElement>('.sound-label');
+      if (label) {
+        label.textContent = playing ? 'Playing' : 'Sound Off';
+      } else {
+        btn.textContent = playing ? 'Playing' : 'Sound Off';
+      }
+    }
   }
 
   private buildMobileMenuSheet(): void {
@@ -295,10 +315,10 @@ export class Hud {
             <span class="mono-label">Quality</span>
             <div class="sheet-row">${qualHtml}</div>
           </div>
-          <div class="sheet-section rain-toggle-btn">
-            <span class="mono-label">Window Glass</span>
+          <div class="sheet-section">
+            <span class="mono-label">Phonograph Audio</span>
             <div class="sheet-row">
-              <button type="button" class="quality-btn rain-toggle-btn" data-rain-toggle="true" aria-pressed="false">Rain on Glass: Off</button>
+              <button type="button" class="quality-btn" data-sound-toggle="true" aria-pressed="false">Sound Off</button>
             </div>
           </div>
         </div>
@@ -325,7 +345,7 @@ export class Hud {
 
     this.registerMoodButtons(this.mobileMenuSheet);
     this.registerQualityButtons(this.mobileMenuSheet);
-    this.registerRainButtons(this.mobileMenuSheet);
+    this.registerSoundButtons(this.mobileMenuSheet);
   }
 
   private buildMobileExploreControls(): void {
@@ -460,17 +480,6 @@ export class Hud {
           if (pref === 'auto') {
             btn.title = `Auto quality (active: ${frame.qualityTier})`;
           }
-        }
-      }
-    }
-
-    if (this.lastRainEnabled !== frame.rainEnabled) {
-      this.lastRainEnabled = frame.rainEnabled;
-      for (const btn of this.rainButtons) {
-        btn.classList.toggle('is-active', frame.rainEnabled);
-        btn.setAttribute('aria-pressed', String(frame.rainEnabled));
-        if (btn.closest('.sheet-section')) {
-          btn.textContent = frame.rainEnabled ? 'Rain on Glass: On' : 'Rain on Glass: Off';
         }
       }
     }

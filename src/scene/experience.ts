@@ -42,6 +42,7 @@ import { buildBonfire } from './world/bonfire.ts';
 import { buildCabin, loadOptionalCabinGLB } from './world/cabin.ts';
 import { buildForest } from './world/forest.ts';
 import { buildInterior, type InteractablePayload, type InteriorInteractable } from './world/interior.ts';
+import type { PhonographPlaybackState } from './phonograph.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -55,7 +56,6 @@ export interface FrameUpdate {
   mode: CameraMode;
   qualityTier: QualityTier;
   qualityPref: QualityPreference;
-  rainEnabled: boolean;
   focusedWall: { wall: 'craft' | 'gallery'; index: number } | null;
   fps: number;
   stats: RenderStats;
@@ -70,8 +70,6 @@ export interface ExperienceController {
   setQualityPreference: (pref: QualityPreference) => void;
   getQualityTier: () => QualityTier;
   getQualityPreference: () => QualityPreference;
-  setRainEnabled: (enabled: boolean) => void;
-  isRainEnabled: () => boolean;
   focusWallFrame: (wall: 'craft' | 'gallery' | null, index?: number) => void;
   setTouchMoveInput: (dir: 'forward' | 'back' | 'left' | 'right', active: boolean) => void;
   toggleZone: () => void;
@@ -88,6 +86,7 @@ export interface ExperienceCallbacks {
   onQualityDowngrade?: (tier: QualityTier) => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
+  getPlaybackState?: () => PhonographPlaybackState;
 }
 
 export function createCabinExperience(
@@ -214,7 +213,6 @@ export function createCabinExperience(
   let currentMode: CameraMode = 'story';
   let currentZone: ExploreZone = 'exterior';
   let smoothedFps = 60;
-  let rainEnabled = false;
   let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
@@ -247,6 +245,7 @@ export function createCabinExperience(
     if (payload.kind === 'blog') return 'READ';
     if (payload.kind === 'resume') return 'RESUME';
     if (payload.kind === 'contact') return 'CONTACT';
+    if (payload.kind === 'phonograph') return 'PLAY';
     return 'INSPECT';
   };
 
@@ -662,22 +661,13 @@ export function createCabinExperience(
       cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
-      atmosphere.update(
-        elapsed,
-        dt,
-        currentMood,
-        renderer.getPixelRatio(),
-        true,
-        rainEnabled,
-        camera.position,
-        bonfire.worldPos
-      );
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
       if (interiorPropsReady) {
         interior.captureReflectionProbe(renderer, scene);
       }
-      interior.update(elapsed, dt, currentMood, activeMoodId, rainEnabled);
-      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false, rainEnabled);
+      interior.update(elapsed, dt, currentMood, activeMoodId, cb.getPlaybackState?.());
+      atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
     }
 
     if (transitionT >= 1.0) {
@@ -712,7 +702,6 @@ export function createCabinExperience(
         moodsAvailable: MOOD_PRESET_ORDER,
         qualityTier: qualityController.getTier(),
         qualityPref: qualityController.getPreference(),
-        rainEnabled,
         progress: Number(currentProgress.toFixed(3)),
         fps: Math.round(smoothedFps),
         drawCalls: stats.drawCalls,
@@ -736,7 +725,6 @@ export function createCabinExperience(
       mode: currentMode,
       qualityTier: qualityController.getTier(),
       qualityPref: qualityController.getPreference(),
-      rainEnabled,
       focusedWall,
       fps: smoothedFps,
       stats,
@@ -774,7 +762,7 @@ export function createCabinExperience(
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
-    interior.update(0, 0.016, currentMood, activeMoodId, rainEnabled);
+    interior.update(0, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
     sceneRenderer.requestShadowUpdate();
 
@@ -882,22 +870,13 @@ export function createCabinExperience(
           : 1.0;
       cabin.update(elapsed, currentMood, activeMoodId, glassFade);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
-      atmosphere.update(
-        elapsed,
-        0.016,
-        currentMood,
-        renderer.getPixelRatio(),
-        true,
-        rainEnabled,
-        camera.position,
-        bonfire.worldPos
-      );
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), true);
     } else {
       if (interiorPropsReady) {
         interior.captureReflectionProbe(renderer, scene);
       }
-      interior.update(elapsed, 0.016, currentMood, activeMoodId, rainEnabled);
-      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false, rainEnabled);
+      interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
+      atmosphere.update(elapsed, 0.016, currentMood, renderer.getPixelRatio(), false);
     }
     sceneRenderer.render(0.016);
     onFrame({
@@ -909,7 +888,6 @@ export function createCabinExperience(
       mode: currentMode,
       qualityTier: qualityController.getTier(),
       qualityPref: qualityController.getPreference(),
-      rainEnabled,
       focusedWall,
       fps: smoothedFps,
       stats: sceneRenderer.getStats(),
@@ -953,14 +931,9 @@ export function createCabinExperience(
     getMoodPreset: () => activeMoodId,
     setQualityPreference: (pref) => {
       qualityController.setPreference(pref);
-      if (qualityController.getTier() === 'lite') rainEnabled = false;
     },
     getQualityTier: () => qualityController.getTier(),
     getQualityPreference: () => qualityController.getPreference(),
-    setRainEnabled: (enabled) => {
-      rainEnabled = qualityController.getTier() === 'lite' ? false : enabled;
-    },
-    isRainEnabled: () => rainEnabled,
     focusWallFrame,
     setTouchMoveInput: (dir, active) => exploreController.setTouchMoveInput(dir, active),
     toggleZone,

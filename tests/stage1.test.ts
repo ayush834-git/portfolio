@@ -383,3 +383,29 @@ describe('qualityTier engine & portrait camera framing', () => {
     }
   });
 });
+
+import { PHONOGRAPH_TRACKS } from '../src/config/music.ts';
+import { VINYL_33_RPM_RAD_S } from '../src/scene/phonograph.ts';
+
+describe('phonograph & compliant YouTube player', () => {
+  it('defines editable tracks, 33 1/3 RPM spin rate, and omits deprecated YouTube params and Rain UI', () => {
+    const root = path.resolve(__dirname, '..');
+    const playerSrc = fs.readFileSync(path.join(root, 'src/ui/PhonographPlayer.ts'), 'utf8');
+    const hudSrc = fs.readFileSync(path.join(root, 'src/ui/Hud.ts'), 'utf8');
+    const intSrc = fs.readFileSync(path.join(root, 'src/scene/world/interior.ts'), 'utf8');
+    const atmSrc = fs.readFileSync(path.join(root, 'src/scene/world/atmosphere.ts'), 'utf8');
+
+    expect(PHONOGRAPH_TRACKS.length).toBeGreaterThanOrEqual(3);
+    for (const t of PHONOGRAPH_TRACKS) {
+      expect(t.youtubeId.length).toBeGreaterThanOrEqual(8);
+      expect(t.title.length).toBeGreaterThan(2);
+    }
+    expect(VINYL_33_RPM_RAD_S).toBeCloseTo(3.49066, 3);
+    expect(playerSrc).toContain('width: 260');
+    expect(playerSrc).toContain('height: 200');
+    expect(playerSrc).not.toMatch(/modestbranding|showinfo/);
+    expect(hudSrc).not.toMatch(/data-rain-toggle|Rain on Glass/i);
+    expect(intSrc).not.toMatch(/uRainEnabled|winRainMesh/);
+    expect(atmSrc).not.toMatch(/extRainMesh/);
+  });
+});

@@ -7,9 +7,6 @@ import {
   ConeGeometry,
   DoubleSide,
   Group,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
@@ -24,22 +21,13 @@ import type { ProceduralTextureLibrary } from '../textures.ts';
 import { buildNightSky } from './nightSky.ts';
 
 export interface AtmosphereRig {
-  /** Outdoor volumetric FX (shafts, mist, chimney smoke, pollen, fireflies, rain) hidden indoors. */
+  /** Outdoor volumetric FX (shafts, mist, chimney smoke, pollen, fireflies) hidden indoors. */
   group: Group;
   /** Shared real sky dome + NASA Milky Way Night Sky (stays visible behind interior windows!). */
   skyGroup: Group;
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
-  update: (
-    time: number,
-    dt: number,
-    mood: MoodState,
-    dpr?: number,
-    includeOutdoorFx?: boolean,
-    rainEnabled?: boolean,
-    cameraPos?: Vector3,
-    bonfirePos?: Vector3
-  ) => void;
+  update: (time: number, dt: number, mood: MoodState, dpr?: number, includeOutdoorFx?: boolean) => void;
   dispose: () => void;
 }
 
@@ -385,99 +373,7 @@ export function buildAtmosphere(
   const fireflyPoints = new Points(ffGeo, ffMat);
   group.add(fireflyPoints);
 
-  // 7. Exterior Camera-Relative Falling Rain Streaks (1 InstancedMesh draw call: 450 High / 250 Bal / 0 Lite)
-  const MAX_EXT_RAIN = 450;
-  const rainQuadGeo = new PlaneGeometry(0.024, 1.15);
-  const rainSeeds = new Float32Array(MAX_EXT_RAIN * 4);
-  for (let i = 0; i < MAX_EXT_RAIN; i++) {
-    rainSeeds[i * 4] = rng(); // x fraction
-    rainSeeds[i * 4 + 1] = rng(); // y phase
-    rainSeeds[i * 4 + 2] = rng(); // z fraction
-    rainSeeds[i * 4 + 3] = 0.72 + rng() * 0.56; // speed & length factor
-  }
-  rainQuadGeo.setAttribute('aSeed', new InstancedBufferAttribute(rainSeeds, 4));
-  const rainMat = new ShaderMaterial({
-    precision: 'highp',
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-    uniforms: {
-      uTime: { value: 0 },
-      uCamPos: { value: new Vector3(0, 2, 14) },
-      uLanternPos: { value: lanternWorld.clone() },
-      uBonfirePos: { value: new Vector3(4.0, 0.8, 6.7) },
-    },
-    vertexShader: /* glsl */ `
-      attribute vec4 aSeed;
-      uniform float uTime;
-      uniform vec3 uCamPos;
-      varying vec2 vUv;
-      varying float vLenFactor;
-      varying vec3 vWorldPos;
-
-      void main() {
-        vUv = uv;
-        vLenFactor = aSeed.w;
-        vec3 boxSize = vec3(22.0, 16.0, 22.0);
-        float speed = 13.5 * aSeed.w;
-        float wy = mod(aSeed.y * boxSize.y - uTime * speed, boxSize.y);
-        float wx = mod(aSeed.x * boxSize.x - uTime * speed * 0.105 + 11.0 - uCamPos.x, boxSize.x) - 11.0 + uCamPos.x;
-        float wz = mod(aSeed.z * boxSize.z + 11.0 - uCamPos.z, boxSize.z) - 11.0 + uCamPos.z;
-        float baseY = uCamPos.y - 5.5 + wy;
-        vec3 center = vec3(wx, baseY, wz);
-
-        // Billboard yaw around Y so thin falling streaks face the camera cleanly, slanted ~6 deg
-        vec3 toCam = normalize(vec3(uCamPos.x - center.x, 0.0, uCamPos.z - center.z));
-        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
-        vec3 up = normalize(vec3(0.105, 0.994, 0.0));
-        vec3 wp = center + right * position.x + up * (position.y * aSeed.w);
-        vWorldPos = wp;
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      uniform vec3 uLanternPos;
-      uniform vec3 uBonfirePos;
-      varying vec2 vUv;
-      varying float vLenFactor;
-      varying vec3 vWorldPos;
-
-      void main() {
-        float edgeX = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
-        float taperY = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.12, vUv.y);
-        float shape = edgeX * taperY;
-        if (shape < 0.01) discard;
-
-        // Subtle cool silver-blue (#9fb8d8) catching warm cabin light within 5m of lantern / bonfire
-        float lanternDist = length(vWorldPos - uLanternPos);
-        float fireDist = length(vWorldPos - uBonfirePos);
-        float warmBoost =
-          smoothstep(5.5, 0.8, lanternDist) * 0.95 +
-          smoothstep(5.5, 0.8, fireDist) * 1.15;
-        vec3 baseCol = vec3(0.624, 0.722, 0.847); // #9fb8d8
-        vec3 warmCol = vec3(1.0, 0.68, 0.36);
-        vec3 col = mix(baseCol, warmCol, clamp(warmBoost * 0.62, 0.0, 0.78));
-        float alpha = shape * (0.24 + clamp(warmBoost * 0.18, 0.0, 0.24)) * clamp(vLenFactor * 0.9, 0.72, 1.12);
-        gl_FragColor = vec4(col * (1.0 + warmBoost * 0.65), clamp(alpha, 0.0, 0.56));
-      }
-    `,
-  });
-  const extRainMesh = new InstancedMesh(rainQuadGeo, rainMat, MAX_EXT_RAIN);
-  extRainMesh.frustumCulled = false;
-  extRainMesh.visible = false;
-  const idMat = new Matrix4();
-  for (let i = 0; i < MAX_EXT_RAIN; i++) {
-    extRainMesh.setMatrixAt(i, idMat);
-  }
-  extRainMesh.instanceMatrix.needsUpdate = true;
-  group.add(extRainMesh);
-
-  let isLiteQuality = false;
-
   const setQuality = (cfg: QualityTierConfig) => {
-    isLiteQuality = cfg.tier === 'lite';
     nightSky.setQuality(cfg);
     for (const s of shafts) s.visible = cfg.enableVolumetrics;
     pollenPoints.visible = cfg.enableVolumetrics;
@@ -486,23 +382,11 @@ export function buildAtmosphere(
     for (let i = 0; i < mistCards.length; i++) {
       mistCards[i]!.mesh.visible = cfg.tier === 'lite' ? i < 2 : true;
     }
-    extRainMesh.count = cfg.tier === 'balanced' ? 250 : MAX_EXT_RAIN;
-    if (isLiteQuality) extRainMesh.visible = false;
   };
 
-  const update = (
-    time: number,
-    dt: number,
-    mood: MoodState,
-    dpr = 1.0,
-    includeOutdoorFx = true,
-    rainEnabled = false,
-    cameraPos?: Vector3,
-    bonfirePos?: Vector3
-  ) => {
+  const update = (time: number, dt: number, mood: MoodState, dpr = 1.0, includeOutdoorFx = true) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
-    const effectiveRain = !isLiteQuality && rainEnabled;
-    nightSky.update(time, safeDt, mood, dpr, effectiveRain);
+    nightSky.update(time, safeDt, mood, dpr);
 
     // Sky Dome
     skyMat.uniforms.uTime!.value = time;
@@ -514,17 +398,7 @@ export function buildAtmosphere(
     skyMat.uniforms.uSunGlow!.value = mood.sunGlow;
     skyMat.uniforms.uStarOpacity!.value = mood.starOpacity;
 
-    if (!includeOutdoorFx) {
-      extRainMesh.visible = false;
-      return;
-    }
-
-    extRainMesh.visible = effectiveRain;
-    if (effectiveRain) {
-      rainMat.uniforms.uTime!.value = time;
-      if (cameraPos) rainMat.uniforms.uCamPos!.value.copy(cameraPos);
-      if (bonfirePos) rainMat.uniforms.uBonfirePos!.value.copy(bonfirePos);
-    }
+    if (!includeOutdoorFx) return;
 
     // God Rays
     shaftMat.uniforms.uTime!.value = time;
@@ -605,8 +479,6 @@ export function buildAtmosphere(
     pollenMat.dispose();
     ffGeo.dispose();
     ffMat.dispose();
-    rainQuadGeo.dispose();
-    rainMat.dispose();
   };
 
   return { group, skyGroup, ready: nightSky.ready, setQuality, update, dispose };

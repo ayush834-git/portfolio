@@ -25,7 +25,7 @@ export interface NightSkyRig {
   group: Group;
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
-  update: (time: number, dt: number, mood: MoodState, dpr: number, rainEnabled?: boolean) => void;
+  update: (time: number, dt: number, mood: MoodState, dpr: number) => void;
   dispose: () => void;
 }
 
@@ -132,7 +132,6 @@ export function buildNightSky(): NightSkyRig {
       uHasMilkyWay: { value: 0.0 },
       uHasCirrus: { value: 0.0 },
       uEnableCirrus: { value: 1.0 },
-      uWeatherDim: { value: 1.0 },
       uNightVis: { value: 1.0 },
       uZenith: { value: new Color('#02050d') },
       uHorizon: { value: new Color('#111829') },
@@ -156,7 +155,6 @@ export function buildNightSky(): NightSkyRig {
       uniform float uHasMilkyWay;
       uniform float uHasCirrus;
       uniform float uEnableCirrus;
-      uniform float uWeatherDim;
       uniform float uNightVis;
       uniform vec3 uZenith;
       uniform vec3 uHorizon;
@@ -204,7 +202,7 @@ export function buildNightSky(): NightSkyRig {
           vec3 mwRaw = texture2D(uMilkyWayMap, mwUv).rgb;
           vec3 mw = pow(max(mwRaw, vec3(0.0001)), vec3(1.42)) * vec3(1.58, 1.44, 1.62);
           float horizonMask = smoothstep(0.04, 0.3, d.y);
-          col += mw * horizonMask * smoothstep(0.15, 1.0, uNightVis) * uWeatherDim;
+          col += mw * horizonMask * smoothstep(0.15, 1.0, uNightVis);
         }
 
         // Subtle atmospheric Henyey-Greenstein Mie moon corona (g = 0.78)
@@ -292,7 +290,6 @@ export function buildNightSky(): NightSkyRig {
       uWrappedTime: { value: 0 },
       uNightVis: { value: 1.0 },
       uDpr: { value: 1.0 },
-      uWeatherDim: { value: 1.0 },
       uCirrusMap: { value: null },
       uHasCirrus: { value: 0.0 },
       uEnableCirrus: { value: 1.0 },
@@ -337,7 +334,6 @@ export function buildNightSky(): NightSkyRig {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uNightVis;
-      uniform float uWeatherDim;
       varying vec3 vColor;
       varying float vAlpha;
 
@@ -346,9 +342,9 @@ export function buildNightSky(): NightSkyRig {
         float dist = length(c) * 2.0;
         float core = smoothstep(1.0, 0.08, dist);
         float glow = core * core;
-        float alpha = glow * vAlpha * uNightVis * uWeatherDim;
+        float alpha = glow * vAlpha * uNightVis;
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(vColor * glow * uNightVis * uWeatherDim, alpha);
+        gl_FragColor = vec4(vColor * glow * uNightVis, alpha);
       }
     `,
   });
@@ -434,15 +430,14 @@ export function buildNightSky(): NightSkyRig {
     }
   };
 
-  const update = (time: number, dt: number, mood: MoodState, dpr: number, rainEnabled = false) => {
+  const update = (time: number, dt: number, mood: MoodState, dpr: number) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
     const nightVis = computeNightVisibility(mood.starOpacity);
     const showNight = nightVis > 0.005;
-    const weatherDim = rainEnabled ? 0.65 : 1.0;
 
     domeMesh.visible = showNight;
     stars.visible = showNight;
-    meteorsLine.visible = showNight && allowCirrusAndMeteors && !rainEnabled && nightVis > 0.5;
+    meteorsLine.visible = showNight && allowCirrusAndMeteors && nightVis > 0.5;
 
     if (!showNight) return;
 
@@ -453,7 +448,6 @@ export function buildNightSky(): NightSkyRig {
     const windBy = (time * 0.0034) % 1.0;
 
     domeMat.uniforms.uNightVis!.value = nightVis;
-    domeMat.uniforms.uWeatherDim!.value = weatherDim;
     domeMat.uniforms.uZenith!.value.setRGB(
       mood.skyZenith.r * 0.36,
       mood.skyZenith.g * 0.42,
@@ -470,7 +464,6 @@ export function buildNightSky(): NightSkyRig {
 
     starMat.uniforms.uWrappedTime!.value = wrappedTime;
     starMat.uniforms.uNightVis!.value = nightVis;
-    starMat.uniforms.uWeatherDim!.value = weatherDim;
     starMat.uniforms.uDpr!.value = Math.max(1.0, Math.min(2.0, dpr));
     starMat.uniforms.uWindA!.value.set(windAx, windAy, 0);
     starMat.uniforms.uWindB!.value.set(windBx, windBy, 0);

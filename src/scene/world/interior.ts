@@ -16,11 +16,9 @@ import {
   FrontSide,
   Group,
   HalfFloatType,
-  InstancedBufferAttribute,
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -50,13 +48,15 @@ import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { computeBonfireFlicker } from './bonfire.ts';
 import { buildDroopingConiferFoliageGeometry } from './forest.ts';
+import { buildVintagePhonograph, type PhonographPlaybackState } from '../phonograph.ts';
 
 export type InteractablePayload =
   | { kind: 'project'; project: ProjectItem; label: string }
   | { kind: 'blog'; label: string }
   | { kind: 'resume'; label: string }
   | { kind: 'gallery'; item: GalleryItem; label: string }
-  | { kind: 'contact'; label: string };
+  | { kind: 'contact'; label: string }
+  | { kind: 'phonograph'; label: string };
 
 export interface InteriorInteractable {
   mesh: Object3D;
@@ -70,7 +70,13 @@ export interface InteriorRig {
   ready: Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
   captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => void;
-  update: (time: number, dt: number, mood: MoodState, moodId?: MoodPresetId, rainEnabled?: boolean) => void;
+  update: (
+    time: number,
+    dt: number,
+    mood: MoodState,
+    moodId?: MoodPresetId,
+    playback?: PhonographPlaybackState
+  ) => void;
   dispose: () => void;
 }
 
@@ -970,12 +976,8 @@ export function buildInterior(
       uInteriorReflStrength: { value: 0.28 },
       uFrostWidth: { value: 0.1 },
       uFrostOpacity: { value: 0.3 },
-      uRainMist: { value: 0.16 },
       uWarmColor: { value: new Color('#ffc480') },
       uMoonColor: { value: new Color('#9cb8e8') },
-      uLampDir: { value: new Vector3(-0.7, 0.15, -0.4).normalize() },
-      uMoonDir: { value: new Vector3(0.7, 0.55, -0.35).normalize() },
-      uRainEnabled: { value: 0.0 },
       uTime: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
@@ -999,51 +1001,13 @@ export function buildInterior(
       uniform float uInteriorReflStrength;
       uniform float uFrostWidth;
       uniform float uFrostOpacity;
-      uniform float uRainMist;
       uniform vec3 uWarmColor;
       uniform vec3 uMoonColor;
-      uniform vec3 uLampDir;
-      uniform vec3 uMoonDir;
-      uniform float uRainEnabled;
       uniform float uTime;
 
       varying vec2 vPaneUv;
       varying vec3 vNormalW;
       varying vec3 vViewDirW;
-
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      // High-legibility Heartfelt-style sliding drop layer with carved vertical wet trails
-      // Returns vec4(gradX, gradY, dropMask, trailCarve)
-      vec4 dropLayer(vec2 uv, vec2 gridScale, float t) {
-        vec2 st = uv * gridScale;
-        vec2 id = floor(st);
-        float n = hash21(id);
-        float localT = t * (0.75 + 0.5 * fract(n * 3.7)) + n * 6.2831;
-        vec2 gv = fract(st) - 0.5;
-        float x = (n - 0.5) * 0.58;
-        float wobble = sin(uv.y * 18.0 + n * 14.0) * 0.08;
-        x = clamp(x + wobble, -0.34, 0.34);
-        float y = fract(-localT * 0.28 + n * 1.9) - 0.5;
-        vec2 dVec = gv - vec2(x, y);
-        // Slightly elongated teardrop aspect corrected for UV grid ratio
-        vec2 dropShape = dVec * vec2(1.0, 0.72);
-        float dLen = length(dropShape);
-        float isDropActive = step(0.18, fract(n * 9.3));
-        float drop = isDropActive * smoothstep(0.18, 0.055, dLen);
-        // Visible vertical wet trail stretching upward behind each sliding drop
-        float trailY = gv.y - y;
-        float trailMask = isDropActive * smoothstep(0.0, 0.04, trailY) * smoothstep(0.68, 0.06, trailY);
-        float trail = smoothstep(0.085, 0.015, abs(gv.x - x)) * trailMask;
-        // Tiny trailing droplets along the carved trail
-        float micro = trail * smoothstep(0.55, 0.92, sin(trailY * 38.0 + n * 11.0)) * 0.55;
-        vec2 grad = -dropShape / max(0.02, dLen) * drop;
-        return vec4(grad, clamp(drop + micro, 0.0, 1.0), clamp(trail + drop, 0.0, 1.0));
-      }
 
       void main() {
         vec3 N = normalize(vNormalW);
@@ -1057,68 +1021,19 @@ export function buildInterior(
         float edgeBand = smoothstep(uFrostWidth + 0.055 * (frostGrain - 0.5), 0.0, edgeDist);
         float frost = edgeBand * uFrostOpacity * (0.68 + 0.48 * frostGrain);
 
-        vec3 rainNormalOff = vec3(0.0);
-        float dropMask = 0.0;
-        float trailCarve = 0.0;
-        float rainMist = 0.0;
-        vec3 rainRimCol = vec3(0.0);
-        float rainRimAlpha = 0.0;
-
-        if (uRainEnabled > 0.5) {
-          float rt = uTime;
-          // Primary larger sliding drops: vec2(14.0, 7.0)
-          vec4 l1 = dropLayer(vPaneUv, vec2(14.0, 7.0), rt * 1.15);
-          // Secondary finer static condensation beads: vec2(28.0, 14.0)
-          vec2 sCell = vPaneUv * vec2(28.0, 14.0);
-          vec2 sId = floor(sCell);
-          vec2 sGv = fract(sCell) - 0.5;
-          float sRnd = hash21(sId + 19.7);
-          vec2 sOff = vec2(sRnd - 0.5, fract(sRnd * 13.7) - 0.5) * 0.48;
-          vec2 sVec = (sGv - sOff) * vec2(1.0, 0.78);
-          float sLen = length(sVec);
-          float bead = step(0.32, sRnd) * smoothstep(0.16, 0.045, sLen);
-          vec2 bGrad = -sVec / max(0.02, sLen) * bead;
-
-          dropMask = clamp(l1.z + bead * 0.85, 0.0, 1.0);
-          trailCarve = clamp(l1.w + bead * 0.45, 0.0, 1.0);
-
-          // Light rain-mist film across glass with clean dark trails carved by sliding drops
-          rainMist = uRainMist * (0.72 + 0.28 * frostGrain) * (1.0 - clamp(l1.w * 0.94, 0.0, 1.0));
-          frost *= (1.0 - clamp(l1.w * 0.95, 0.0, 1.0));
-
-          vec2 grad = l1.xy + bGrad * 0.85;
-          rainNormalOff = vec3(grad.x, grad.y, 0.0);
-
-          // Crisp dual-tone specular rim highlight so droplets pop against dark night pines:
-          // Warm amber desk-lamp glint on lower/inner curve + cool moonlight rim on upper edge!
-          float warmRim = smoothstep(-0.15, -0.78, grad.y) * dropMask;
-          float coolRim = smoothstep(0.15, 0.78, grad.y) * dropMask;
-          float trailSheen = l1.w * (1.0 - l1.z) * 0.26;
-          vec3 warmCol = vec3(1.0, 0.78, 0.52) * 1.4;
-          vec3 coolCol = vec3(0.72, 0.86, 1.0) * 0.9;
-          rainRimCol = warmCol * warmRim + coolCol * coolRim + vec3(0.68, 0.78, 0.92) * trailSheen;
-          rainRimAlpha = clamp(warmRim * 0.75 + coolRim * 0.65 + dropMask * 0.26 + trailSheen * 0.55, 0.0, 0.92);
-        }
-
-        vec3 nFinal = normalize(N + rainNormalOff * 0.08);
-        float NoV = max(dot(nFinal, V), 0.0);
+        float NoV = max(dot(N, V), 0.0);
         float fresnel = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
 
-        vec3 reflDir = reflect(-V, nFinal);
+        vec3 reflDir = reflect(-V, N);
         vec3 probeCol = uHasProbe > 0.5
           ? textureCube(uInteriorProbe, reflDir).rgb
           : uWarmColor * 0.25;
         float reflAmt = clamp(fresnel * uInteriorReflStrength * (1.0 + smudge * 0.25), 0.0, 0.55);
 
         vec3 frostCol = mix(uMoonColor * 0.42, uWarmColor * 0.52, 0.48);
-        vec3 mistCol = vec3(0.38, 0.46, 0.58) * rainMist;
-        vec3 col = probeCol * reflAmt + frostCol * frost * 0.65 + mistCol + rainRimCol;
+        vec3 col = probeCol * reflAmt + frostCol * frost * 0.65;
 
-        float alpha = clamp(
-          reflAmt * 0.72 + frost * 0.85 + rainMist * 0.72 + rainRimAlpha - trailCarve * 0.06,
-          0.0,
-          0.92
-        );
+        float alpha = clamp(reflAmt * 0.72 + frost * 0.85, 0.0, 0.72);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1154,66 +1069,6 @@ export function buildInterior(
   };
   addWindowTrim(4.56, 1.775, 0.3, 2.3, 1.85, -Math.PI / 2);
   addWindowTrim(3.7, 1.725, -3.86, 1.1, 1.65, 0);
-
-  // Single-draw-call outdoor falling rain streaks 3-12m beyond the East desk window (behind glass, before pines)
-  const WIN_RAIN_COUNT = 220;
-  const winRainGeo = new PlaneGeometry(0.02, 0.95);
-  const winRainSeeds = new Float32Array(WIN_RAIN_COUNT * 4);
-  for (let i = 0; i < WIN_RAIN_COUNT; i++) {
-    winRainSeeds[i * 4] = (i * 0.6180339887) % 1; // low-discrepancy x [7.6..16.2]
-    winRainSeeds[i * 4 + 1] = ((i * 0.3819660113) % 1); // y phase
-    winRainSeeds[i * 4 + 2] = ((i * 0.7548776662) % 1); // z spread [-4.8..5.2]
-    winRainSeeds[i * 4 + 3] = 0.78 + ((i * 37) % 100) / 100 * 0.48;
-  }
-  winRainGeo.setAttribute('aSeed', new InstancedBufferAttribute(winRainSeeds, 4));
-  const winRainMat = new ShaderMaterial({
-    precision: 'highp',
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-    uniforms: { uTime: { value: 0 } },
-    vertexShader: /* glsl */ `
-      attribute vec4 aSeed;
-      uniform float uTime;
-      varying vec2 vUv;
-      varying float vNearLamp;
-      void main() {
-        vUv = uv;
-        float speed = 11.8 * aSeed.w;
-        float wx = 7.6 + aSeed.x * 8.6;
-        float wz = -4.8 + aSeed.z * 10.0;
-        float wy = mod(aSeed.y * 8.5 - uTime * speed, 8.5) - 1.5;
-        vec3 up = normalize(vec3(0.0, 0.994, 0.105));
-        vec3 wp = vec3(wx, wy, wz) + vec3(0.0, position.y * aSeed.w, position.x) + up * 0.0;
-        wp.z += position.y * 0.105 * aSeed.w;
-        vNearLamp = smoothstep(14.5, 7.6, wx);
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      varying vec2 vUv;
-      varying float vNearLamp;
-      void main() {
-        float ex = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
-        float ty = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
-        float s = ex * ty;
-        if (s < 0.01) discard;
-        vec3 cool = vec3(0.624, 0.722, 0.847);
-        vec3 warm = vec3(1.0, 0.78, 0.52);
-        vec3 col = mix(cool, warm, vNearLamp * 0.42);
-        gl_FragColor = vec4(col * (0.95 + vNearLamp * 0.55), s * (0.24 + vNearLamp * 0.14));
-      }
-    `,
-  });
-  const winRainMesh = new InstancedMesh(winRainGeo, winRainMat, WIN_RAIN_COUNT);
-  winRainMesh.frustumCulled = false;
-  winRainMesh.visible = false;
-  const wrId = new Matrix4();
-  for (let i = 0; i < WIN_RAIN_COUNT; i++) winRainMesh.setMatrixAt(i, wrId);
-  winRainMesh.instanceMatrix.needsUpdate = true;
-  group.add(winRainMesh);
 
   // ── 5. Interactive Zone A: Craft Wall (03 · WORK, North Wall z = -3.84) ─
   const texLoader = new TextureLoader();
@@ -2123,7 +1978,7 @@ export function buildInterior(
       group.add(wrap);
     }
 
-    // vintage_cabinet_01 + vintage_oil_lamp softly lighting the dark corkboard pinboard
+    // vintage_cabinet_01 + hero Vintage Brass-Horn Phonograph (oil lamp shifted to fireplace mantel!)
     let cabinetTopY = 0.82;
     if (cabinetGlb) {
       const wrap = new Group();
@@ -2134,12 +1989,28 @@ export function buildInterior(
       wrap.rotation.y = Math.PI / 2;
       group.add(wrap);
     }
+
+    // Articulated procedural vintage brass-horn gramophone (~3k tris) — hero interactive music prop!
+    phonograph.group.position.set(-4.04, cabinetTopY - 0.015, 1.68);
+    phonograph.group.rotation.y = Math.PI * 0.42;
+    group.add(phonograph.group);
+    interactables.push({
+      mesh: phonograph.hitMesh,
+      payload: { kind: 'phonograph', label: 'Vintage Phonograph · Play Music' },
+      setHover: (h) => phonograph.setHover(h),
+    });
+
+    // Warm pinboard/phonograph glow light so corkboard schematics & brass horn remain warmly lit
+    const pinLight = new PointLight(0xffaa52, 2.0, 4.4, 1.7);
+    pinLight.position.set(-3.92, cabinetTopY + 0.42, 1.62);
+    group.add(pinLight);
+
     if (oilLampGlb) {
       const wrap = new Group();
-      fitToHeight(oilLampGlb, 0.32, false);
+      fitToHeight(oilLampGlb, 0.3, false);
       wrap.add(oilLampGlb);
-      wrap.position.set(-4.1, cabinetTopY - 0.012, 1.68);
-      const oilLight = new PointLight(0xffa448, 2.2, 4.2, 1.7);
+      wrap.position.set(-3.66, mantelTopY - 0.004, 0.14);
+      const oilLight = new PointLight(0xffa448, 0.95, 2.8, 1.8);
       oilLight.position.set(0.08, 0.22, 0);
       wrap.add(oilLight);
       group.add(wrap);
@@ -2267,6 +2138,8 @@ export function buildInterior(
     glassPaneMat.uniforms.uHasProbe!.value = 1.0;
   };
 
+  const phonograph = buildVintagePhonograph(walnutMat);
+
   const GLASS_MOOD_PRESETS: Record<MoodPresetId, { refl: number; frost: number }> = {
     night: { refl: 0.28, frost: 0.3 },
     dusk: { refl: 0.1, frost: 0.1 },
@@ -2278,7 +2151,7 @@ export function buildInterior(
     dt: number,
     mood: MoodState,
     moodId: MoodPresetId = 'night',
-    rainEnabled = false
+    playback?: PhonographPlaybackState
   ) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
 
@@ -2289,14 +2162,11 @@ export function buildInterior(
       0.075 + mood.skyHorizon.b * 0.2
     );
     const gPreset = GLASS_MOOD_PRESETS[moodId];
-    const showRain = !isLiteTier && rainEnabled;
     glassPaneMat.uniforms.uTime!.value = time;
     glassPaneMat.uniforms.uInteriorReflStrength!.value = gPreset.refl;
     glassPaneMat.uniforms.uFrostOpacity!.value = gPreset.frost;
-    glassPaneMat.uniforms.uRainEnabled!.value = showRain ? 1.0 : 0.0;
-    winRainMesh.visible = showRain;
-    if (showRain) {
-      winRainMat.uniforms.uTime!.value = time;
+    if (playback) {
+      phonograph.updatePlayback(safeDt, playback);
     }
 
     // Warm open-hearth firebox flicker + flames + 10 rising sparks
@@ -2380,8 +2250,7 @@ export function buildInterior(
     emberBedGeo.dispose();
     charLogGeo.dispose();
     probeRT.dispose();
-    winRainGeo.dispose();
-    winRainMat.dispose();
+    phonograph.dispose();
   };
 
   return { group, interactables, ready, setQuality, captureReflectionProbe, update, dispose };

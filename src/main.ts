@@ -8,6 +8,7 @@ import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
 import { CabinCursor } from './ui/Cursor.ts';
 import { Hud } from './ui/Hud.ts';
+import { PhonographPlayer } from './ui/PhonographPlayer.ts';
 import { Preloader } from './ui/Preloader.ts';
 import { ProjectDrawer } from './ui/ProjectDrawer.ts';
 
@@ -117,6 +118,11 @@ function boot(): void {
     }
   };
 
+  let hudRef: Hud | null = null;
+  const phonographPlayer = new PhonographPlayer((playing) => {
+    hudRef?.setMusicPlaying(playing);
+  });
+
   const hud = new Hud(PORTFOLIO, {
     onNavigate: navigate,
     onToggleExplore: () => experience?.toggleExploreMode(),
@@ -126,16 +132,7 @@ function boot(): void {
       const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
       showToast(`Quality: ${label}`, 2000);
     },
-    onToggleRain: () => {
-      if (!experience) return;
-      if (experience.getQualityTier() === 'lite') {
-        showToast('Rain requires Balanced or High quality', 2200);
-        return;
-      }
-      const next = !experience.isRainEnabled();
-      experience.setRainEnabled(next);
-      showToast(next ? 'Rain on glass: On' : 'Rain on glass: Off', 1800);
-    },
+    onToggleSound: () => phonographPlayer.toggleFromGlobalSound(),
     onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
     onOpenProject: (project) => {
       const dummyBtn = document.createElement('button');
@@ -145,6 +142,7 @@ function boot(): void {
     onTouchMove: (dir, active) => experience?.setTouchMoveInput(dir, active),
     onLockScroll: (locked) => experience?.setScrollLocked(locked),
   });
+  hudRef = hud;
 
   const ctxOverlay = document.getElementById('context-lost-overlay');
   document.getElementById('context-lost-reload')?.addEventListener('click', () => {
@@ -209,8 +207,11 @@ function boot(): void {
             modal.openGallery(payload.item, GALLERY_ITEMS);
           } else if (payload.kind === 'contact') {
             modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
+          } else if (payload.kind === 'phonograph') {
+            phonographPlayer.openAndPlay();
           }
         },
+        getPlaybackState: () => phonographPlayer.getPlaybackState(),
         onHoverProp: (label) => cursor.setPropHoverLabel(label),
         onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
         onExploreDragChange: (dragging) => cursor.setDragging(dragging),
@@ -236,6 +237,7 @@ function boot(): void {
       cursor.destroy();
       drawer.destroy();
       modal.destroy();
+      phonographPlayer.dispose();
       experience?.destroy();
     });
   } catch (err) {
