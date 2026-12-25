@@ -229,6 +229,88 @@ export function createCabinExperience(
   let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
+  let stage2Started = false;
+  let stage2Ready = false;
+  let stage2Warming = false;
+  let stage2CompileActive = false;
+  let stage2Promise: Promise<void> | null = null;
+  const textureWarmupQueue: Array<{ isTexture?: boolean }> = [];
+  const warmedTextures = new Set<object>();
+
+  const collectTexturesFrom = (root: Group) => {
+    const pushTex = (tex: unknown) => {
+      if (!tex || typeof tex !== 'object') return;
+      const t = tex as { isTexture?: boolean };
+      if (t.isTexture && !warmedTextures.has(t)) {
+        warmedTextures.add(t);
+        textureWarmupQueue.push(t);
+      }
+    };
+    root.traverse((obj) => {
+      const m = obj as { material?: unknown };
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mat of mats) {
+        if (!mat || typeof mat !== 'object') continue;
+        const rec = mat as Record<string, unknown>;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'alphaMap']) {
+          pushTex(rec[k]);
+        }
+        const uniforms = rec.uniforms as Record<string, { value?: unknown }> | undefined;
+        if (uniforms) {
+          for (const u of Object.values(uniforms)) {
+            pushTex(u?.value);
+          }
+        }
+      }
+    });
+  };
+
+  const finalizeStage2Warmup = async () => {
+    if (destroyed || stage2Ready || stage2Warming) return;
+    stage2Warming = true;
+    // Drain any remaining interior textures synchronously if crossing early
+    while (textureWarmupQueue.length > 0) {
+      const tex = textureWarmupQueue.shift();
+      if (tex) renderer.initTexture(tex as never);
+    }
+    // Hold live frame rendering while interior visibility is temporarily swapped for probe/shadow/compileAsync
+    // so the browser never paints a 1-frame flash of the interior roof peak while on 01 Approach.
+    stage2CompileActive = true;
+    try {
+      exteriorGroup.visible = false;
+      interiorGroup.visible = true;
+      interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
+      interior.captureReflectionProbe(renderer, scene);
+      sceneRenderer.bakeZoneShadows('interior');
+      // Compile interior shaders cleanly via compileAsync
+      try {
+        await renderer.compileAsync(scene, camera);
+      } catch {
+        renderer.compile(scene, camera);
+      }
+      stage2Ready = true;
+    } finally {
+      stage2CompileActive = false;
+      exteriorGroup.visible = currentZone === 'exterior';
+      interiorGroup.visible = currentZone === 'interior';
+      sceneRenderer.setZone(currentZone, false);
+      sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+      stage2Warming = false;
+    }
+    // Silently fetch secondary Dawn/Dusk HDRIs once interior is completely warm
+    void sceneRenderer.loadRemainingEnvironmentHDRIs();
+  };
+
+  const kickOffStage2Background = () => {
+    if (stage2Started || destroyed) return;
+    stage2Started = true;
+    stage2Promise = interior.startBackgroundLoad().then(() => {
+      if (destroyed) return;
+      interior.setQuality(qualityController.getConfig());
+      collectTexturesFrom(interiorGroup);
+      // Warmup queue now drains 2 textures per animation frame inside tickerFn!
+    });
+  };
 
   // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
   let activeMoodId: MoodPresetId = DEFAULT_MOOD_PRESET_ID;
@@ -522,6 +604,17 @@ export function createCabinExperience(
       qualityController.recordFrame(dt);
     }
 
+    // Stage 2 staggered GPU upload: 2 interior textures per frame while user enjoys Trailhead/Porch
+    if (textureWarmupQueue.length > 0) {
+      for (let i = 0; i < 2 && textureWarmupQueue.length > 0; i++) {
+        const tex = textureWarmupQueue.shift();
+        if (tex) renderer.initTexture(tex as never);
+      }
+      if (textureWarmupQueue.length === 0 && !stage2Ready && !stage2Warming) {
+        void finalizeStage2Warmup();
+      }
+    }
+
     // Step smooth Dawn/Dusk/Night transition + trough HDRI/shadow swap
     if (transitionT < 1.0) {
       transitionT = Math.min(1.0, transitionT + dt / TRANSITION_DURATION_SEC);
@@ -578,10 +671,20 @@ export function createCabinExperience(
         }
       }
 
-      // Physical exterior door swing & seamless zone swap at window push-in (0.29) and finale (0.88)
+      // If user scrolls close to doorway before Stage 2 finished draining, flush warmup immediately
+      if (currentProgress >= 0.24 && !stage2Ready && !stage2Warming && stage2Promise) {
+        void stage2Promise.then(() => finalizeStage2Warmup());
+      }
+
+      // Physical exterior door swing & seamless zone swap at doorway (0.29) and finale (0.88)
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
       const nextZone: ExploreZone = getZoneForProgress(currentProgress);
-      if (nextZone !== currentZone) applyZone(nextZone, false);
+      if (nextZone !== currentZone) {
+        if (nextZone === 'interior' && !stage2Ready && !stage2Warming && stage2Promise) {
+          void stage2Promise.then(() => finalizeStage2Warmup());
+        }
+        applyZone(nextZone, false);
+      }
 
       // Detect editorial direct cuts and fire a crisp ~120ms subtle fade pulse
       if (!prefersReducedMotion) {
@@ -711,6 +814,10 @@ export function createCabinExperience(
       cutVeil.style.opacity = cutOpacity.toFixed(3);
     }
 
+    if (stage2CompileActive) {
+      return;
+    }
+
     sceneRenderer.render(dt);
     const stats = sceneRenderer.getStats();
 
@@ -754,19 +861,20 @@ export function createCabinExperience(
   const blendVeil = document.getElementById('blend-veil');
   const cutVeil = document.getElementById('cut-veil');
 
+  // ── STAGE 1 (Blocking): Load ONLY 01 Approach exterior + default Night HDRI ──
   const bootstrapAssets = async () => {
-    onLoadProgress(28, 'PRE-BAKE · DEFAULT NIGHT 1K HDRI');
+    onLoadProgress(30, 'STAGE 1 · NIGHT HDRI');
     await sceneRenderer.loadEnvironmentHDRIs(activeMoodId);
     if (destroyed) return;
 
-    onLoadProgress(58, 'LOAD · EXTERIOR CLEARING & VAULTED STUDIO GLBS');
+    onLoadProgress(68, 'STAGE 1 · EXTERIOR CLEARING & CABIN');
     const loads: Array<Promise<unknown>> = [
       terrain.ready,
       cabin.ready,
       bonfire.ready,
       forest.ready,
-      interior.ready,
       atmosphere.ready,
+      interior.ready, // shared PBR cache only (zero interior GLB downloads in Stage 1)
     ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
@@ -774,68 +882,31 @@ export function createCabinExperience(
     await Promise.all(loads);
     if (destroyed) return;
 
-    onLoadProgress(84, 'PRE-WARM · SHADERS, TEXTURES & REFLECTION PROBE');
+    onLoadProgress(92, 'STAGE 1 · WARMING TRAILHEAD');
     applyQualityToWorld(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
-    interior.update(0, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
 
-    // 1. Pre-capture interior CubeCamera reflection probe ONCE during boot (never at doorway!)
-    exteriorGroup.visible = false;
-    interiorGroup.visible = true;
-    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    interior.captureReflectionProbe(renderer, scene);
-    sceneRenderer.bakeZoneShadows('interior');
-
-    // 2. Upload EVERY loaded texture across both exterior & interior to GPU upfront
-    exteriorGroup.visible = true;
-    interiorGroup.visible = true;
-    const seenTextures = new Set<object>();
-    const initTex = (tex: unknown) => {
-      if (!tex || typeof tex !== 'object') return;
-      const t = tex as { isTexture?: boolean };
-      if (t.isTexture && !seenTextures.has(t)) {
-        seenTextures.add(t);
-        renderer.initTexture(t as never);
-      }
-    };
-    scene.traverse((obj) => {
-      const m = obj as { material?: unknown };
-      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
-      for (const mat of mats) {
-        if (!mat || typeof mat !== 'object') continue;
-        const rec = mat as Record<string, unknown>;
-        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'alphaMap']) {
-          initTex(rec[k]);
-        }
-        const uniforms = rec.uniforms as Record<string, { value?: unknown }> | undefined;
-        if (uniforms) {
-          for (const u of Object.values(uniforms)) {
-            initTex(u?.value);
-          }
-        }
-      }
-    });
-
-    // 3. Pre-compile ALL exterior + interior shaders while both groups are visible
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
     camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);
     camera.lookAt(initialPose.target.x, initialPose.target.y, initialPose.target.z);
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
-    try {
-      await renderer.compileAsync(scene, camera);
-    } catch {
-      renderer.compile(scene, camera);
-    }
 
-    // 4. Restore exterior default, bake exterior shadows once & render frame 0
+    // Upload exterior textures & compile Stage 1 exterior shaders only
     interiorGroup.visible = false;
     exteriorGroup.visible = true;
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    collectTexturesFrom(exteriorGroup);
+    collectTexturesFrom(atmosphere.skyGroup);
+    while (textureWarmupQueue.length > 0) {
+      const tex = textureWarmupQueue.shift();
+      if (tex) renderer.initTexture(tex as never);
+    }
+    renderer.compile(scene, camera);
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
     sceneRenderer.render(0.016);
@@ -847,11 +918,16 @@ export function createCabinExperience(
     tickerAttached = true;
 
     onLoadProgress(100, 'READY · TRAILHEAD');
+    try {
+      performance.mark('cabin:stage1-ready');
+    } catch {
+      // Ignore missing Performance API in constrained contexts
+    }
     requestAnimationFrame(() => {
       if (!destroyed) {
         onReady();
-        // Lazy-load Dawn & Dusk HDRIs in the background after trailhead is interactive
-        void sceneRenderer.loadRemainingEnvironmentHDRIs();
+        // STAGE 2 (Background): immediately begin loading 03-06 interior assets & staggered GPU warmup!
+        kickOffStage2Background();
       }
     });
   };
@@ -918,6 +994,10 @@ export function createCabinExperience(
     cutFlashAlpha = 0;
     cabin.setDoorOpenFactor(getDoorOpenFactor(clamped));
     const nextZone: ExploreZone = getZoneForProgress(clamped);
+    if (nextZone === 'interior' && !stage2Ready) {
+      kickOffStage2Background();
+      if (stage2Promise) void stage2Promise.then(() => finalizeStage2Warmup());
+    }
     if (nextZone !== currentZone) applyZone(nextZone, false);
 
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);

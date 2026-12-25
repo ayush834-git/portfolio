@@ -111,7 +111,7 @@ export function createSceneRenderer(
   sunLight.shadow.camera.top = 24;
   sunLight.shadow.camera.bottom = -20;
   sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.032;
+  sunLight.shadow.normalBias = 0.02;
   scene.add(sunLight);
 
   const interiorSunLight = new DirectionalLight(0xffd7b0, 0.72);
@@ -125,7 +125,7 @@ export function createSceneRenderer(
   interiorSunLight.shadow.camera.top = 6;
   interiorSunLight.shadow.camera.bottom = -6;
   interiorSunLight.shadow.bias = -0.0004;
-  interiorSunLight.shadow.normalBias = 0.032;
+  interiorSunLight.shadow.normalBias = 0.02;
   interiorSunLight.visible = false;
   scene.add(interiorSunLight);
 
@@ -140,19 +140,19 @@ export function createSceneRenderer(
     const cw = Math.max(1, window.innerWidth);
     const ch = Math.max(1, window.innerHeight);
     composerHandle = createCinematicComposer(renderer, scene, camera, cw, ch, {
-      qualityMode: 'Low',
-      aoSamples: 8,
-      denoiseSamples: 4,
+      qualityMode: 'Medium',
+      aoSamples: 16,
+      denoiseSamples: 8,
       denoiseRadius: 12,
       halfRes: true,
       transparencyAware: false,
       gammaCorrection: false,
       aoRadius: 1.5,
-      distanceFalloff: 1.15,
-      aoIntensity: 1.75,
+      distanceFalloff: 1.0,
+      aoIntensity: 1.65,
       bloomThreshold: 0.96,
-      bloomStrength: enableBloom ? 0.22 : 0.0,
-      bloomRadius: 0.42,
+      bloomStrength: enableBloom ? 0.2 : 0.0,
+      bloomRadius: 0.4,
       bloomResolutionScale: 0.5,
     });
     return composerHandle;
@@ -169,7 +169,11 @@ export function createSceneRenderer(
   let envIntensityScale = 1.0;
   let exposureScale = 1.0;
 
-  // Load default mood HDRI first for fast cold boot, then lazy-bake remaining presets in background.
+  const isMobileViewport =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(hover: none), (pointer: coarse)').matches;
+
+  // Load default mood HDRI first (512x256 on mobile, 1024x512 on desktop), then lazy-bake remaining presets.
   const loadHdriSubset = async (ids: readonly MoodPresetId[]): Promise<number> => {
     const missing = ids.filter((id) => !envRenderTargets.has(id));
     if (missing.length === 0) return envRenderTargets.size;
@@ -181,14 +185,15 @@ export function createSceneRenderer(
       const results = await Promise.all(
         missing.map(async (id) => {
           const preset = MOOD_PRESETS[id];
+          const url = isMobileViewport ? preset.hdriUrl.replace('_1k.hdr', '_512.hdr') : preset.hdriUrl;
           try {
-            const hdrTexture = await rgbeLoader.loadAsync(preset.hdriUrl);
+            const hdrTexture = await rgbeLoader.loadAsync(url);
             hdrTexture.mapping = EquirectangularReflectionMapping;
             const rt = pmrem.fromEquirectangular(hdrTexture);
             hdrTexture.dispose();
             return { id, rt };
           } catch (err) {
-            console.warn(`[renderer] Failed to load HDRI for ${id} (${preset.hdriUrl}).`, err);
+            console.warn(`[renderer] Failed to load HDRI for ${id} (${url}).`, err);
             return { id, rt: null };
           }
         })
@@ -246,15 +251,23 @@ export function createSceneRenderer(
   const syncAoConfigForZone = () => {
     if (!composerHandle) return;
     if (activeZone === 'interior') {
-      // Tighter indoor contact shadows for desk still-life, books, sofa & hearth
+      // Stable denoised contact shadows for desk still-life, books, papers & hearth (zero AO fizz)
       composerHandle.n8aoPass.configuration.aoRadius = 0.85;
       composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
-      composerHandle.n8aoPass.configuration.intensity = 2.3;
+      composerHandle.n8aoPass.configuration.intensity = 2.0;
+      composerHandle.n8aoPass.configuration.halfRes = true;
+      composerHandle.n8aoPass.configuration.aoSamples = 16;
+      composerHandle.n8aoPass.configuration.denoiseSamples = 8;
+      composerHandle.n8aoPass.configuration.denoiseRadius = 12;
     } else {
-      // Restore wider outdoor clearing AO
-      composerHandle.n8aoPass.configuration.aoRadius = 1.6;
-      composerHandle.n8aoPass.configuration.distanceFalloff = 1.15;
-      composerHandle.n8aoPass.configuration.intensity = 1.75;
+      // Restore wider outdoor clearing AO (stable denoised)
+      composerHandle.n8aoPass.configuration.aoRadius = 1.5;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
+      composerHandle.n8aoPass.configuration.intensity = 1.65;
+      composerHandle.n8aoPass.configuration.halfRes = true;
+      composerHandle.n8aoPass.configuration.aoSamples = 16;
+      composerHandle.n8aoPass.configuration.denoiseSamples = 8;
+      composerHandle.n8aoPass.configuration.denoiseRadius = 12;
     }
   };
 

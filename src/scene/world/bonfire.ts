@@ -487,12 +487,13 @@ export function buildBonfire(
     logPbr.material.emissiveIntensity = 0.25 + flicker * 0.65;
     glowMat.opacity = Math.min(0.45, flicker * 0.34);
 
-    // Non-harmonic light flicker + subtle XZ flame wobble
+    // Animate ONLY intensity & subtle warm color shift (fixed position prevents shadow-edge crawl!)
     fireLight.intensity = flicker * 7.8;
-    fireLight.position.set(
-      Math.sin(time * 9.3) * 0.04,
-      0.72 + Math.sin(time * 13.0) * 0.03,
-      Math.cos(time * 11.7) * 0.04
+    const warmShift = (flicker - 0.72) * 0.14;
+    fireLight.color.setRGB(
+      1.0,
+      Math.max(0.46, Math.min(0.68, 0.56 + warmShift)),
+      Math.max(0.16, Math.min(0.32, 0.22 + warmShift * 0.45))
     );
 
     // Update rising ember sparks in-place

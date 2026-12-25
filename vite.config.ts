@@ -9,7 +9,9 @@ export default defineConfig({
       output: {
         manualChunks: {
           three: ['three'],
-          motion: ['gsap', 'lenis'],
+          gsap: ['gsap'],
+          postprocessing: ['postprocessing', 'n8ao'],
+          lenis: ['lenis'],
         },
       },
     },

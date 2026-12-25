@@ -71,7 +71,10 @@ export interface InteriorInteractable {
 export interface InteriorRig {
   group: Group;
   interactables: InteriorInteractable[];
+  /** Stage 1: fast shared PBR readiness (cached from exterior). */
   ready: Promise<void>;
+  /** Stage 2: lazily loads interior GLBs, Craft Wall snapshots & Gallery photos in background. */
+  startBackgroundLoad: () => Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
   stokeFireplace: () => void;
   captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => void;
@@ -1078,7 +1081,7 @@ export function buildInterior(
   // ── 5. Interactive Zone A: Craft Wall (03 · WORK, North Wall z = -3.84) ─
   const texLoader = new TextureLoader();
   const craftXs = [-2.16, -0.72, 0.72, 2.16];
-  const craftReady: Array<Promise<void>> = [];
+  const craftReady: Array<() => Promise<void>> = [];
   const craftTextures: Texture[] = [];
   const CRAFT_PLANE_W = 1.16;
   const CRAFT_PLANE_H = 0.82;
@@ -1111,10 +1114,11 @@ export function buildInterior(
     });
     disposableMaterials.push(artMat);
     const artPlane = new Mesh(new PlaneGeometry(CRAFT_PLANE_W, CRAFT_PLANE_H), artMat);
-    artPlane.position.set(0, 0, 0.083);
+    // >= 0.012m clearance above rimMat front face (0.068 + 0.011 = 0.079) to prevent Z-fighting
+    artPlane.position.set(0, 0, 0.091);
     frameGroup.add(artPlane);
 
-    craftReady.push(
+    const loadCraftTexture = () =>
       new Promise<void>((resolve) => {
         texLoader.load(
           project.plateImage,
@@ -1147,15 +1151,15 @@ export function buildInterior(
           undefined,
           () => resolve()
         );
-      })
-    );
+      });
+    craftReady.push(loadCraftTexture);
 
     const plaqueTex = createCaptionPlateTexture(project.index, project.title);
     disposableTextures.push(plaqueTex);
     const plaqueMat = new MeshStandardMaterial({ map: plaqueTex, roughness: 0.42, metalness: 0.3 });
     disposableMaterials.push(plaqueMat);
     const plaque = new Mesh(new PlaneGeometry(0.84, 0.15), plaqueMat);
-    plaque.position.set(0, -0.59, 0.028);
+    plaque.position.set(0, -0.59, 0.038);
     frameGroup.add(plaque);
 
     group.add(frameGroup);
@@ -1553,10 +1557,10 @@ export function buildInterior(
   const pinboard = new Group();
   pinboard.position.set(-4.51, 1.88, 1.68);
   pinboard.rotation.y = Math.PI / 2;
-  // Dark walnut outer molding frame
+  // Dark walnut outer molding frame (Z-offsets >= 0.012 to prevent paper/cork Z-fighting)
   addBox(1.94, 1.18, 0.06, 0, 0, 0, walnutMat, pinboard);
   const corkFace = new Mesh(new PlaneGeometry(1.78, 1.02), corkMat);
-  corkFace.position.z = 0.033;
+  corkFace.position.z = 0.042;
   pinboard.add(corkFace);
 
   const pinSheet = (
@@ -1568,12 +1572,12 @@ export function buildInterior(
     rotZ: number
   ) => {
     const sh = new Mesh(new PlaneGeometry(w, h), mat);
-    sh.position.set(x, y, 0.042);
+    sh.position.set(x, y, 0.056);
     sh.rotation.z = rotZ;
     pinboard.add(sh);
     // Tiny brass thumbtack
     const tack = new Mesh(new SphereGeometry(0.014, 8, 8), brassMat);
-    tack.position.set(x, y + h * 0.42, 0.052);
+    tack.position.set(x, y + h * 0.42, 0.07);
     pinboard.add(tack);
   };
   pinSheet(sheetElevMat, 0.68, 0.46, -0.44, 0.16, 0.03);
@@ -1631,11 +1635,11 @@ export function buildInterior(
   contactShadowGroup.visible = false;
   const addContactShadow = (x: number, y: number, z: number, sx: number, sz: number) => {
     const plane = new Mesh(contactGeo, contactMat);
-    plane.position.set(x, y + 0.004, z);
+    plane.position.set(x, y + 0.008, z);
     plane.scale.set(sx, 1, sz);
     contactShadowGroup.add(plane);
   };
-  // Grounded furniture & plants (y + 0.004 above floor / rug)
+  // Grounded furniture & plants (y + 0.008 above floor / rug)
   addContactShadow(-0.92, 0.012, -0.55, 1.38, 2.55); // sofa_03
   addContactShadow(-2.18, 0.012, -0.55, 1.24, 1.24); // coffee_table_round_01
   addContactShadow(-2.68, 0.012, 1.05, 1.12, 1.12); // mid_century_lounge_chair
@@ -2000,7 +2004,7 @@ export function buildInterior(
     const mantelArtMat = new MeshStandardMaterial({ color: '#242220', roughness: 0.6 });
     disposableMaterials.push(mantelArtMat);
     const mantelArtPlane = new Mesh(new PlaneGeometry(0.45, 0.33), mantelArtMat);
-    mantelArtPlane.position.z = 0.03;
+    mantelArtPlane.position.z = 0.038;
     mantelArtGroup.add(mantelArtPlane);
     group.add(mantelArtGroup);
     texLoader.load('./gallery/gallery-02-sierra.jpg', (t) => {
@@ -2142,7 +2146,8 @@ export function buildInterior(
       const picMat = new MeshStandardMaterial({ color: '#1b1d22', roughness: 0.55 });
       disposableMaterials.push(picMat);
       const pic = new Mesh(new PlaneGeometry(artW, artH), picMat);
-      pic.position.z = 0.048;
+      // >= 0.014m above hoverMat front face (0.032 + 0.01 = 0.042) to prevent Z-fighting
+      pic.position.z = 0.056;
       frameWrap.add(pic);
 
       galleryLoads.push(
@@ -2188,14 +2193,24 @@ export function buildInterior(
     await Promise.all(galleryLoads);
   };
 
+  // Stage 1: only shared PBR cache (zero blocking interior GLB downloads during trailhead boot!)
   const ready = Promise.all([
     floorPbr.ready,
     wallPbr.ready,
     beamPbr.ready,
     stonePbr.ready,
-    ...craftReady,
-    loadInteriorProps(),
   ]).then(() => undefined);
+
+  // Stage 2: lazily load all 15 interior GLBs, 4 Craft Wall snapshots & 4 Gallery photos in background
+  let bgLoadPromise: Promise<void> | null = null;
+  const startBackgroundLoad = (): Promise<void> => {
+    if (bgLoadPromise) return bgLoadPromise;
+    bgLoadPromise = Promise.all([
+      ...craftReady.map((fn) => fn()),
+      loadInteriorProps(),
+    ]).then(() => undefined);
+    return bgLoadPromise;
+  };
 
   const steamPosAttr = steamGeo.attributes.position as BufferAttribute;
   const steamLifeAttr = steamGeo.attributes.aLife as BufferAttribute;
@@ -2280,10 +2295,16 @@ export function buildInterior(
       phonograph.updatePlayback(safeDt, playback);
     }
 
-    // Warm open-hearth firebox flicker + stoke burst + flames + 10 rising sparks
+    // Warm open-hearth firebox flicker: animate ONLY intensity & subtle warm color shift (fixed position!)
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
     hearthLight.intensity = (4.2 + mood.lanternIntensity * 0.55) * flicker * stokeBoost;
+    const hShift = (flicker - 0.72) * 0.1;
+    hearthLight.color.setRGB(
+      1.0,
+      Math.max(0.5, Math.min(0.68, 0.58 + hShift)),
+      Math.max(0.2, Math.min(0.36, 0.27 + hShift * 0.45))
+    );
     charLogMat.emissiveIntensity = (0.05 + flicker * 0.11) * (1.0 + stokeEnergy * 2.2);
     fireboxEmberMat.uniforms.uTime!.value = time;
     fbFlameMat.uniforms.uTime!.value = time;
@@ -2365,5 +2386,5 @@ export function buildInterior(
     phonograph.dispose();
   };
 
-  return { group, interactables, ready, setQuality, stokeFireplace, captureReflectionProbe, update, dispose };
+  return { group, interactables, ready, startBackgroundLoad, setQuality, stokeFireplace, captureReflectionProbe, update, dispose };
 }

@@ -23,22 +23,23 @@ export interface CinematicComposerConfig {
 }
 
 export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
-  qualityMode: 'Low',
-  aoSamples: 8,
-  denoiseSamples: 4,
+  qualityMode: 'Medium',
+  aoSamples: 16,
+  denoiseSamples: 8,
   denoiseRadius: 12,
+  // Half-res N8AO paired with increased denoiseSamples/radius keeps borders crisp without fizz at 60-120 FPS.
   halfRes: true,
   // Disabled so N8AOPass skips extra full-scene transparent passes over god rays, mist, and smoke.
   transparencyAware: false,
   // Disabled on N8AOPass so OutputPass handles ACES Filmic + sRGB conversion once.
   gammaCorrection: false,
   aoRadius: 1.5,
-  distanceFalloff: 1.15,
-  aoIntensity: 1.75,
+  distanceFalloff: 1.0,
+  aoIntensity: 1.65,
   // Restrained HDR bloom so only sunlit highlights, windows, and the porch lantern glow.
   bloomThreshold: 0.96,
-  bloomStrength: 0.22,
-  bloomRadius: 0.42,
+  bloomStrength: 0.2,
+  bloomRadius: 0.4,
   // Half-res bloom preserves soft glow at ~75% lower GPU cost.
   bloomResolutionScale: 0.5,
 };
@@ -69,7 +70,16 @@ export function createCinematicComposer(
     ...overrides,
   };
 
-  const composer = new EffectComposer(renderer);
+  // WebGL2 MSAA render target (multisampling: 4) keeps frame edges, papers & silhouettes crisp without crawl.
+  const composerTarget = new THREE.WebGLRenderTarget(
+    Math.max(1, width),
+    Math.max(1, height),
+    {
+      type: THREE.HalfFloatType,
+      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+    },
+  );
+  const composer = new EffectComposer(renderer, composerTarget);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(width, height);
 

@@ -223,23 +223,7 @@ function boot(): void {
     });
   };
 
-  // Pointer-tracked Liquid Glass specular sheen on desktop HIGH/BAL only
-  const isCoarseTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
-  const onSheenMove = (e: PointerEvent) => {
-    if (document.documentElement.dataset.quality === 'lite') return;
-    const surfaces = document.querySelectorAll<HTMLElement>('.liquid-glass-pill, .liquid-glass-card');
-    surfaces.forEach((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const mx = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-      const my = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
-      el.style.setProperty('--mx', `${mx.toFixed(1)}%`);
-      el.style.setProperty('--my', `${my.toFixed(1)}%`);
-    });
-  };
-  if (!isCoarseTouch) {
-    window.addEventListener('pointermove', onSheenMove, { passive: true });
-  }
+  // Keep HUD borders rock-steady: static CSS specular border without per-mousemove style mutation
 
   const hud = new Hud(PORTFOLIO, {
     onNavigate: navigate,
@@ -385,9 +369,6 @@ function boot(): void {
     updateDebug = setupDebugPanel(experience);
 
     window.addEventListener('beforeunload', () => {
-      if (!isCoarseTouch) {
-        window.removeEventListener('pointermove', onSheenMove);
-      }
       cursor.destroy();
       drawer.destroy();
       modal.destroy();

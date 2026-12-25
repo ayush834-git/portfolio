@@ -58,10 +58,10 @@ describe('pbrMaterial & AO UV helpers', () => {
 });
 
 describe('cinematicComposer defaults', () => {
-  it('uses tuned Low N8AO half-res settings with transparencyAware and gammaCorrection disabled', () => {
-    expect(DEFAULT_CINEMATIC_CONFIG.qualityMode).toBe('Low');
-    expect(DEFAULT_CINEMATIC_CONFIG.aoSamples).toBe(8);
-    expect(DEFAULT_CINEMATIC_CONFIG.denoiseSamples).toBe(4);
+  it('uses stable full-res N8AO with transparencyAware and gammaCorrection disabled', () => {
+    expect(DEFAULT_CINEMATIC_CONFIG.qualityMode).toBe('Medium');
+    expect(DEFAULT_CINEMATIC_CONFIG.aoSamples).toBe(16);
+    expect(DEFAULT_CINEMATIC_CONFIG.denoiseSamples).toBe(8);
     expect(DEFAULT_CINEMATIC_CONFIG.denoiseRadius).toBe(12);
     expect(DEFAULT_CINEMATIC_CONFIG.halfRes).toBe(true);
     expect(DEFAULT_CINEMATIC_CONFIG.transparencyAware).toBe(false);
@@ -473,11 +473,13 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
       expect(expSrc).toContain(`'${label}'`);
     }
     expect(cssSrc).toContain('min-width: 240px');
-    expect(cssSrc).toContain('var(--mx, 50%) var(--my, 50%)');
-    expect(cssSrc).toContain('data:image/png;base64,');
+    expect(cssSrc).toContain('rgba(255, 255, 255, 0.12)');
+    expect(cssSrc).not.toContain('feTurbulence');
     const mainTs = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
     expect(mainTs).not.toContain('glass-grain.png');
     expect(cssSrc).not.toContain('glass-grain.png');
+    const bonfireSrc = fs.readFileSync(path.join(root, 'src/scene/world/bonfire.ts'), 'utf8');
+    expect(bonfireSrc).not.toMatch(/fireLight\.position\.set\(\s*Math\.sin/);
   });
 });
 
