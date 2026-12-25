@@ -138,6 +138,12 @@ describe('ExploreController', () => {
     expect(anispin?.repoUrl).toBe('https://github.com/ayush834-git/anispin');
     expect(forma?.repoUrl).toBe('https://github.com/ayush834-git/forma');
     expect(GALLERY_ITEMS).toHaveLength(4);
+    expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-team.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-dusk.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-solo.jpg'))).toBe(true);
+    for (const item of GALLERY_ITEMS.slice(0, 3)) {
+      expect(item.caption).toMatch(/commercial use prohibited/i);
+    }
   });
 });
 
