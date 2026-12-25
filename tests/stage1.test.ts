@@ -144,6 +144,11 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-merit.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-ayush.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-stage-award.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/models/dining_chair_02.glb'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/diffuse.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/nor_gl.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/arm.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/textures/book_leather/diffuse.webp'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-team-photo.jpg'))).toBe(true);
     const vaani = PORTFOLIO.projects.find((p) => p.id === 'vaaniledger');
     expect(vaani?.role).toMatch(/Team Project/i);

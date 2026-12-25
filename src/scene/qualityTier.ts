@@ -123,7 +123,7 @@ export function getQualityTierConfig(
     enableCirrusAndMeteors: true,
     particleRatio: 1.0,
     enableVolumetrics: true,
-    maxAnisotropy: 8,
+    maxAnisotropy: 16,
     exposureBoost: 1.0,
   };
 }

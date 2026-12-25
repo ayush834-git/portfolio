@@ -12,6 +12,7 @@ import {
   CylinderGeometry,
   DataTexture,
   DoubleSide,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   FrontSide,
   Group,
@@ -30,10 +31,12 @@ import {
   RGBAFormat,
   Scene,
   ShaderMaterial,
+  Shape,
   SphereGeometry,
   SRGBColorSpace,
   Texture,
   TextureLoader,
+  Vector2,
   Vector3,
   WebGLCubeRenderTarget,
   WebGLRenderer,
@@ -149,55 +152,6 @@ function makeCanvasTexture(
   return tex;
 }
 
-/** Rich warm woven cabin area rug (burgundy, ochre, charcoal diamond weave) */
-function createRugTexture(): CanvasTexture {
-  return makeCanvasTexture(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#3a221c';
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle weft grain lines
-    for (let y = 0; y < h; y += 3) {
-      ctx.fillStyle = y % 6 === 0 ? 'rgba(255,220,175,0.035)' : 'rgba(0,0,0,0.06)';
-      ctx.fillRect(0, y, w, 1);
-    }
-
-    // Outer & inner woven border bands
-    ctx.strokeStyle = '#9b6b42';
-    ctx.lineWidth = 14;
-    ctx.strokeRect(18, 18, w - 36, h - 36);
-    ctx.strokeStyle = '#201815';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(36, 36, w - 72, h - 72);
-    ctx.strokeStyle = '#6e452f';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(52, 52, w - 104, h - 104);
-
-    // Diamond lodge weave motif
-    for (let x = 96; x <= w - 96; x += 64) {
-      for (let y = 96; y <= h - 96; y += 64) {
-        ctx.strokeStyle = 'rgba(214, 168, 112, 0.36)';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(x, y - 22);
-        ctx.lineTo(x + 22, y);
-        ctx.lineTo(x, y + 22);
-        ctx.lineTo(x - 22, y);
-        ctx.closePath();
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(130, 62, 42, 0.45)';
-        ctx.beginPath();
-        ctx.moveTo(x, y - 9);
-        ctx.lineTo(x + 9, y);
-        ctx.lineTo(x, y + 9);
-        ctx.lineTo(x - 9, y);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-  });
-}
-
 /** Warm dark cork pinboard surface texture (#2a2018 base with fine natural grain) */
 function createCorkboardTexture(): CanvasTexture {
   return makeCanvasTexture(512, 320, (ctx, w, h) => {
@@ -287,30 +241,33 @@ function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): C
 }
 
 function createCaptionPlateTexture(index: string, title: string): CanvasTexture {
-  return makeCanvasTexture(384, 72, (ctx, w, h) => {
+  return makeCanvasTexture(768, 144, (ctx, w, h) => {
     ctx.fillStyle = '#181412';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#c99354';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
     ctx.fillStyle = '#e7c18d';
-    ctx.font = '500 18px monospace';
-    ctx.fillText(index, 22, 43);
+    ctx.font = '500 36px monospace';
+    ctx.fillText(index, 44, 86);
     ctx.fillStyle = '#f4ede2';
-    ctx.font = '400 28px Georgia, serif';
-    ctx.fillText(title, 72, 45);
+    ctx.font = '400 56px Georgia, serif';
+    ctx.fillText(title, 144, 90);
   });
 }
 
 function createResumePageTexture(ownerName: string): CanvasTexture {
-  return makeCanvasTexture(384, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#ddd0b6';
-    ctx.fillRect(0, 0, w, h);
+  return makeCanvasTexture(1024, 1365, (ctx, w, h) => {
+    const sx = w / 384;
+    const sy = h / 512;
+    ctx.scale(sx, sy);
+    ctx.fillStyle = '#e4d8c0';
+    ctx.fillRect(0, 0, 384, 512);
     ctx.strokeStyle = 'rgba(72, 46, 24, 0.45)';
     ctx.lineWidth = 2.5;
-    ctx.strokeRect(20, 20, w - 40, h - 40);
+    ctx.strokeRect(20, 20, 344, 472);
     ctx.fillStyle = '#120f0c';
-    ctx.font = '700 32px Georgia, serif';
+    ctx.font = '700 34px Georgia, serif';
     ctx.fillText('RESUME', 36, 70);
     ctx.font = '600 15px monospace';
     ctx.fillStyle = '#5a381b';
@@ -319,59 +276,87 @@ function createResumePageTexture(ownerName: string): CanvasTexture {
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(36, 114);
-    ctx.lineTo(w - 36, 114);
+    ctx.lineTo(348, 114);
     ctx.stroke();
 
-    const sections = [148, 266, 376];
-    const headers = ['EDUCATION', 'EXPERIENCE', 'SELECTED SYSTEMS'];
-    for (let s = 0; s < sections.length; s++) {
-      const sy = sections[s]!;
+    const blocks: Array<{ y: number; h: string; lines: string[] }> = [
+      {
+        y: 148,
+        h: 'EDUCATION',
+        lines: [
+          'B.Tech Computer Science · Year II',
+          'Algorithms, Systems & Applied AI',
+          'Hackathon Finalist & Team Lead',
+        ],
+      },
+      {
+        y: 262,
+        h: 'SELECTED SYSTEMS',
+        lines: [
+          'VaaniLedger — Voice-to-Zod Ledger',
+          'Preroll — Pre-Production Pipeline',
+          'Velora — Curated Film Discovery',
+          'AgriFlow — Crop Market Advisory',
+        ],
+      },
+      {
+        y: 400,
+        h: 'STACK & WORKFLOW',
+        lines: [
+          'TypeScript · React · Next.js · Three.js',
+          'Supabase · Groq · Visual QA · Vercel',
+        ],
+      },
+    ];
+    for (const blk of blocks) {
       ctx.fillStyle = '#4e2e14';
-      ctx.font = '700 14px monospace';
-      ctx.fillText(headers[s]!, 36, sy);
-      ctx.fillStyle = 'rgba(20, 16, 12, 0.58)';
-      for (let i = 0; i < 4; i++) {
-        const y = sy + 20 + i * 20;
-        const rw = i === 3 ? w - 165 : i % 2 === 0 ? w - 82 : w - 110;
-        ctx.fillRect(36, y, rw, 5.5);
+      ctx.font = '700 13.5px monospace';
+      ctx.fillText(blk.h, 36, blk.y);
+      ctx.fillStyle = '#1c1510';
+      ctx.font = '400 13px Georgia, serif';
+      for (let i = 0; i < blk.lines.length; i++) {
+        ctx.fillText(blk.lines[i]!, 36, blk.y + 24 + i * 21);
       }
     }
   });
 }
 
 function createJournalPageTexture(): CanvasTexture {
-  return makeCanvasTexture(768, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#d8c5a2';
-    ctx.fillRect(0, 0, w, h);
+  return makeCanvasTexture(1536, 1024, (ctx, _w, _h) => {
+    ctx.scale(2, 2);
+    const lw = 768;
+    const lh = 512;
+    ctx.fillStyle = '#dfcfb0';
+    ctx.fillRect(0, 0, lw, lh);
 
     // Rich paper gutter shading down center spine
-    const gutter = ctx.createLinearGradient(w / 2 - 48, 0, w / 2 + 48, 0);
+    const gutter = ctx.createLinearGradient(lw / 2 - 48, 0, lw / 2 + 48, 0);
     gutter.addColorStop(0, 'rgba(68, 48, 28, 0)');
     gutter.addColorStop(0.47, 'rgba(54, 36, 20, 0.28)');
     gutter.addColorStop(0.5, 'rgba(32, 20, 10, 0.48)');
     gutter.addColorStop(0.53, 'rgba(54, 36, 20, 0.28)');
     gutter.addColorStop(1, 'rgba(68, 48, 28, 0)');
     ctx.fillStyle = gutter;
-    ctx.fillRect(w / 2 - 48, 0, 96, h);
+    ctx.fillRect(lw / 2 - 48, 0, 96, lh);
 
     // Ruled parchment lines
     ctx.strokeStyle = 'rgba(72, 54, 34, 0.28)';
-    ctx.lineWidth = 1.4;
-    for (let y = 104; y < h - 42; y += 28) {
+    ctx.lineWidth = 1.2;
+    for (let y = 104; y < lh - 42; y += 28) {
       ctx.beginPath();
       ctx.moveTo(42, y);
-      ctx.lineTo(w / 2 - 36, y);
-      ctx.moveTo(w / 2 + 36, y);
-      ctx.lineTo(w - 42, y);
+      ctx.lineTo(lw / 2 - 36, y);
+      ctx.moveTo(lw / 2 + 36, y);
+      ctx.lineTo(lw - 42, y);
       ctx.stroke();
     }
 
-    // Left page: crisp dark espresso serif ink + small gable sketch
+    // Left page: crisp dark espresso serif ink + architectural gable sketch
     ctx.fillStyle = '#16100b';
     ctx.font = 'italic 700 34px Georgia, serif';
     ctx.fillText('Field Notes', 46, 68);
     ctx.fillStyle = '#5a361a';
-    ctx.font = '700 14px monospace';
+    ctx.font = '700 13.5px monospace';
     ctx.fillText('ENTRY · BUILD LOG', 46, 94);
 
     ctx.fillStyle = '#1d1610';
@@ -387,9 +372,9 @@ function createJournalPageTexture(): CanvasTexture {
       ctx.fillText(leftLines[i]!, 46, 130 + i * 28);
     }
 
-    // Inked architectural cabin sketch on lower-left page
+    // Crisp inked architectural cabin sketch on lower-left page
     ctx.strokeStyle = '#1b140e';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.moveTo(64, 412);
     ctx.lineTo(156, 336);
@@ -397,18 +382,20 @@ function createJournalPageTexture(): CanvasTexture {
     ctx.stroke();
     ctx.strokeRect(86, 404, 140, 56);
     ctx.strokeRect(138, 424, 30, 36);
+    ctx.strokeRect(98, 418, 26, 22);
+    ctx.strokeRect(186, 418, 26, 22);
 
     // Right page: essay notes + clear CTA
     ctx.fillStyle = '#16100b';
     ctx.font = 'italic 700 34px Georgia, serif';
-    ctx.fillText('Blog & Sketches', w / 2 + 44, 68);
+    ctx.fillText('Blog & Sketches', lw / 2 + 44, 68);
     ctx.fillStyle = '#5a361a';
-    ctx.font = '700 14px monospace';
-    ctx.fillText('CLICK TO READ FULL NOTES', w / 2 + 44, 94);
+    ctx.font = '700 13.5px monospace';
+    ctx.fillText('CLICK TO READ FULL NOTES', lw / 2 + 44, 94);
 
     const rightLines = [
       '• Forma — spatial layout',
-      '• LogSentinel — streams',
+      '• AniSpin — kinetic motion',
       '• Preroll — render pipe',
       '• Velora — interface craft',
       '',
@@ -418,9 +405,109 @@ function createJournalPageTexture(): CanvasTexture {
     ctx.fillStyle = '#1d1610';
     ctx.font = 'italic 22px Georgia, serif';
     for (let i = 0; i < rightLines.length; i++) {
-      ctx.fillText(rightLines[i]!, w / 2 + 44, 130 + i * 28);
+      ctx.fillText(rightLines[i]!, lw / 2 + 44, 130 + i * 28);
     }
   });
+}
+
+/** Multi-step beveled walnut & brass wall frame that catches warm sconce specular highlights. */
+function createBeveledPictureFrame(
+  innerW: number,
+  innerH: number,
+  walnutMat: MeshStandardMaterial,
+  disposableMaterials: Array<MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial>,
+  initialEmissive = 0.08
+): { group: Group; brassMat: MeshStandardMaterial } {
+  const frame = new Group();
+  const brassMat = new MeshStandardMaterial({
+    color: '#cca058',
+    emissive: new Color('#ff9f43'),
+    emissiveIntensity: initialEmissive,
+    roughness: 0.28,
+    metalness: 0.88,
+  });
+  disposableMaterials.push(brassMat);
+
+  // Back recessed shadow-box panel
+  const back = new Mesh(new BoxGeometry(innerW + 0.17, innerH + 0.17, 0.024), walnutMat);
+  back.position.z = 0.012;
+  frame.add(back);
+
+  const addRailSet = (
+    w: number,
+    h: number,
+    railThick: number,
+    depth: number,
+    zCenter: number,
+    mat: MeshStandardMaterial
+  ) => {
+    const outerW = w + railThick * 2;
+    const top = new Mesh(new BoxGeometry(outerW, railThick, depth), mat);
+    top.position.set(0, h / 2 + railThick / 2, zCenter);
+    const bot = new Mesh(new BoxGeometry(outerW, railThick, depth), mat);
+    bot.position.set(0, -h / 2 - railThick / 2, zCenter);
+    const left = new Mesh(new BoxGeometry(railThick, h, depth), mat);
+    left.position.set(-w / 2 - railThick / 2, 0, zCenter);
+    const right = new Mesh(new BoxGeometry(railThick, h, depth), mat);
+    right.position.set(w / 2 + railThick / 2, 0, zCenter);
+    frame.add(top, bot, left, right);
+  };
+
+  // Outer deep beveled walnut molding -> mid step -> gilded brass inner fillet lip
+  addRailSet(innerW + 0.068, innerH + 0.068, 0.048, 0.056, 0.042, walnutMat);
+  addRailSet(innerW + 0.028, innerH + 0.028, 0.024, 0.068, 0.046, walnutMat);
+  addRailSet(innerW - 0.002, innerH - 0.002, 0.016, 0.072, 0.049, brassMat);
+  return { group: frame, brassMat };
+}
+
+/** Builds a beveled leather-bound vintage book with curved spine, raised cords & gold-foil bands. */
+function createLeatherBook(
+  height: number,
+  depth: number,
+  thickness: number,
+  leatherMat: MeshStandardMaterial,
+  pageMat: MeshStandardMaterial,
+  brassMat: MeshStandardMaterial,
+  castShadow = true
+): Group {
+  const b = new Group();
+  const boardT = 0.0055;
+  // Back & front leather cover boards
+  const frontBoard = new Mesh(new BoxGeometry(depth, height, boardT), leatherMat);
+  frontBoard.position.set(0, 0, thickness / 2 - boardT / 2);
+  const backBoard = new Mesh(new BoxGeometry(depth, height, boardT), leatherMat);
+  backBoard.position.set(0, 0, -thickness / 2 + boardT / 2);
+  frontBoard.castShadow = castShadow;
+  backBoard.castShadow = castShadow;
+  b.add(frontBoard, backBoard);
+
+  // Recessed cream page block
+  const pages = new Mesh(new BoxGeometry(depth - 0.012, height - 0.014, thickness - boardT * 2 + 0.001), pageMat);
+  pages.position.set(0.005, 0, 0);
+  b.add(pages);
+
+  // Curved rounded leather spine on -X face
+  const spineGeo = new CylinderGeometry(thickness / 2, thickness / 2, height, 10, 1, false, Math.PI, Math.PI);
+  const spine = new Mesh(spineGeo, leatherMat);
+  spine.position.set(-depth / 2 + 0.004, 0, 0);
+  spine.castShadow = castShadow;
+  b.add(spine);
+
+  // Raised horizontal binding cords + gold-foil spine fillets
+  for (const frac of [-0.34, -0.14, 0.14, 0.34]) {
+    const bandGeo = new CylinderGeometry(thickness / 2 + 0.0018, thickness / 2 + 0.0018, 0.0055, 10, 1, false, Math.PI, Math.PI);
+    const band = new Mesh(bandGeo, Math.abs(frac) > 0.2 ? brassMat : leatherMat);
+    band.position.set(-depth / 2 + 0.004, height * frac, 0);
+    b.add(band);
+  }
+  const titlePlate = new Mesh(
+    new CylinderGeometry(thickness / 2 + 0.0012, thickness / 2 + 0.0012, height * 0.14, 10, 1, false, Math.PI * 1.15, Math.PI * 0.7),
+    brassMat
+  );
+  titlePlate.position.set(-depth / 2 + 0.004, height * 0.24, 0);
+  b.add(titlePlate);
+
+  return b;
 }
 
 /** Builds a curved open-book double-page mesh (natural raised arch on both sides of the spine) */
@@ -659,11 +746,15 @@ export function buildInterior(
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // Large woven area rug covering the Hearth Lounge floor (West side)
-  const rugTex = createRugTexture();
-  disposableTextures.push(rugTex);
-  const rugMat = new MeshStandardMaterial({ map: rugTex, roughness: 0.96, metalness: 0.0 });
+  // Large woven Persian/cabin area rug (real PBR diffuse + nor_gl + arm loaded lazily in Stage 2!)
+  const rugMat = new MeshStandardMaterial({
+    color: '#3d1c17',
+    roughness: 1.0,
+    metalness: 0.0,
+    normalScale: new Vector2(0.85, 0.85),
+  });
   disposableMaterials.push(rugMat);
+  const rugTextures: Texture[] = [];
   const rugGeo = new PlaneGeometry(3.85, 3.4);
   rugGeo.rotateX(-Math.PI / 2);
   ensureAoUv(rugGeo);
@@ -724,12 +815,33 @@ export function buildInterior(
   addBox(0.84, 0.88, 0.48, -4.14, 0.58, 0.18, stonePbr.material, group, true);
   // Upper stone chimney breast rising cleanly to vaulted ridge
   addBox(0.8, ridgeH - 1.0, 1.86, -4.16, 1.0 + (ridgeH - 1.0) / 2, -0.55, stonePbr.material, group, true);
-  // Heavy rough-stone lintel & subtle stone arch corbels framing opening
-  addBox(0.28, 0.16, 1.32, -3.74, 0.99, -0.55, stonePbr.material, group, true);
-  for (const cz of [-0.95, -0.15]) {
-    const corbel = addBox(0.22, 0.16, 0.2, -3.76, 0.86, cz, stonePbr.material);
-    corbel.rotation.x = cz < -0.55 ? 0.35 : -0.35;
-  }
+  // Smooth carved segmental stone arch surround seated flush on hearth slab (y=0.16) & jamb piers
+  const archShape = new Shape();
+  archShape.moveTo(-0.74, 0.16);
+  archShape.lineTo(-0.5, 0.16);
+  archShape.lineTo(-0.5, 0.72);
+  archShape.quadraticCurveTo(-0.48, 0.92, 0, 0.96);
+  archShape.quadraticCurveTo(0.48, 0.92, 0.5, 0.72);
+  archShape.lineTo(0.5, 0.16);
+  archShape.lineTo(0.74, 0.16);
+  archShape.lineTo(0.74, 1.12);
+  archShape.lineTo(-0.74, 1.12);
+  archShape.closePath();
+  const archGeo = new ExtrudeGeometry(archShape, {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.018,
+    bevelSegments: 4,
+    curveSegments: 18,
+  });
+  archGeo.rotateY(Math.PI / 2);
+  ensureAoUv(archGeo);
+  const archMesh = new Mesh(archGeo, stonePbr.material);
+  archMesh.position.set(-3.95, 0, -0.55);
+  archMesh.castShadow = true;
+  archMesh.receiveShadow = true;
+  group.add(archMesh);
   // Dark soot-lined recessed firebox walls & floor
   addBox(0.05, 0.8, 0.98, -4.42, 0.56, -0.55, sootMat);
   addBox(0.7, 0.8, 0.05, -4.08, 0.56, -1.03, sootMat);
@@ -816,8 +928,9 @@ export function buildInterior(
 
   // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (real shared nightSky / mood sky shows behind!) ─
   const firFoliageGeo = buildDroopingConiferFoliageGeometry();
-  const firTrunkGeo = new CylinderGeometry(0.11, 0.31, 14.5, 8);
-  firTrunkGeo.translate(0, 7.25, 0);
+  const firTrunkGeo = new CylinderGeometry(0.11, 0.38, 24, 8);
+  // Extend trunk roots deep below the window sill line so steep 46° desk views never expose floating trunk bases
+  firTrunkGeo.translate(0, 2.5, 0);
 
   // 6 real detailed Douglas-fir silhouettes 12–20m outside East & North-East windows (zero grey cones!)
   const windowFirSpecs: Array<[number, number, number, number, number]> = [
@@ -1094,18 +1207,16 @@ export function buildInterior(
     frameGroup.position.set(fx, 2.08, -3.84);
     frameGroup.name = `craft-frame-${project.id}`;
 
-    // Walnut outer shadow-box frame
-    addBox(1.3, 0.96, 0.075, 0, 0, 0.036, walnutMat, frameGroup);
-    // Subtle hover brass rim
-    const rimMat = new MeshStandardMaterial({
-      color: '#c8954e',
-      emissive: new Color('#ff9f43'),
-      emissiveIntensity: 0.08,
-      roughness: 0.35,
-      metalness: 0.85,
-    });
-    disposableMaterials.push(rimMat);
-    addBox(1.24, 0.9, 0.022, 0, 0, 0.068, rimMat, frameGroup);
+    // Multi-step beveled walnut & gilded brass wall frame catching warm sconce highlights
+    const craftFrame = createBeveledPictureFrame(
+      CRAFT_PLANE_W,
+      CRAFT_PLANE_H,
+      walnutMat,
+      disposableMaterials,
+      0.08
+    );
+    const rimMat = craftFrame.brassMat;
+    frameGroup.add(craftFrame.group);
 
     const artMat = new MeshStandardMaterial({
       color: '#201e1c',
@@ -1114,8 +1225,8 @@ export function buildInterior(
     });
     disposableMaterials.push(artMat);
     const artPlane = new Mesh(new PlaneGeometry(CRAFT_PLANE_W, CRAFT_PLANE_H), artMat);
-    // >= 0.012m clearance above rimMat front face (0.068 + 0.011 = 0.079) to prevent Z-fighting
-    artPlane.position.set(0, 0, 0.091);
+    // >= 0.012m clearance above frame back panel to prevent Z-fighting
+    artPlane.position.set(0, 0, 0.068);
     frameGroup.add(artPlane);
 
     const loadCraftTexture = () =>
@@ -1124,7 +1235,7 @@ export function buildInterior(
           project.plateImage,
           (t) => {
             t.colorSpace = SRGBColorSpace;
-            t.anisotropy = Math.min(maxAnisotropy, 8);
+            t.anisotropy = Math.min(maxAnisotropy, 16);
             const img = t.image as { width?: number; height?: number } | undefined;
             const imgW = img?.width ?? 0;
             const imgH = img?.height ?? 0;
@@ -1277,14 +1388,14 @@ export function buildInterior(
   }
   addBox(0.032, 0.028, 0.44, fbCenter.x + 0.18, fbCenter.y + 0.07, fbCenter.z, ironMat);
 
-  // Pulsing HDR orange ember bed on firebox floor
-  const emberBedGeo = new CircleGeometry(0.32, 20);
+  // Pulsing HDR glowing charred-ember fissure bed on firebox floor
+  const emberBedGeo = new CircleGeometry(0.36, 24);
   emberBedGeo.rotateX(-Math.PI / 2);
   const fireboxEmberMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uStoke: { value: 0 } },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -1295,6 +1406,7 @@ export function buildInterior(
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uStoke;
       varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
       float noise(vec2 p) {
@@ -1303,21 +1415,41 @@ export function buildInterior(
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      float fbm(vec2 p) {
+        return noise(p) * 0.55 + noise(p * 2.13 + 4.1) * 0.3 + noise(p * 4.27 - 1.7) * 0.15;
+      }
       void main() {
         vec2 c = vUv - 0.5;
         float r = length(c) * 2.0;
-        float n = noise(c * 11.0 + vec2(uTime * 0.3, -uTime * 0.25));
-        float pulse = 0.76 + 0.24 * sin(uTime * 3.1 + n * 6.0);
-        float mask = smoothstep(1.0, 0.1, r) * smoothstep(0.28, 0.85, n) * pulse;
-        vec3 col = mix(vec3(1.2, 0.24, 0.02), vec3(2.5, 1.05, 0.26), smoothstep(0.3, 0.9, mask));
-        gl_FragColor = vec4(col * mask, mask * 0.95);
+        float n = fbm(c * 9.5 + vec2(uTime * 0.12, -uTime * 0.09));
+        // Sharp glowing cracks between dark charred coals
+        float cracks = pow(1.0 - abs(n * 2.0 - 1.0), 3.6);
+        float pulse = 0.78 + 0.22 * sin(uTime * 2.8 + n * 7.0);
+        float glow = smoothstep(1.0, 0.12, r) * (cracks * 0.95 + n * 0.32) * pulse * (1.0 + uStoke * 0.85);
+        vec3 col = mix(vec3(0.95, 0.12, 0.01), vec3(2.8, 1.18, 0.22), clamp(cracks * 1.15, 0.0, 1.0));
+        col = mix(col, vec3(3.2, 2.2, 0.95), smoothstep(0.75, 1.0, cracks) * pulse);
+        gl_FragColor = vec4(col * glow, clamp(glow * 0.98, 0.0, 1.0));
       }
     `,
   });
   disposableMaterials.push(fireboxEmberMat);
   const fireboxEmbers = new Mesh(emberBedGeo, fireboxEmberMat);
-  fireboxEmbers.position.set(fbCenter.x + 0.02, fbCenter.y + 0.008, fbCenter.z);
+  fireboxEmbers.position.set(fbCenter.x + 0.02, fbCenter.y + 0.012, fbCenter.z);
   group.add(fireboxEmbers);
+
+  // Glowing charred-ember crack strips hugging the underside of the stacked firebox logs
+  const logEmberStripGeo = new PlaneGeometry(0.42, 0.14, 1, 1);
+  logEmberStripGeo.rotateX(-Math.PI / 2);
+  for (const [dx, dy, dz, ry] of [
+    [0.01, 0.046, -0.05, 1.38],
+    [0.03, 0.048, 0.08, 1.72],
+    [0.01, 0.105, 0.01, 0.95],
+  ] as Array<[number, number, number, number]>) {
+    const strip = new Mesh(logEmberStripGeo, fireboxEmberMat);
+    strip.position.set(fbCenter.x + dx, fbCenter.y + dy, fbCenter.z + dz);
+    strip.rotation.y = ry;
+    group.add(strip);
+  }
 
   // 5 crossed charred firewood logs inside firebox (vertex-colored bark + glowing ember underside)
   const charLogGeo = new CylinderGeometry(0.052, 0.058, 0.56, 7, 3);
@@ -1384,108 +1516,164 @@ export function buildInterior(
   });
   group.add(fbLogs);
 
-  // Scaled-down bonfire.ts procedural flame shader (~16 AdditiveBlending particles, gl_PointSize capped)
-  const fbFlameCount = 16;
-  const fbFlamePos = new Float32Array(fbFlameCount * 3);
-  const fbFlameSeed = new Float32Array(fbFlameCount);
-  const fbFlameLife = new Float32Array(fbFlameCount);
-  for (let i = 0; i < fbFlameCount; i++) {
-    fbFlameLife[i] = i / fbFlameCount;
-    fbFlameSeed[i] = (i * 2.39996) % (Math.PI * 2);
-    const r = 0.04 + ((i * 29) % 100) / 100 * 0.14;
-    const a = fbFlameSeed[i]!;
-    fbFlamePos[i * 3] = fbCenter.x + Math.cos(a) * r;
-    fbFlamePos[i * 3 + 1] = fbCenter.y + 0.14;
-    fbFlamePos[i * 3 + 2] = fbCenter.z + Math.sin(a) * r * 1.25;
-  }
-  const fbFlameGeo = new BufferGeometry();
-  fbFlameGeo.setAttribute('position', new BufferAttribute(fbFlamePos, 3));
-  fbFlameGeo.setAttribute('aSeed', new BufferAttribute(fbFlameSeed, 1));
-  fbFlameGeo.setAttribute('aLife', new BufferAttribute(fbFlameLife, 1));
+  // Custom highp GLSL animated flame shader on 4 crossed/curved planes (no blurry sprite dots!)
+  const makeCurvedFlameGeo = () => {
+    const geo = new PlaneGeometry(0.46, 0.56, 8, 12);
+    const p = geo.attributes.position as BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i);
+      const y = p.getY(i);
+      const v = (y + 0.28) / 0.56;
+      const bow = Math.sin(((x + 0.23) / 0.46) * Math.PI) * 0.055 * (1 - v * 0.5);
+      p.setZ(i, bow);
+      p.setX(i, x * (1 - v * 0.25));
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const fbFlamePlaneGeo = makeCurvedFlameGeo();
   const fbFlameMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { uTime: { value: 0 } },
+    side: DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uStoke: { value: 0 },
+    },
     vertexShader: /* glsl */ `
-      attribute float aSeed;
-      attribute float aLife;
       uniform float uTime;
-      varying float vLife;
-      varying float vSeed;
+      uniform float uStoke;
+      varying vec2 vUv;
       void main() {
-        float life = fract(aLife + uTime * (1.05 + fract(aSeed) * 0.45));
-        vLife = life;
-        vSeed = aSeed;
+        vUv = uv;
         vec3 p = position;
-        p.x += sin(uTime * 5.0 + aSeed * 3.0 + life * 4.5) * 0.045 * life;
-        p.z += cos(uTime * 4.1 + aSeed * 2.0 + life * 3.5) * 0.06 * life;
-        p.y += life * 0.44;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float sz = mix(64.0, 22.0, life);
-        gl_PointSize = min(108.0, sz * (4.4 / max(1.0, -mv.z)));
-        gl_Position = projectionMatrix * mv;
+        float h = clamp(uv.y, 0.0, 1.0);
+        p.y *= (1.0 + uStoke * 0.28);
+        p.x += sin(uTime * 3.8 + h * 4.2 + p.z * 8.0) * 0.032 * h * h;
+        p.z += cos(uTime * 3.1 + h * 3.6 + p.x * 6.0) * 0.022 * h * h;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
-      varying float vLife;
-      varying float vSeed;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      uniform float uStoke;
+      varying vec2 vUv;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
       }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p = p * 2.06 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
-        vec2 uv = gl_PointCoord - 0.5;
-        uv.y *= 0.85;
-        float d = length(uv) * 2.0;
-        float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
-        float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
-        float env = smoothstep(0.0, 0.2, vLife) * smoothstep(1.0, 0.25, vLife);
-        float alpha = shape * env * 0.52;
-        vec3 core = vec3(1.4, 0.86, 0.28);
-        vec3 mid = vec3(1.18, 0.36, 0.06);
-        vec3 tip = vec3(0.58, 0.1, 0.01);
-        vec3 col = mix(core, mid, smoothstep(0.08, 0.52, vLife));
-        col = mix(col, tip, smoothstep(0.46, 0.96, vLife));
+        vec2 uv = vUv;
+        float x = (uv.x - 0.5) * 2.0;
+        float y = uv.y;
+
+        // Rising layered FBM tongues with organic flickering sway
+        float t = uTime * 1.95;
+        vec2 q = vec2(x * 1.9, y * 2.6 - t);
+        float n1 = fbm(q);
+        float n2 = fbm(q * 1.7 + vec2(n1 * 1.1, -t * 0.65));
+        float sway = (n1 - 0.5) * 0.52 * y;
+
+        // Narrow upward flame tongue envelope
+        float distX = abs(x + sway);
+        float width = mix(0.88, 0.08, pow(y, 0.85));
+        float flame = 1.0 - smoothstep(width * 0.15, width + 0.18, distX + (n2 - 0.45) * 0.48);
+        flame *= smoothstep(0.0, 0.12, y) * smoothstep(1.0, 0.18, y);
+
+        // Secondary crisp inner tongues
+        float tongues = smoothstep(0.28, 0.78, n2 * (1.15 - y * 0.72));
+        float intensity = clamp(flame * (0.72 + tongues * 0.58) * (1.0 + uStoke * 0.42), 0.0, 1.35);
+        if (intensity < 0.015) discard;
+
+        // Color ramp: hot yellow-white inner core -> rich orange -> deep crimson fading tips
+        vec3 tipRed = vec3(0.75, 0.08, 0.01);
+        vec3 midOrange = vec3(1.95, 0.64, 0.08);
+        vec3 hotCore = vec3(2.85, 2.25, 1.25);
+
+        float coreMask = smoothstep(0.45, 0.96, intensity * (1.0 - y * 0.62));
+        vec3 col = mix(tipRed, midOrange, smoothstep(0.06, 0.52, intensity));
+        col = mix(col, hotCore, coreMask);
+
+        float alpha = smoothstep(0.04, 0.42, intensity) * 0.72;
         gl_FragColor = vec4(col * alpha, alpha);
       }
     `,
   });
   disposableMaterials.push(fbFlameMat);
-  const fbFlames = new Points(fbFlameGeo, fbFlameMat);
-  fbFlames.frustumCulled = false;
-  group.add(fbFlames);
+  const fbFlameGroup = new Group();
+  fbFlameGroup.position.set(fbCenter.x + 0.02, fbCenter.y + 0.34, fbCenter.z);
+  const fbFlamePlanes: Mesh[] = [];
+  const planeConfigs: Array<[number, number, number, number, number]> = [
+    [0, 0, 0, Math.PI * 0.5, 1.0],
+    [0.04, 0.02, -0.06, Math.PI * 0.5 + 0.44, 0.88],
+    [-0.03, 0.01, 0.07, Math.PI * 0.5 - 0.48, 0.92],
+    [0.02, -0.01, 0.0, 0.14, 0.82],
+  ];
+  for (const [ox, oy, oz, ry, sc] of planeConfigs) {
+    const plane = new Mesh(fbFlamePlaneGeo, fbFlameMat);
+    plane.position.set(ox, oy, oz);
+    plane.rotation.y = ry;
+    plane.scale.set(sc, sc * (0.94 + Math.abs(oz) * 1.4), 1);
+    fbFlamePlanes.push(plane);
+    fbFlameGroup.add(plane);
+  }
+  group.add(fbFlameGroup);
 
-  // 10 rising firebox sparks
-  const fbSparkCount = 10;
+  // 18 subtle thin upward-drifting glowing round spark specks (zero square sprites!)
+  const fbSparkCount = 18;
   const fbSparkPos = new Float32Array(fbSparkCount * 3);
   const fbSparkLife = new Float32Array(fbSparkCount);
   for (let i = 0; i < fbSparkCount; i++) fbSparkLife[i] = i / fbSparkCount;
   const fbSparkGeo = new BufferGeometry();
   fbSparkGeo.setAttribute('position', new BufferAttribute(fbSparkPos, 3));
+  fbSparkGeo.setAttribute('aLife', new BufferAttribute(fbSparkLife, 1));
   const fbSparkMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { uMap: { value: textures.softGlow } },
     vertexShader: /* glsl */ `
+      attribute float aLife;
+      varying float vLife;
       void main() {
+        vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(16.0 / max(1.0, -mv.z), 2.0, 5.5);
+        gl_PointSize = clamp(10.5 / max(1.0, -mv.z), 1.6, 3.8);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform sampler2D uMap;
+      varying float vLife;
       void main() {
-        vec4 t = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(vec3(2.4, 1.05, 0.25), t.a * 0.92);
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        if (r > 1.0) discard;
+        float glow = pow(1.0 - r, 2.6);
+        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.35, vLife);
+        vec3 col = mix(vec3(2.8, 1.55, 0.42), vec3(1.6, 0.42, 0.08), vLife);
+        gl_FragColor = vec4(col * glow * env, glow * env);
       }
     `,
   });
@@ -1651,42 +1839,84 @@ export function buildInterior(
   addContactShadow(-4.04, 0.0, -1.86, 0.68, 0.78); // firewood cradle
   group.add(contactShadowGroup);
 
-  // ── 9. Async Load of All 16 Poly Haven Interior Props + Gallery Art ──────
+  const loadTexAsync = (url: string, isColor: boolean): Promise<Texture | null> =>
+    new Promise((resolve) => {
+      texLoader.load(
+        url,
+        (t) => {
+          if (isColor) t.colorSpace = SRGBColorSpace;
+          t.anisotropy = Math.min(maxAnisotropy, 16);
+          disposableTextures.push(t);
+          resolve(t);
+        },
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  // Track high-res desk textures so setQuality preserves 16x anisotropy on High tier
+  let jPageTexRef: CanvasTexture | null = null;
+  let rPageTexRef: CanvasTexture | null = null;
+
+  // ── 9. Async Stage-2 Load of Poly Haven Interior Props, Rug PBR, Leather PBR & Gallery Art ──
   const loadInteriorProps = async () => {
     const loader = await createMeshoptLoader();
     const [
       tableGlb,
       deskLampGlb,
       teaGlb,
-      booksGlb,
+      studyChairGlb,
       sconceGlb,
       chairGlb,
       cabinetGlb,
       oilLampGlb,
-      frameGlb,
       sofaGlb,
       coffeeTableGlb,
       plantGlb,
       candlesGlb,
       chandelierGlb,
       pocketWatchGlb,
+      rugDiffTex,
+      rugNorTex,
+      rugArmTex,
+      leatherDiffTex,
+      leatherNorTex,
+      leatherArmTex,
     ] = await Promise.all([
       loadProp('./models/wooden_table_02.glb', loader),
       loadProp('./models/desk_lamp_arm_01.glb', loader),
       loadProp('./models/tea_set_01.glb', loader),
-      loadProp('./models/book_encyclopedia_set_01.glb', loader),
+      loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
       loadProp('./models/vintage_cabinet_01.glb', loader),
       loadProp('./models/vintage_oil_lamp.glb', loader),
-      loadProp('./models/fancy_picture_frame_01.glb', loader),
       loadProp('./models/sofa_03.glb', loader),
       loadProp('./models/coffee_table_round_01.glb', loader),
       loadProp('./models/potted_plant_01.glb', loader),
       loadProp('./models/brass_candleholders.glb', loader),
       loadProp('./models/Chandelier_01.glb', loader),
       loadProp('./models/vintage_pocket_watch.glb', loader),
+      loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
+      loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
+      loadTexAsync('./textures/hearth_rug/arm.webp', false),
+      loadTexAsync('./textures/book_leather/diffuse.webp', true),
+      loadTexAsync('./textures/book_leather/nor_gl.webp', false),
+      loadTexAsync('./textures/book_leather/arm.webp', false),
     ]);
+
+    // Apply Stage-2 woven Persian/cabin rug PBR (diffuse + normal + roughness/AO)
+    if (rugDiffTex && rugNorTex && rugArmTex) {
+      rugTextures.push(rugDiffTex, rugNorTex, rugArmTex);
+      rugMat.color.set('#ffffff');
+      rugMat.map = rugDiffTex;
+      rugMat.normalMap = rugNorTex;
+      rugMat.roughnessMap = rugArmTex;
+      rugMat.aoMap = rugArmTex;
+      rugMat.aoMapIntensity = 0.72;
+      rugMat.roughness = 1.0;
+      rugMat.needsUpdate = true;
+    }
 
     // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2)
     if (chandelierGlb) {
@@ -1729,11 +1959,26 @@ export function buildInterior(
       addBox(0.92, 0.78, 1.96, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
     }
 
-    // Pulled-back wooden study chair angled beside the desk (frames shot without blocking tabletop)
-    const studyChair = createWoodenStudyChair(walnutMat, darkTrimMat);
-    studyChair.position.set(2.94, 0, -0.78);
-    studyChair.rotation.y = 1.05;
-    group.add(studyChair);
+    // Real Poly Haven CC0 tufted leather study chair (dining_chair_02.glb) pulled back beside desk
+    if (studyChairGlb) {
+      studyChairGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          m.material.envMapIntensity = 0.55;
+        }
+      });
+      fitToHeight(studyChairGlb, 0.96, true);
+      const chWrap = new Group();
+      chWrap.add(studyChairGlb);
+      chWrap.position.set(2.94, 0, -0.78);
+      chWrap.rotation.y = 1.05;
+      group.add(chWrap);
+    } else {
+      const studyChair = createWoodenStudyChair(walnutMat, darkTrimMat);
+      studyChair.position.set(2.94, 0, -0.78);
+      studyChair.rotation.y = 1.05;
+      group.add(studyChair);
+    }
 
     // Potted greenery in corners: beside desk & beside gallery wall
     if (plantGlb) {
@@ -1787,31 +2032,83 @@ export function buildInterior(
       return new Box3().setFromObject(wrap);
     };
 
-    // Dense Macro Study Desk Still-Life (zero overlap! left=-Z: encyclopedia+books+lamp | center: journal+pen+watch | right=+Z: resume+dainty tea_set)
-    if (booksGlb) {
-      placeOnTable(booksGlb, 0.19, tCenter.x + 0.18, tBox.min.z + 0.18, Math.PI / 2, 0.004, true);
+    // Varied leather-bound beveled vintage books using real Poly Haven fabric_leather_02 PBR
+    const makeBookLeatherMat = (tint: string, rough = 0.72) => {
+      const m = new MeshStandardMaterial({
+        color: tint,
+        map: leatherDiffTex ?? undefined,
+        normalMap: leatherNorTex ?? undefined,
+        normalScale: new Vector2(0.55, 0.55),
+        roughnessMap: leatherArmTex ?? undefined,
+        roughness: leatherArmTex ? 1.0 : rough,
+        metalness: 0.04,
+      });
+      disposableMaterials.push(m);
+      return m;
+    };
+    const leatherPalette = [
+      makeBookLeatherMat('#6b2428'), // oxblood
+      makeBookLeatherMat('#224533'), // racing green
+      makeBookLeatherMat('#23344f'), // midnight navy
+      makeBookLeatherMat('#8d5e32'), // saddle cognac
+      makeBookLeatherMat('#4d2e22'), // dark espresso
+      makeBookLeatherMat('#6b4d29'), // aged ochre
+    ];
+    const bookRowSpecs: Array<{ h: number; d: number; t: number; idx: number; tilt?: number }> = [
+      { h: 0.215, d: 0.16, t: 0.036, idx: 0 },
+      { h: 0.238, d: 0.172, t: 0.044, idx: 1 },
+      { h: 0.205, d: 0.155, t: 0.03, idx: 3 },
+      { h: 0.232, d: 0.168, t: 0.04, idx: 2 },
+      { h: 0.218, d: 0.162, t: 0.034, idx: 4 },
+      { h: 0.244, d: 0.175, t: 0.042, idx: 5 },
+      { h: 0.212, d: 0.158, t: 0.032, idx: 0 },
+      { h: 0.228, d: 0.165, t: 0.038, idx: 1, tilt: -0.14 },
+    ];
+    const rowGroup = new Group();
+    let curZ = 0;
+    for (const bs of bookRowSpecs) {
+      const vol = createLeatherBook(
+        bs.h,
+        bs.d,
+        bs.t,
+        leatherPalette[bs.idx % leatherPalette.length]!,
+        creamPageMat,
+        brassMat,
+        true
+      );
+      curZ += bs.t / 2 + 0.002;
+      vol.position.set(0, bs.h / 2, curZ + (bs.tilt ? 0.018 : 0));
+      if (bs.tilt) vol.rotation.x = bs.tilt;
+      rowGroup.add(vol);
+      curZ += bs.t / 2 + 0.003;
     }
+    rowGroup.position.set(tCenter.x + 0.22, deskTopY, tBox.min.z + 0.08);
+    rowGroup.rotation.y = 0.14;
+    group.add(rowGroup);
 
-    // Horizontal stack of 4 rich cloth-bound vintage books beside the encyclopedia row (castShadow = true)
-    const clothSpecs: Array<{ w: number; h: number; d: number; color: string; rot: number }> = [
-      { w: 0.23, h: 0.036, d: 0.175, color: '#5c1f24', rot: -0.06 },
-      { w: 0.215, h: 0.032, d: 0.16, color: '#213d2e', rot: 0.08 },
-      { w: 0.195, h: 0.03, d: 0.15, color: '#1e2e44', rot: -0.03 },
-      { w: 0.18, h: 0.026, d: 0.138, color: '#7d5628', rot: 0.12 },
+    // Horizontal stack of 4 varied leather-bound beveled vintage books beside the upright row
+    const clothSpecs: Array<{ w: number; h: number; d: number; idx: number; rot: number }> = [
+      { w: 0.23, h: 0.036, d: 0.175, idx: 0, rot: -0.06 },
+      { w: 0.215, h: 0.032, d: 0.16, idx: 1, rot: 0.08 },
+      { w: 0.195, h: 0.03, d: 0.15, idx: 2, rot: -0.03 },
+      { w: 0.18, h: 0.028, d: 0.138, idx: 3, rot: 0.12 },
     ];
     let stackY = deskTopY;
     for (const bk of clothSpecs) {
-      const bWrap = new Group();
-      bWrap.position.set(tCenter.x - 0.15, stackY + bk.h / 2, tBox.min.z + 0.34);
-      bWrap.rotation.y = Math.PI / 2 + bk.rot;
-      const cMat = new MeshStandardMaterial({ color: bk.color, roughness: 0.86, metalness: 0.02 });
-      disposableMaterials.push(cMat);
-      addBox(bk.w, bk.h, bk.d, 0, 0, 0, cMat, bWrap, true);
-      addBox(bk.w - 0.012, bk.h - 0.008, bk.d - 0.016, 0.006, 0, 0, creamPageMat, bWrap);
-      for (const sx of [-bk.w * 0.28, bk.w * 0.28]) {
-        addBox(0.008, bk.h * 0.96, 0.006, sx, 0, -bk.d / 2 - 0.001, brassMat, bWrap);
-      }
-      group.add(bWrap);
+      const vol = createLeatherBook(
+        bk.d,
+        bk.w,
+        bk.h,
+        leatherPalette[bk.idx % leatherPalette.length]!,
+        creamPageMat,
+        brassMat,
+        true
+      );
+      vol.rotation.order = 'YXZ';
+      vol.rotation.x = Math.PI / 2;
+      vol.rotation.y = Math.PI / 2 + bk.rot;
+      vol.position.set(tCenter.x - 0.14, stackY + bk.h / 2, tBox.min.z + 0.34);
+      group.add(vol);
       stackY += bk.h;
     }
 
@@ -1853,6 +2150,8 @@ export function buildInterior(
     addBox(0.044, 0.018, journalD + 0.028, 0, -0.002, 0, jRimMat, journalGroup);
 
     const jPageTex = createJournalPageTexture();
+    jPageTex.anisotropy = Math.min(maxAnisotropy, 16);
+    jPageTexRef = jPageTex;
     disposableTextures.push(jPageTex);
     const jPageMat = new MeshStandardMaterial({ map: jPageTex, roughness: 0.92, metalness: 0.0, side: DoubleSide });
     disposableMaterials.push(jPageMat);
@@ -1939,6 +2238,8 @@ export function buildInterior(
     addBox(0.24, 0.012, 0.33, 0, 0, 0, walnutMat, resumeGroup);
     addBox(0.11, 0.022, 0.034, 0, 0.013, -0.14, rClipMat, resumeGroup);
     const rPageTex = createResumePageTexture(config.owner.name);
+    rPageTex.anisotropy = Math.min(maxAnisotropy, 16);
+    rPageTexRef = rPageTex;
     disposableTextures.push(rPageTex);
     const rPageMat = new MeshStandardMaterial({ map: rPageTex, roughness: 0.92, metalness: 0.0 });
     disposableMaterials.push(rPageMat);
@@ -1955,11 +2256,21 @@ export function buildInterior(
       },
     });
 
-    // Dainty scaled tea_set_01 (embed = -0.005 lifts porcelain saucers 5mm clear of tabletop grain, castShadow = true)
+    // Cleaned tea_set_01 (ONLY teapot + lid + 1 teacup seated on 1 saucer, zero extra lined-up saucers)
     if (teaGlb) {
-      const tb = placeOnTable(teaGlb, 0.105, tCenter.x + 0.08, tBox.max.z - 0.24, 0.14, -0.005, true);
-      const tc = tb.getCenter(new Vector3());
-      steamAnchor.set(tc.x, tb.max.y - 0.01, tc.z);
+      const tb = placeOnTable(teaGlb, 0.14, tCenter.x + 0.02, tBox.max.z - 0.34, 0.42, 0.002, true);
+      let cupNode: Object3D | null = null;
+      teaGlb.traverse((obj) => {
+        if (/cup_small_01/i.test(obj.name)) cupNode = obj;
+      });
+      if (cupNode) {
+        const cb = new Box3().setFromObject(cupNode);
+        const cc = cb.getCenter(new Vector3());
+        steamAnchor.set(cc.x, cb.max.y + 0.004, cc.z);
+      } else {
+        const tc = tb.getCenter(new Vector3());
+        steamAnchor.set(tc.x, tb.max.y - 0.01, tc.z);
+      }
     }
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
@@ -2119,34 +2430,19 @@ export function buildInterior(
       frameWrap.position.set(item.wallPos[0], item.wallPos[1], item.wallPos[2]);
       frameWrap.rotation.y = Math.PI;
 
-      const hoverMat = new MeshStandardMaterial({
-        color: '#c8954e',
-        emissive: new Color('#ff9f43'),
-        emissiveIntensity: 0.04,
-        roughness: 0.36,
-        metalness: 0.85,
-      });
-      disposableMaterials.push(hoverMat);
-
       const artW = (item.portrait ? 0.54 : 0.82) * item.frameScale;
       const artH = (item.portrait ? 0.78 : 0.6) * item.frameScale;
       const targetAspect = artW / artH;
 
-      if (frameGlb) {
-        const fc = frameGlb.clone(true);
-        if (item.portrait) fc.rotation.z = Math.PI / 2;
-        const fFit = fitToHeight(fc, artH + 0.22, false);
-        fc.position.y -= fFit.height / 2;
-        frameWrap.add(fc);
-      } else {
-        addBox(artW + 0.14, artH + 0.14, 0.06, 0, 0, 0, walnutMat, frameWrap);
-      }
-      addBox(artW + 0.045, artH + 0.045, 0.02, 0, 0, 0.032, hoverMat, frameWrap);
+      // Multi-step beveled walnut & gilded brass frame matching 03 Craft Wall
+      const galFrame = createBeveledPictureFrame(artW, artH, walnutMat, disposableMaterials, 0.04);
+      const hoverMat = galFrame.brassMat;
+      frameWrap.add(galFrame.group);
 
       const picMat = new MeshStandardMaterial({ color: '#1b1d22', roughness: 0.55 });
       disposableMaterials.push(picMat);
       const pic = new Mesh(new PlaneGeometry(artW, artH), picMat);
-      // >= 0.014m above hoverMat front face (0.032 + 0.01 = 0.042) to prevent Z-fighting
+      // >= 0.014m above back panel to prevent Z-fighting
       pic.position.z = 0.056;
       frameWrap.add(pic);
 
@@ -2223,18 +2519,26 @@ export function buildInterior(
     allowVolumetrics = cfg.enableVolumetrics;
     isLiteTier = cfg.tier === 'lite';
     motePoints.visible = cfg.enableVolumetrics;
-    const fCount = cfg.tier === 'lite' ? 12 : cfg.tier === 'balanced' ? 12 : 16;
-    const sCount = cfg.tier === 'lite' ? 4 : cfg.tier === 'balanced' ? 6 : fbSparkCount;
-    fbFlameGeo.setDrawRange(0, fCount);
+    const fCount = cfg.tier === 'lite' ? 2 : cfg.tier === 'balanced' ? 3 : fbFlamePlanes.length;
+    const sCount = cfg.tier === 'lite' ? 6 : cfg.tier === 'balanced' ? 12 : fbSparkCount;
+    for (let i = 0; i < fbFlamePlanes.length; i++) {
+      fbFlamePlanes[i]!.visible = i < fCount;
+    }
     fbSparkGeo.setDrawRange(0, sCount);
     for (const gm of windowGlassMeshes) {
       gm.material = isLiteTier ? glassLiteMat : glassPaneMat;
     }
-    const targetAniso = Math.min(cfg.maxAnisotropy, 8);
-    for (const ct of craftTextures) {
+    const targetAniso = Math.min(cfg.maxAnisotropy, 16);
+    for (const ct of [...craftTextures, ...rugTextures]) {
       if (ct.anisotropy !== targetAniso) {
         ct.anisotropy = targetAniso;
         ct.needsUpdate = true;
+      }
+    }
+    for (const dt of [jPageTexRef, rPageTexRef]) {
+      if (dt && dt.anisotropy !== targetAniso) {
+        dt.anisotropy = targetAniso;
+        dt.needsUpdate = true;
       }
     }
   };
@@ -2305,22 +2609,27 @@ export function buildInterior(
       Math.max(0.5, Math.min(0.68, 0.58 + hShift)),
       Math.max(0.2, Math.min(0.36, 0.27 + hShift * 0.45))
     );
-    charLogMat.emissiveIntensity = (0.05 + flicker * 0.11) * (1.0 + stokeEnergy * 2.2);
+    charLogMat.emissiveIntensity = (0.06 + flicker * 0.14) * (1.0 + stokeEnergy * 2.1);
     fireboxEmberMat.uniforms.uTime!.value = time;
+    fireboxEmberMat.uniforms.uStoke!.value = stokeEnergy;
     fbFlameMat.uniforms.uTime!.value = time;
+    fbFlameMat.uniforms.uStoke!.value = stokeEnergy;
     const fbSparkPosAttr = fbSparkGeo.attributes.position as BufferAttribute;
+    const fbSparkLifeAttr = fbSparkGeo.attributes.aLife as BufferAttribute;
     for (let i = 0; i < fbSparkCount; i++) {
-      let life = fbSparkLife[i]! + safeDt * ((0.42 + (i % 3) * 0.14) * (1.0 + stokeEnergy * 1.4));
+      let life = fbSparkLife[i]! + safeDt * ((0.38 + (i % 4) * 0.11) * (1.0 + stokeEnergy * 1.4));
       if (life >= 1) life -= 1;
       fbSparkLife[i] = life;
+      fbSparkLifeAttr.setX(i, life);
       fbSparkPosAttr.setXYZ(
         i,
-        fbCenter.x + Math.sin(time * 3.1 + i * 2.1) * (0.08 + stokeEnergy * 0.1),
-        fbCenter.y + 0.12 + life * (0.68 + stokeEnergy * 0.52),
-        fbCenter.z + Math.cos(time * 2.7 + i * 1.7) * (0.14 + stokeEnergy * 0.12)
+        fbCenter.x + Math.sin(time * 2.6 + i * 2.1) * (0.09 + stokeEnergy * 0.1),
+        fbCenter.y + 0.14 + life * (0.64 + stokeEnergy * 0.48),
+        fbCenter.z + Math.cos(time * 2.2 + i * 1.7) * (0.15 + stokeEnergy * 0.12)
       );
     }
     fbSparkPosAttr.needsUpdate = true;
+    fbSparkLifeAttr.needsUpdate = true;
     chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
     // Keep desk lamp cozy without clipping wood grain or gilded spines to white
     deskLampLight.intensity = 1.05 + Math.min(0.28, mood.lanternIntensity * 0.08);
@@ -2376,11 +2685,13 @@ export function buildInterior(
     steamMat.dispose();
     moteGeo.dispose();
     moteMat.dispose();
-    fbFlameGeo.dispose();
+    fbFlamePlaneGeo.dispose();
     fbFlameMat.dispose();
     fbSparkGeo.dispose();
     fbSparkMat.dispose();
     emberBedGeo.dispose();
+    logEmberStripGeo.dispose();
+    archGeo.dispose();
     charLogGeo.dispose();
     probeRT.dispose();
     phonograph.dispose();
