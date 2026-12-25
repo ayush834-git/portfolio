@@ -1,16 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { CHAPTERS, getActiveChapter, getChapterOpacity } from '../src/config/chapters.ts';
 import { PORTFOLIO, validatePortfolioConfig } from '../src/config/portfolio.ts';
-import { computeBlendPulse, computeAxisReadout, dampScalar, sampleRailPose } from '../src/scene/cameraMath.ts';
+import {
+  computeAxisReadout,
+  computeBlendPulse,
+  computeCutPulse,
+  dampScalar,
+  easeInOutQuint,
+  getZoneForProgress,
+  sampleRailPose,
+} from '../src/scene/cameraMath.ts';
+import { computeNightVisibility } from '../src/scene/world/nightSky.ts';
 import { computeAdaptiveUiPalette, evaluateMood } from '../src/scene/mood.ts';
 
 describe('portfolio config & chapters', () => {
-  it('has a valid editable portfolio configuration with all 4 sample plates', () => {
+  it('has a valid editable portfolio configuration with all 4 real project snapshots', () => {
     expect(validatePortfolioConfig(PORTFOLIO)).toEqual([]);
     expect(PORTFOLIO.projects).toHaveLength(4);
     for (const project of PORTFOLIO.projects) {
-      expect(project.plateImage).toMatch(/\.jpg$/);
+      expect(project.plateImage).toMatch(/^\/projects\/.+\.webp$/);
       expect(project.optimization.snippet.length).toBeGreaterThan(10);
+      expect(project.links.live).toMatch(/^https:\/\//);
+      expect(project.links.source).toMatch(/^https:\/\/github\.com\/ayush834-git\//);
     }
   });
 
@@ -34,12 +45,14 @@ describe('portfolio config & chapters', () => {
 
   it('resolves active chapter and boundary opacities cleanly', () => {
     expect(getActiveChapter(0).id).toBe('approach');
-    expect(getActiveChapter(0.28).id).toBe('threshold');
-    expect(getActiveChapter(0.5).id).toBe('craft');
-    expect(getActiveChapter(0.72).id).toBe('canopy');
-    expect(getActiveChapter(1).id).toBe('hearth');
+    expect(getActiveChapter(0.22).id).toBe('threshold');
+    expect(getActiveChapter(0.37).id).toBe('craft');
+    expect(getActiveChapter(0.55).id).toBe('desk');
+    expect(getActiveChapter(0.67).id).toBe('hearth');
+    expect(getActiveChapter(0.855).id).toBe('gallery');
+    expect(getActiveChapter(0.96).id).toBe('finale');
     expect(getChapterOpacity(0, CHAPTERS[0]!)).toBe(1);
-    expect(getChapterOpacity(1, CHAPTERS[4]!)).toBe(1);
+    expect(getChapterOpacity(1, CHAPTERS[CHAPTERS.length - 1]!)).toBe(1);
     expect(getChapterOpacity(0.5, CHAPTERS[0]!)).toBe(0);
   });
 });
@@ -87,16 +100,36 @@ describe('mood keyframe evaluator', () => {
 });
 
 describe('camera rail math', () => {
-  it('stays finite and above ground clearance across 100 samples', () => {
+  it('stays finite and above safe clearance across 100 samples', () => {
     for (let i = 0; i <= 100; i++) {
       const pose = sampleRailPose(i / 100, 16 / 9);
       expect(Number.isFinite(pose.position.x)).toBe(true);
       expect(Number.isFinite(pose.position.y)).toBe(true);
       expect(Number.isFinite(pose.position.z)).toBe(true);
-      expect(pose.position.y).toBeGreaterThanOrEqual(1.45);
+      expect(pose.position.y).toBeGreaterThanOrEqual(1.18);
       expect(pose.fov).toBeGreaterThan(32);
-      expect(pose.fov).toBeLessThan(70);
+      expect(pose.fov).toBeLessThanOrEqual(75);
     }
+  });
+
+  it('uses quaternion slerp and widens FOV 46->72 (<=75) during the Stop 07 Night Sky finale', () => {
+    const start = sampleRailPose(0.88, 16 / 9);
+    const eave = sampleRailPose(0.88 + 0.12 * 0.3, 16 / 9);
+    const end = sampleRailPose(1.0, 16 / 9);
+    expect(start.fov).toBeCloseTo(46, 1);
+    expect(eave.fov).toBeCloseTo(46, 1);
+    expect(end.fov).toBeCloseTo(72, 1);
+    expect(start.quaternion).toBeDefined();
+    expect(end.quaternion).toBeDefined();
+    const qLen = Math.hypot(end.quaternion!.x, end.quaternion!.y, end.quaternion!.z, end.quaternion!.w);
+    expect(qLen).toBeCloseTo(1, 4);
+    expect(end.target.y).toBeGreaterThan(eave.target.y);
+    expect(easeInOutQuint(0)).toBe(0);
+    expect(easeInOutQuint(0.5)).toBe(0.5);
+    expect(easeInOutQuint(1)).toBe(1);
+    expect(computeNightVisibility(0)).toBe(0);
+    expect(computeNightVisibility(0.35)).toBeCloseTo(0.18, 2);
+    expect(computeNightVisibility(1)).toBe(1);
   });
 
   it('backs out and widens FOV slightly on narrow portrait screens', () => {
@@ -114,11 +147,17 @@ describe('camera rail math', () => {
     expect(mDist).toBeGreaterThan(dDist);
   });
 
-  it('pulses scene blend subtly at axis switch boundaries and dampScalar converges', () => {
-    expect(computeBlendPulse(0.63)).toBeGreaterThan(computeBlendPulse(0.15));
-    const telemetry = computeAxisReadout(0.725);
-    expect(telemetry.axisCode).toBe('Y-AXIS');
-    expect(telemetry.elevationM).toBeGreaterThan(8);
+  it('pulses bloom at window push-in, cuts cleanly, and returns to exterior for the porch finale', () => {
+    expect(computeBlendPulse(0.29)).toBeGreaterThan(computeBlendPulse(0.15));
+    expect(computeCutPulse(0.6)).toBeGreaterThan(computeCutPulse(0.55));
+    expect(computeCutPulse(0.74)).toBeGreaterThan(computeCutPulse(0.67));
+    expect(getZoneForProgress(0.1)).toBe('exterior');
+    expect(getZoneForProgress(0.37)).toBe('interior');
+    expect(getZoneForProgress(0.855)).toBe('interior');
+    expect(getZoneForProgress(0.96)).toBe('exterior');
+    const telemetry = computeAxisReadout(0.67);
+    expect(telemetry.axisCode).toBe('WEST');
+    expect(telemetry.elevationM).toBeGreaterThan(1.4);
     expect(dampScalar(0, 10, 10, 0.016)).toBeGreaterThan(0);
     expect(dampScalar(0, 10, 10, 0.016)).toBeLessThan(10);
   });

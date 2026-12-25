@@ -37,10 +37,10 @@ export class ProjectDrawer {
 
     const linksHtml = [
       project.links.live
-        ? `<a class="btn-primary" href="${escapeHtml(project.links.live)}" target="_blank" rel="noreferrer">Live Demo ↗</a>`
+        ? `<a class="btn-primary" href="${escapeHtml(project.links.live)}" target="_blank" rel="noreferrer">VISIT LIVE APP ↗</a>`
         : '',
       project.links.source
-        ? `<a class="btn-ghost" href="${escapeHtml(project.links.source)}" target="_blank" rel="noreferrer">Source Repo ↗</a>`
+        ? `<a class="btn-ghost drawer-repo-btn" href="${escapeHtml(project.links.source)}" target="_blank" rel="noreferrer">VIEW REPO ↗</a>`
         : '',
     ]
       .filter(Boolean)
@@ -49,6 +49,9 @@ export class ProjectDrawer {
     this.root.innerHTML = `
       <div class="drawer-backdrop" data-backdrop="true">
         <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-heading">
+          <div class="drawer-handle-wrap" data-drawer-handle="true" aria-hidden="true">
+            <span class="drawer-handle"></span>
+          </div>
           <div class="drawer-top">
             <span class="mono-label">${escapeHtml(project.index)} / ${escapeHtml(project.category)} · ${escapeHtml(project.year)}</span>
             <button type="button" class="drawer-close" id="drawer-close-btn">Close [ESC]</button>
@@ -99,6 +102,25 @@ export class ProjectDrawer {
             ${project.stack.map((t) => `<span class="drawer-tag">${escapeHtml(t)}</span>`).join('')}
           </div>
 
+          ${
+            project.gallery && project.gallery.length > 0
+              ? `<div class="drawer-section drawer-proof-section">
+                   <h3>Team &amp; Award Moments</h3>
+                   <div class="drawer-proof-grid">
+                     ${project.gallery
+                       .map(
+                         (g) => `
+                       <a class="drawer-proof-card" href="${escapeHtml(g.imageUrl)}" target="_blank" rel="noreferrer">
+                         <img src="${escapeHtml(g.imageUrl)}" alt="${escapeHtml(g.alt)}" loading="lazy" />
+                         <span>${escapeHtml(g.caption)}</span>
+                       </a>`
+                       )
+                       .join('')}
+                   </div>
+                 </div>`
+              : ''
+          }
+
           <div class="drawer-links">${linksHtml}</div>
         </div>
       </div>
@@ -113,6 +135,43 @@ export class ProjectDrawer {
         this.close();
       }
     });
+
+    // Mobile swipe-down handle to dismiss bottom sheet smoothly
+    const panel = this.root.querySelector<HTMLElement>('.drawer-panel');
+    const handle = this.root.querySelector<HTMLElement>('[data-drawer-handle]');
+    if (panel && handle) {
+      let startY = 0;
+      let deltaY = 0;
+      handle.addEventListener(
+        'touchstart',
+        (e) => {
+          startY = e.touches[0]?.clientY ?? 0;
+          deltaY = 0;
+          panel.style.transition = 'none';
+        },
+        { passive: true }
+      );
+      handle.addEventListener(
+        'touchmove',
+        (e) => {
+          deltaY = Math.max(0, (e.touches[0]?.clientY ?? startY) - startY);
+          panel.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+        },
+        { passive: true }
+      );
+      handle.addEventListener(
+        'touchend',
+        () => {
+          panel.style.transition = '';
+          if (deltaY > 75) {
+            this.close();
+          } else {
+            panel.style.transform = '';
+          }
+        },
+        { passive: true }
+      );
+    }
   }
 
   public close(): void {

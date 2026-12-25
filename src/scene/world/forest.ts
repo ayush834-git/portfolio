@@ -8,18 +8,21 @@ import {
   Group,
   InstancedMesh,
   Matrix4,
-  Mesh,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
   Vector3,
 } from 'three';
 import { sampleRailPose } from '../cameraMath.ts';
+import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
+import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight, getTrailCenterX } from './terrain.ts';
 
 export interface ForestRig {
   group: Group;
+  ready: Promise<void>;
+  setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number) => void;
   dispose: () => void;
 }
@@ -36,7 +39,7 @@ function createRng(seed: number): () => number {
  * Builds procedural tiered drooping conifer foliage (NOT basic cones!):
  * 13 spiraled whorls of curved quad cards mapped with our alpha-cutout pine spray.
  */
-function buildDroopingConiferFoliageGeometry(): BufferGeometry {
+export function buildDroopingConiferFoliageGeometry(): BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -175,7 +178,10 @@ function buildCameraSamplePoints(): Vector3[] {
   return pts;
 }
 
-export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
+export function buildForest(
+  textures: ProceduralTextureLibrary,
+  maxAnisotropy = 8
+): ForestRig {
   const group = new Group();
   group.name = 'forest';
   const rng = createRng(2026);
@@ -245,16 +251,22 @@ export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
     trees.push({ x, z, scale, rotY: rng() * Math.PI * 2, tint: 0.76 + rng() * 0.42 });
   }
 
-  const trunkGeo = new CylinderGeometry(0.11, 0.31, 14.5, 7);
+  const trunkGeo = new CylinderGeometry(0.11, 0.31, 14.5, 9);
   trunkGeo.translate(0, 7.25, 0);
-  const trunkMat = new MeshStandardMaterial({
-    map: textures.bark.map,
-    bumpMap: textures.bark.bumpMap,
-    bumpScale: 0.08,
-    roughnessMap: textures.bark.roughnessMap,
-    roughness: 0.95,
+  ensureAoUv(trunkGeo);
+
+  const barkPbr = createPbrMaterial({
+    slug: 'knotted_pine_bark',
+    basePath: './textures',
+    repeat: [1.5, 5],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
     metalness: 0.0,
+    aoMapIntensity: 1.15,
+    normalScale: 1.35,
+    fallbackColor: '#4c3828',
   });
+  const trunkMat = barkPbr.material;
 
   const foliageGeo = buildDroopingConiferFoliageGeometry();
   const foliageMat = new MeshStandardMaterial({
@@ -281,6 +293,12 @@ export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
         `
       );
   };
+
+  // Sort non-hero trees by distance ascending so lowering instance .count trims distant backdrop first
+  // and always preserves the clearing perimeter & hero framing trunks!
+  const heroCount = heroTrunks.length;
+  const fillTrees = trees.slice(heroCount).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  trees.splice(heroCount, fillTrees.length, ...fillTrees);
 
   const trunkMesh = new InstancedMesh(trunkGeo, trunkMat, trees.length);
   trunkMesh.castShadow = true;
@@ -368,14 +386,21 @@ export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
   group.add(ferns);
 
   // Mossy boulders & trail stepping stones leading to porch stairs
-  const rockGeo = new DodecahedronGeometry(0.6, 1);
-  const rockMat = new MeshStandardMaterial({
-    map: textures.stoneWall.map,
-    bumpMap: textures.stoneWall.bumpMap,
-    bumpScale: 0.06,
-    roughness: 0.94,
-    color: new Color('#6d7267'),
+  const rockGeo = new DodecahedronGeometry(0.6, 2);
+  ensureAoUv(rockGeo);
+
+  const rockPbr = createPbrMaterial({
+    slug: 'rock_wall_02',
+    basePath: './textures',
+    repeat: [1.5, 1.5],
+    anisotropy: maxAnisotropy,
+    roughness: 1.0,
+    metalness: 0.0,
+    aoMapIntensity: 1.15,
+    normalScale: 1.25,
+    fallbackColor: '#6d7267',
   });
+  const rockMat = rockPbr.material;
   const rocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rot: Quaternion }> = [];
   const fixedRocks: Array<[number, number, number, number, number]> = [
     [3.8, 5.4, 0.95, 0.52, 0.78],
@@ -423,14 +448,19 @@ export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
   rockMesh.instanceMatrix.needsUpdate = true;
   group.add(rockMesh);
 
-  // Subtle fallen mossy log beside right side of clearing for story detail
-  const fallenLog = new Mesh(new CylinderGeometry(0.24, 0.31, 4.4, 9), trunkMat);
-  fallenLog.rotation.z = Math.PI / 2;
-  fallenLog.rotation.y = 0.42;
-  fallenLog.position.set(5.4, getGroundHeight(5.4, 8.8) + 0.14, 8.8);
-  fallenLog.castShadow = true;
-  fallenLog.receiveShadow = true;
-  group.add(fallenLog);
+  // Fallen mossy log replaced in Phase 3 by real scanned dead_tree_trunk.glb assets in cabin.ts.
+  const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => undefined);
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    const keepTrees = Math.max(heroCount + 18, Math.round(trees.length * cfg.treeRatio));
+    trunkMesh.count = Math.min(trees.length, keepTrees);
+    foliageMesh.count = Math.min(trees.length, keepTrees);
+    const keepFerns = Math.max(24, Math.round(fernPositions.length * cfg.treeRatio));
+    ferns.count = Math.min(fernPositions.length, keepFerns);
+    trunkMesh.castShadow = cfg.shadowMapEnabled;
+    foliageMesh.castShadow = cfg.shadowMapEnabled;
+    rockMesh.castShadow = cfg.shadowMapEnabled;
+  };
 
   const update = (time: number) => {
     windUniform.value = time;
@@ -438,15 +468,14 @@ export function buildForest(textures: ProceduralTextureLibrary): ForestRig {
 
   const dispose = () => {
     trunkGeo.dispose();
-    trunkMat.dispose();
+    barkPbr.dispose();
     foliageGeo.dispose();
     foliageMat.dispose();
     fernGeo.dispose();
     fernMat.dispose();
     rockGeo.dispose();
-    rockMat.dispose();
-    fallenLog.geometry.dispose();
+    rockPbr.dispose();
   };
 
-  return { group, update, dispose };
+  return { group, ready, setQuality, update, dispose };
 }

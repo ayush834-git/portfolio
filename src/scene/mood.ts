@@ -323,3 +323,164 @@ export function computeAdaptiveUiPalette(themeBlend: number): {
     isDark: u >= 0.48,
   };
 }
+
+/* ── Stage 2 Mood Presets (1K HDRI + Bonfire + Adaptive CSS Tokens) ─ */
+
+export type MoodPresetId = 'dawn' | 'dusk' | 'night';
+
+export interface MoodPreset {
+  id: MoodPresetId;
+  label: string;
+  shortcut: '1' | '2' | '3';
+  hdriUrl: string;
+  envRotationY: number;
+  envIntensity: number;
+  /** 0 = off/unlit, ~0.42 = low smolder, 1.0 = full roaring fire */
+  bonfireIntensity: number;
+  mood: MoodState;
+}
+
+export const MOOD_PRESET_ORDER: readonly MoodPresetId[] = ['dawn', 'dusk', 'night'];
+export const DEFAULT_MOOD_PRESET_ID: MoodPresetId = 'night';
+
+export const MOOD_PRESETS: Record<MoodPresetId, MoodPreset> = {
+  dawn: {
+    id: 'dawn',
+    label: 'Dawn',
+    shortcut: '1',
+    hdriUrl: './env/misty_pines_1k.hdr',
+    envRotationY: 0.4,
+    envIntensity: 0.78,
+    bonfireIntensity: 0.0,
+    mood: {
+      t: 0.08,
+      label: 'Dawn Mist',
+      kelvinLabel: '5200K',
+      skyZenith: hex('#566d82'),
+      skyMid: hex('#9eaab5'),
+      skyHorizon: hex('#d9beb0'),
+      fogColor: hex('#c3b4ab'),
+      fogDensity: 0.0155,
+      ridgeFar: hex('#8f8b92'),
+      ridgeMid: hex('#6c717a'),
+      ridgeNear: hex('#485358'),
+      sunDir: [-0.52, 0.28, -0.81],
+      sunColor: hex('#f2ccb4'),
+      sunIntensity: 1.55,
+      sunGlow: 0.62,
+      hemiSky: hex('#c8d1da'),
+      hemiGround: hex('#4a433d'),
+      hemiIntensity: 0.85,
+      lanternIntensity: 0.45,
+      windowGlow: 0.62,
+      doorLightIntensity: 0.45,
+      sunShaftOpacity: 0.42,
+      mistOpacity: 0.48,
+      starOpacity: 0.0,
+      fireflyOpacity: 0.0,
+      pollenOpacity: 0.34,
+      themeBlend: 1.0,
+      exposure: 1.02,
+    },
+  },
+  dusk: {
+    id: 'dusk',
+    label: 'Dusk',
+    shortcut: '2',
+    hdriUrl: './env/sunset_forest_1k.hdr',
+    envRotationY: -0.78,
+    envIntensity: 0.88,
+    bonfireIntensity: 0.42,
+    mood: {
+      ...MOOD_STOPS[2]!,
+      label: 'Golden Dusk',
+      kelvinLabel: '3000K',
+      fogColor: hex('#8d7f74'),
+      fogDensity: 0.0132,
+      lanternIntensity: 1.45,
+      windowGlow: 1.15,
+      doorLightIntensity: 0.98,
+      sunShaftOpacity: 0.72,
+      mistOpacity: 0.34,
+      starOpacity: 0.35,
+      fireflyOpacity: 0.2,
+      pollenOpacity: 0.86,
+      themeBlend: 1.0,
+      exposure: 1.05,
+    },
+  },
+  night: {
+    id: 'night',
+    label: 'Night',
+    shortcut: '3',
+    hdriUrl: './env/satara_night_no_lamps_1k.hdr',
+    envRotationY: 1.15,
+    envIntensity: 0.62,
+    bonfireIntensity: 1.0,
+    mood: {
+      t: 0.98,
+      label: 'Night Hearth',
+      kelvinLabel: '8500K / 2000K',
+      skyZenith: hex('#070b16'),
+      skyMid: hex('#0f182c'),
+      skyHorizon: hex('#182238'),
+      fogColor: hex('#111829'),
+      fogDensity: 0.0185,
+      ridgeFar: hex('#182236'),
+      ridgeMid: hex('#11192a'),
+      ridgeNear: hex('#0b101d'),
+      sunDir: [-0.45, 0.52, -0.72],
+      sunColor: hex('#8db0da'),
+      sunIntensity: 0.92,
+      sunGlow: 0.16,
+      hemiSky: hex('#395276'),
+      hemiGround: hex('#161419'),
+      hemiIntensity: 0.58,
+      lanternIntensity: 3.65,
+      windowGlow: 2.15,
+      doorLightIntensity: 2.55,
+      sunShaftOpacity: 0.0,
+      mistOpacity: 0.26,
+      starOpacity: 1.0,
+      fireflyOpacity: 1.0,
+      pollenOpacity: 0.0,
+      themeBlend: 1.0,
+      exposure: 1.18,
+    },
+  },
+};
+
+export function lerpMoodState(a: MoodState, b: MoodState, u: number): MoodState {
+  const s = Math.max(0, Math.min(1, u));
+  const active = s < 0.5 ? a : b;
+  return {
+    t: lerp(a.t, b.t, s),
+    label: active.label,
+    kelvinLabel: active.kelvinLabel,
+    skyZenith: lerpRGB(a.skyZenith, b.skyZenith, s),
+    skyMid: lerpRGB(a.skyMid, b.skyMid, s),
+    skyHorizon: lerpRGB(a.skyHorizon, b.skyHorizon, s),
+    fogColor: lerpRGB(a.fogColor, b.fogColor, s),
+    fogDensity: lerp(a.fogDensity, b.fogDensity, s),
+    ridgeFar: lerpRGB(a.ridgeFar, b.ridgeFar, s),
+    ridgeMid: lerpRGB(a.ridgeMid, b.ridgeMid, s),
+    ridgeNear: lerpRGB(a.ridgeNear, b.ridgeNear, s),
+    sunDir: lerpVec3(a.sunDir, b.sunDir, s),
+    sunColor: lerpRGB(a.sunColor, b.sunColor, s),
+    sunIntensity: lerp(a.sunIntensity, b.sunIntensity, s),
+    sunGlow: lerp(a.sunGlow, b.sunGlow, s),
+    hemiSky: lerpRGB(a.hemiSky, b.hemiSky, s),
+    hemiGround: lerpRGB(a.hemiGround, b.hemiGround, s),
+    hemiIntensity: lerp(a.hemiIntensity, b.hemiIntensity, s),
+    lanternIntensity: lerp(a.lanternIntensity, b.lanternIntensity, s),
+    windowGlow: lerp(a.windowGlow, b.windowGlow, s),
+    doorLightIntensity: lerp(a.doorLightIntensity, b.doorLightIntensity, s),
+    sunShaftOpacity: lerp(a.sunShaftOpacity, b.sunShaftOpacity, s),
+    mistOpacity: lerp(a.mistOpacity, b.mistOpacity, s),
+    starOpacity: lerp(a.starOpacity, b.starOpacity, s),
+    fireflyOpacity: lerp(a.fireflyOpacity, b.fireflyOpacity, s),
+    pollenOpacity: lerp(a.pollenOpacity, b.pollenOpacity, s),
+    themeBlend: lerp(a.themeBlend, b.themeBlend, s),
+    exposure: lerp(a.exposure, b.exposure, s),
+  };
+}

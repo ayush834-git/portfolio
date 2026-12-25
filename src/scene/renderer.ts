@@ -1,27 +1,52 @@
 import {
   ACESFilmicToneMapping,
   DirectionalLight,
+  EquirectangularReflectionMapping,
   FogExp2,
   HemisphereLight,
   PCFSoftShadowMap,
   PerspectiveCamera,
+  PMREMGenerator,
   Scene,
-  Vector2,
+  SRGBColorSpace,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { MoodState } from './mood.ts';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import {
+  DEFAULT_MOOD_PRESET_ID,
+  MOOD_PRESET_ORDER,
+  MOOD_PRESETS,
+  type MoodPresetId,
+  type MoodState,
+} from './mood.ts';
+import {
+  createCinematicComposer,
+  type CinematicComposerHandle,
+} from './post/cinematicComposer.ts';
+import type { QualityTierConfig } from './qualityTier.ts';
+
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+}
 
 export interface SceneRenderer {
   renderer: WebGLRenderer;
   scene: Scene;
   camera: PerspectiveCamera;
+  loadEnvironmentHDRIs: () => Promise<number>;
+  setEnvironmentPreset: (id: MoodPresetId, envIntensityScale?: number) => void;
+  setExposureScale: (scale: number) => void;
+  setZone: (zone: 'exterior' | 'interior') => void;
+  setQuality: (cfg: QualityTierConfig) => void;
+  requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
   resize: (width: number, height: number) => void;
-  render: () => void;
+  render: (dt?: number) => void;
+  getStats: () => RenderStats;
   dispose: () => void;
 }
 
@@ -39,77 +64,311 @@ export function isWebGLAvailable(): boolean {
 
 export function createSceneRenderer(
   canvas: HTMLCanvasElement,
-  enableBloom: boolean
+  enableBloom: boolean,
+  initialQuality: QualityTierConfig
 ): SceneRenderer {
-  const width = window.innerWidth;
-  const height = window.innerHeight;
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  let activeQuality: QualityTierConfig = initialQuality;
 
   const renderer = new WebGLRenderer({
     canvas,
-    antialias: true,
+    // Keep antialiasing clean when rendering directly without composer on Lite/mobile.
+    antialias: !initialQuality.useComposer,
     powerPreference: 'high-performance',
     stencil: false,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
-  renderer.shadowMap.enabled = true;
+  renderer.toneMappingExposure = 1.04 * activeQuality.exposureBoost;
+  renderer.outputColorSpace = SRGBColorSpace;
+  renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  // Static golden-hour clearing: bake shadows once after assets load instead of every frame.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = activeQuality.shadowMapEnabled;
 
   const scene = new Scene();
-  const fog = new FogExp2(0xc0cbd0, 0.02);
+  const fog = new FogExp2(0x111829, 0.0185);
   scene.fog = fog;
 
-  const camera = new PerspectiveCamera(46, width / Math.max(1, height), 0.15, 220);
+  const camera = new PerspectiveCamera(46, width / height, 0.15, 220);
 
-  // Sun / Moon directional key light with tight crisp shadow frustum around cabin & clearing
-  const sunLight = new DirectionalLight(0xf5e5c8, 1.5);
-  sunLight.position.set(-18, 16, -24);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  // Single golden-hour directional sun with crisp PCFSoft shadows (2048 High / 1024 Balanced / off Lite).
+  const sunLight = new DirectionalLight(0xffb46a, 2.8);
+  sunLight.position.set(22, 11.5, -22);
+  sunLight.castShadow = activeQuality.shadowMapEnabled;
+  const initShadowSize = Math.max(512, activeQuality.shadowMapSize || 1024);
+  sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
   sunLight.shadow.camera.near = 2;
-  sunLight.shadow.camera.far = 96;
-  sunLight.shadow.camera.left = -34;
-  sunLight.shadow.camera.right = 34;
-  sunLight.shadow.camera.top = 30;
-  sunLight.shadow.camera.bottom = -28;
+  sunLight.shadow.camera.far = 92;
+  sunLight.shadow.camera.left = -28;
+  sunLight.shadow.camera.right = 28;
+  sunLight.shadow.camera.top = 24;
+  sunLight.shadow.camera.bottom = -20;
   sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.normalBias = 0.032;
   scene.add(sunLight);
 
-  const hemiLight = new HemisphereLight(0xbfd0da, 0x3c463d, 1.0);
+  // Soft ambient bounce before HDRI finishes loading (toned down once IBL attaches).
+  const hemiLight = new HemisphereLight(0xc8ad94, 0x2d241d, 0.68);
   scene.add(hemiLight);
 
-  // High-threshold subtle bloom so ONLY porch lantern, ajar door wedge, windows & fireflies glow!
-  let composer: EffectComposer | null = null;
-  let bloomPass: UnrealBloomPass | null = null;
-
-  if (enableBloom) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new Vector2(width, height), 0.24, 0.44, 0.91);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
+  // Lazily allocate EffectComposer + N8AOPass only when a tier requires post-processing.
+  let composerHandle: CinematicComposerHandle | null = null;
+  const ensureComposer = (): CinematicComposerHandle => {
+    if (composerHandle) return composerHandle;
+    const cw = Math.max(1, window.innerWidth);
+    const ch = Math.max(1, window.innerHeight);
+    composerHandle = createCinematicComposer(renderer, scene, camera, cw, ch, {
+      qualityMode: 'Low',
+      aoSamples: 8,
+      denoiseSamples: 4,
+      denoiseRadius: 12,
+      halfRes: true,
+      transparencyAware: false,
+      gammaCorrection: false,
+      aoRadius: 1.5,
+      distanceFalloff: 1.15,
+      aoIntensity: 1.75,
+      bloomThreshold: 0.96,
+      bloomStrength: enableBloom ? 0.22 : 0.0,
+      bloomRadius: 0.42,
+      bloomResolutionScale: 0.5,
+    });
+    return composerHandle;
+  };
+  if (activeQuality.useComposer) {
+    const ch = ensureComposer();
+    ch.setN8aoEnabled(activeQuality.useN8ao);
+    ch.setBloomEnabled(enableBloom && activeQuality.useBloom);
   }
 
+  const envRenderTargets = new Map<MoodPresetId, WebGLRenderTarget>();
+  let hdriActive = false;
+  let activeEnvId: MoodPresetId | null = null;
+  let envIntensityScale = 1.0;
+  let exposureScale = 1.0;
+
+  // Pre-bake all 3x 1K HDRIs once via one shared PMREMGenerator and immediately dispose raw textures.
+  const loadEnvironmentHDRIs = async (): Promise<number> => {
+    const pmrem = new PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const rgbeLoader = new RGBELoader();
+
+    try {
+      const results = await Promise.all(
+        MOOD_PRESET_ORDER.map(async (id) => {
+          const preset = MOOD_PRESETS[id];
+          try {
+            const hdrTexture = await rgbeLoader.loadAsync(preset.hdriUrl);
+            hdrTexture.mapping = EquirectangularReflectionMapping;
+            const rt = pmrem.fromEquirectangular(hdrTexture);
+            hdrTexture.dispose();
+            return { id, rt };
+          } catch (err) {
+            console.warn(`[renderer] Failed to load HDRI for ${id} (${preset.hdriUrl}).`, err);
+            return { id, rt: null };
+          }
+        })
+      );
+
+      for (const { id, rt } of results) {
+        if (!rt) continue;
+        const prev = envRenderTargets.get(id);
+        if (prev) prev.dispose();
+        envRenderTargets.set(id, rt);
+      }
+
+      hdriActive = envRenderTargets.size > 0;
+      if (hdriActive) {
+        const initial: MoodPresetId = envRenderTargets.has(DEFAULT_MOOD_PRESET_ID)
+          ? DEFAULT_MOOD_PRESET_ID
+          : (envRenderTargets.keys().next().value as MoodPresetId);
+        setEnvironmentPreset(initial, 1.0);
+        hemiLight.intensity = 0.26;
+      }
+      return envRenderTargets.size;
+    } finally {
+      pmrem.dispose();
+    }
+  };
+
+  const setEnvironmentPreset = (id: MoodPresetId, scale = 1.0) => {
+    envIntensityScale = scale;
+    const rt = envRenderTargets.get(id);
+    if (rt) {
+      if (activeEnvId !== id || scene.environment !== rt.texture) {
+        scene.environment = rt.texture;
+        activeEnvId = id;
+      }
+      const preset = MOOD_PRESETS[id];
+      scene.environmentRotation.set(0, preset.envRotationY, 0);
+      scene.environmentIntensity = preset.envIntensity * envIntensityScale;
+      hdriActive = true;
+    }
+  };
+
+  const setExposureScale = (scale: number) => {
+    exposureScale = scale;
+  };
+
+  let lastSunKey = '';
+  let activeZone: 'exterior' | 'interior' = 'exterior';
+
+  const syncAoConfigForZone = () => {
+    if (!composerHandle) return;
+    if (activeZone === 'interior') {
+      // Tighter indoor contact shadows for desk still-life, books, sofa & hearth
+      composerHandle.n8aoPass.configuration.aoRadius = 0.85;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
+      composerHandle.n8aoPass.configuration.intensity = 2.3;
+    } else {
+      // Restore wider outdoor clearing AO
+      composerHandle.n8aoPass.configuration.aoRadius = 1.6;
+      composerHandle.n8aoPass.configuration.distanceFalloff = 1.15;
+      composerHandle.n8aoPass.configuration.intensity = 1.75;
+    }
+  };
+
+  const applyTextureAnisotropy = (maxAniso: number) => {
+    const cap = Math.max(1, Math.min(maxAniso, renderer.capabilities.getMaxAnisotropy()));
+    const seen = new Set<object>();
+    scene.traverse((obj) => {
+      const mesh = obj as { material?: unknown };
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of mats) {
+        if (!m || typeof m !== 'object') continue;
+        const rec = m as Record<string, unknown>;
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'bumpMap']) {
+          const tex = rec[key] as { isTexture?: boolean; anisotropy?: number; needsUpdate?: boolean } | null | undefined;
+          if (tex && tex.isTexture && !seen.has(tex)) {
+            seen.add(tex);
+            if (tex.anisotropy !== cap) {
+              tex.anisotropy = cap;
+              tex.needsUpdate = true;
+            }
+          }
+        }
+      }
+    });
+  };
+
+  const setZone = (zone: 'exterior' | 'interior') => {
+    if (activeZone === zone) return;
+    activeZone = zone;
+    syncAoConfigForZone();
+    if (zone === 'interior') {
+      sunLight.shadow.camera.left = -7.5;
+      sunLight.shadow.camera.right = 7.5;
+      sunLight.shadow.camera.top = 6;
+      sunLight.shadow.camera.bottom = -6;
+      sunLight.shadow.camera.near = 1;
+      sunLight.shadow.camera.far = 26;
+    } else {
+      sunLight.shadow.camera.left = -28;
+      sunLight.shadow.camera.right = 28;
+      sunLight.shadow.camera.top = 24;
+      sunLight.shadow.camera.bottom = -20;
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 92;
+    }
+    sunLight.shadow.camera.updateProjectionMatrix();
+    // Static single shadow bake on zone switch
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = activeQuality.shadowMapEnabled;
+  };
+
+  const setQuality = (cfg: QualityTierConfig) => {
+    activeQuality = cfg;
+    const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), false);
+
+    if (cfg.useComposer) {
+      const ch = ensureComposer();
+      ch.setN8aoEnabled(cfg.useN8ao);
+      ch.setBloomEnabled(enableBloom && cfg.useBloom);
+      syncAoConfigForZone();
+      ch.resize(window.innerWidth, window.innerHeight);
+    }
+
+    renderer.shadowMap.enabled = cfg.shadowMapEnabled;
+    sunLight.castShadow = cfg.shadowMapEnabled;
+    if (cfg.shadowMapEnabled && cfg.shadowMapSize > 0) {
+      if (sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
+        sunLight.shadow.map?.dispose();
+        sunLight.shadow.map = null;
+        sunLight.shadow.mapSize.set(cfg.shadowMapSize, cfg.shadowMapSize);
+      }
+      renderer.shadowMap.needsUpdate = true;
+    }
+    applyTextureAnisotropy(cfg.maxAnisotropy);
+  };
+
+  const requestShadowUpdate = () => {
+    if (activeQuality.shadowMapEnabled) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+  };
+
   const applyMood = (mood: MoodState, fogScale: number) => {
+    if (activeZone === 'interior') {
+      // Warm soft studio ambient haze indoors (never washes out timber walls)
+      fog.color.setRGB(
+        mood.fogColor.r * 0.25 + 0.05,
+        mood.fogColor.g * 0.22 + 0.04,
+        mood.fogColor.b * 0.24 + 0.05
+      );
+      fog.density = 0.008;
+      scene.background = fog.color;
+      // Soft window key streaming in from East window (+X) without harsh glare hotspot
+      sunLight.position.set(11.5, 4.4, 1.4);
+      sunLight.color.setRGB(
+        mood.sunColor.r * 0.9 + 0.1,
+        mood.sunColor.g * 0.88 + 0.1,
+        mood.sunColor.b * 0.85 + 0.1
+      );
+      sunLight.intensity = hdriActive ? 0.52 + mood.sunIntensity * 0.22 : 0.55;
+      hemiLight.intensity = 0.22;
+      if (activeEnvId) {
+        scene.environmentIntensity = Math.min(0.45, MOOD_PRESETS[activeEnvId].envIntensity * 0.52) * envIntensityScale;
+      }
+      renderer.toneMappingExposure =
+        Math.max(1.06, mood.exposure) * exposureScale * activeQuality.exposureBoost;
+      if (enableBloom && composerHandle && activeQuality.useBloom) {
+        composerHandle.bloomPass.strength = 0.18;
+      }
+      return;
+    }
+
     fog.color.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
     fog.density = mood.fogDensity * fogScale;
     scene.background = fog.color;
 
-    sunLight.position.set(mood.sunDir[0] * 32, Math.max(4, mood.sunDir[1] * 34), mood.sunDir[2] * 32);
+    const sx = mood.sunDir[0] * 32;
+    const sy = Math.max(8, mood.sunDir[1] * 36);
+    const sz = mood.sunDir[2] * 32;
+    sunLight.position.set(sx, sy, sz);
     sunLight.color.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
-    sunLight.intensity = mood.sunIntensity;
+    sunLight.intensity = hdriActive ? mood.sunIntensity * 1.18 : mood.sunIntensity;
 
     hemiLight.color.setRGB(mood.hemiSky.r, mood.hemiSky.g, mood.hemiSky.b);
     hemiLight.groundColor.setRGB(mood.hemiGround.r, mood.hemiGround.g, mood.hemiGround.b);
-    hemiLight.intensity = mood.hemiIntensity;
+    hemiLight.intensity = hdriActive ? mood.hemiIntensity * 0.34 : mood.hemiIntensity;
 
-    renderer.toneMappingExposure = mood.exposure;
-    if (bloomPass) {
-      bloomPass.strength = 0.2 + mood.lanternIntensity * 0.055;
+    if (activeEnvId) {
+      scene.environmentIntensity = MOOD_PRESETS[activeEnvId].envIntensity * envIntensityScale;
     }
+
+    renderer.toneMappingExposure = mood.exposure * exposureScale * activeQuality.exposureBoost;
+    if (enableBloom && composerHandle && activeQuality.useBloom) {
+      composerHandle.bloomPass.strength = 0.18 + Math.min(0.14, mood.lanternIntensity * 0.036);
+    }
+
+    const sunKey = `${sx.toFixed(1)},${sy.toFixed(1)},${sz.toFixed(1)}`;
+    if (!lastSunKey) lastSunKey = sunKey;
   };
 
   const resize = (w: number, h: number) => {
@@ -117,21 +376,73 @@ export function createSceneRenderer(
     const safeH = Math.max(1, h);
     camera.aspect = safeW / safeH;
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
     renderer.setSize(safeW, safeH, false);
-    if (composer) composer.setSize(safeW, safeH);
-    if (bloomPass) bloomPass.setSize(safeW, safeH);
+    composerHandle?.resize(safeW, safeH);
   };
 
-  const render = () => {
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
+  let lastSceneDrawCalls = 0;
+  let lastSceneTriangles = 0;
+  let frameMaxCalls = 0;
+  let frameMaxTriangles = 0;
+
+  // Track peak draw calls & triangles across N8AOPass scene renders (ignoring transparency/fullscreen passes).
+  const origRender = renderer.render.bind(renderer);
+  renderer.render = ((s, c) => {
+    origRender(s, c);
+    if (s === scene) {
+      if (renderer.info.render.triangles > frameMaxTriangles) {
+        frameMaxTriangles = renderer.info.render.triangles;
+        frameMaxCalls = renderer.info.render.calls;
+      }
+    }
+  }) as typeof renderer.render;
+
+  const render = (dt = 0.016) => {
+    frameMaxCalls = 0;
+    frameMaxTriangles = 0;
+    if (activeQuality.useComposer && composerHandle) {
+      composerHandle.render(dt);
+    } else {
+      origRender(scene, camera);
+      frameMaxCalls = renderer.info.render.calls;
+      frameMaxTriangles = renderer.info.render.triangles;
+    }
+    if (frameMaxTriangles > 0) {
+      lastSceneDrawCalls = frameMaxCalls;
+      lastSceneTriangles = frameMaxTriangles;
+    }
   };
+
+  const getStats = (): RenderStats => ({
+    drawCalls: lastSceneDrawCalls,
+    triangles: lastSceneTriangles,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+  });
 
   const dispose = () => {
-    if (composer) composer.dispose();
+    renderer.render = origRender;
+    composerHandle?.dispose();
+    for (const rt of envRenderTargets.values()) rt.dispose();
+    envRenderTargets.clear();
     renderer.dispose();
   };
 
-  return { renderer, scene, camera, applyMood, resize, render, dispose };
+  return {
+    renderer,
+    scene,
+    camera,
+    loadEnvironmentHDRIs,
+    setEnvironmentPreset,
+    setExposureScale,
+    setZone,
+    setQuality,
+    requestShadowUpdate,
+    applyMood,
+    resize,
+    render,
+    getStats,
+    dispose,
+  };
 }

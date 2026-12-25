@@ -1,9 +1,8 @@
 /**
  * ─────────────────────────────────────────────────────────────────────
  *  EDIT THIS ONE FILE to personalize your entire portfolio!
- *  Swap in your real name, university, bio, projects, links, and email.
- *  Fields marked `plateImage` / `cabinModelUrl` double as Option 3
- *  upgrade seams (custom generated plates or a Blender `.glb` cabin).
+ *  Populated with Ayush's verified resume, live Vercel snapshots,
+ *  and public GitHub repository URLs.
  * ─────────────────────────────────────────────────────────────────────
  */
 
@@ -38,9 +37,11 @@ export interface ProjectItem {
   };
   tradeoffs: string;
   metrics: ProjectMetric[];
-  /** Option 3 upgrade slot: high-res plate artwork path under public/ */
+  /** High-res website snapshot or artwork path under public/ */
   plateImage: string;
   plateAlt: string;
+  /** Optional unfiltered proof / hackathon photos displayed inside ProjectDrawer. */
+  gallery?: Array<{ imageUrl: string; alt: string; caption: string }>;
   accentHex: string;
   links: {
     live?: string;
@@ -72,6 +73,7 @@ export interface PortfolioConfig {
     coordinates: string;
     availability: string;
     email: string;
+    resumeUrl: string | null;
     socials: SocialLink[];
   };
   hero: {
@@ -96,10 +98,6 @@ export interface PortfolioConfig {
     note: string;
   };
   sceneOptions: {
-    /**
-     * Option 3 upgrade slot: drop a Draco/Meshopt `.glb` cabin under `public/models/`
-     * and set e.g. `./models/cabin.glb` to swap out the procedural cabin seamlessly.
-     */
     cabinModelUrl?: string;
     enableBloom: boolean;
     enableFilmGrain: boolean;
@@ -109,239 +107,265 @@ export interface PortfolioConfig {
 
 export const PORTFOLIO: PortfolioConfig = {
   owner: {
-    name: 'Your Name',
-    wordmark: 'Your Name',
-    monogram: 'YN',
-    role: 'CS Student & Creative Developer',
-    school: 'B.Tech / B.S. Computer Science · Class of 2027',
-    location: 'India · IST (UTC+5:30)',
-    coordinates: '45.5152° N · 122.6784° W',
-    availability: 'Open for Summer 2027 Internships',
-    email: 'hello@yourdomain.dev',
+    name: 'Ayush',
+    wordmark: 'Ayush',
+    monogram: 'AY',
+    role: 'AI-Assisted Product Builder & CS Student',
+    school: 'B.Tech CSE (2nd Year) · Geethanjali College of Engineering and Technology',
+    location: 'Hyderabad, Telangana, India',
+    coordinates: '17.3850° N · 78.4867° E',
+    availability: 'Open for Internships & AI Evaluation Roles',
+    email: 'ayushchill01@gmail.com',
+    resumeUrl: '/resume.pdf',
     socials: [
-      { label: 'GitHub', href: 'https://github.com/yourusername', handle: '@yourusername' },
-      { label: 'LinkedIn', href: 'https://linkedin.com/in/yourusername', handle: '/in/yourusername' },
-      { label: 'X / Twitter', href: 'https://x.com/yourusername', handle: '@yourusername' },
-      { label: 'Resume', href: '#contact', handle: 'PDF · Request' },
+      { label: 'GitHub', href: 'https://github.com/ayush834-git', handle: '@ayush834-git' },
+      { label: 'LinkedIn', href: 'https://linkedin.com/in/ayush-singh-214030380', handle: 'ayush-singh' },
+      { label: 'Resume', href: '/resume.pdf', handle: 'PDF · Download' },
     ],
   },
   hero: {
-    eyebrow: '01 / APPROACH · CS STUDENT & CREATIVE DEV',
+    eyebrow: '01 / APPROACH · CS STUDENT & PRODUCT BUILDER',
     headlinePrefix: 'Systems built with',
     headlineItalic: 'quiet craft.',
     subline:
-      'Exploring the seam between low-level computer science, real-time graphics, and tactile interfaces that feel calm to use.',
+      'Second-year CS student shipping AI-assisted web products end-to-end — owning product scope, algorithm specs, prompt contracts, visual QA, and live deployment.',
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',
     heading: 'Engineering beneath the surface, warmth at the edge.',
     paragraphs: [
-      'I am a computer science student who likes knowing how the whole stack breathes—from cache-friendly data layouts and GLSL fragment shaders to how typography catches light across a screen.',
-      'This clearing is a working notebook of sample builds you can replace right inside src/config/portfolio.ts. Swap in your own story, repos, and case studies while the world stays intact.',
+      'I build and ship AI-assisted software products across independent and hackathon builds — directing Claude Code, Codex, Gemini, and ChatGPT without hand-coding production boilerplate.',
+      'I own the decision-making layer end-to-end: product scoping, relational schemas, structured JSON output contracts, API integration, debugging by diagnosis, and live polish.',
     ],
     highlights: [
-      { label: 'Focus', value: 'Systems · Graphics · Interactive Web' },
-      { label: 'Core Stack', value: 'C++, Rust, TypeScript, Three.js, GLSL' },
-      { label: 'Currently', value: 'Real-time rendering & distributed logs' },
-      { label: 'Mode', value: 'Sample copy · 1-file editable config' },
+      { label: 'Focus', value: 'Product Spec · AI Direction · QA' },
+      { label: 'Core Stack', value: 'Next.js, TypeScript, Supabase, Groq/LLaMA' },
+      { label: 'Shipped', value: '6+ Live Web Apps & Hackathon Builds' },
+      { label: 'Recognition', value: '3rd Place Invenza 2026 · SIH Internal' },
     ],
   },
   projects: [
     {
-      id: 'northline',
+      id: 'vaaniledger',
       index: '01',
-      title: 'Northline',
-      subtitle: 'Real-Time Terrain & Contour Shader Engine',
+      title: 'VaaniLedger',
+      subtitle: 'Voice-First Multilingual Expense Tracker',
       year: '2026',
-      role: 'Solo Author · Sample Project',
-      category: 'Graphics / WebGL',
-      stack: ['TypeScript', 'Three.js', 'GLSL', 'Web Workers'],
+      role: 'Team Project (Team Velora) · Product Direction & Architecture',
+      category: 'AI Finance / Voice',
+      stack: ['Next.js', 'TypeScript', 'Supabase', 'Groq / LLaMA', 'Zod'],
       summary:
-        'A heightmap streaming engine that renders stepped elevation contours, atmospheric scattering, and LOD terrain chunks at a locked 60 FPS inside the browser.',
+        'Built as a team project (Team Velora) within 2 hours and polished over 3 hours — securing 3rd position at Invenza\'26 (GCET Hyderabad, Mar 5–7, 2026). A voice-first multilingual expense tracker supporting English, Hindi, Telugu, and Tamil, turning natural speech or text into validated ledger entries, budgets, recurring items, and PDF/CSV exports.',
       problem:
-        'Dense topographic meshes stalled main-thread uploads and broke frame pacing whenever the camera moved swiftly across ridgelines.',
+        'Small-business owners and everyday earners lose track of daily cash flow when accounting apps force manual English-only form filling.',
       architecture:
-        'Split terrain synthesis into a ring-buffered worker pool generating quantized heightfields and vertex normals off-thread, feeding a shared custom ShaderMaterial with distance-based morphing between LOD tiers.',
+        'Structured a voice-to-Zod-validated transaction pipeline backed by Supabase and Groq/LLaMA, pairing instant natural-language extraction with budgets, recurring entries, and guest preview mode.',
       optimization: {
-        heading: 'Zero-Allocation Chunk Morphing',
-        note: 'Vertex heights blend continuously toward the coarser ring before swap, eliminating T-junction cracks and popping without duplicate geometry uploads.',
-        language: 'glsl',
-        snippet: `float morph = smoothstep(uMorphStart, uMorphEnd, distToCam);
-vec2 snapped = floor(worldXZ / uCoarseStep) * uCoarseStep;
-float h = mix(sampleHeight(worldXZ), sampleHeight(snapped), morph);`,
+        heading: 'Schema-First Extraction Contract',
+        note: 'LLM outputs are constrained against strict Zod schemas before touching the ledger so malformed phrases fail safely instead of corrupting totals.',
+        language: 'txt',
+        snippet: `Voice / Text Input (EN · HI · TE · TA)
+  -> Groq / LLaMA structured extraction
+  -> Zod validation gate (amount, type, category)
+  -> Supabase ledger + PDF/CSV export`,
       },
       tradeoffs:
-        'Chose quantized 16-bit height textures over raw float buffers to cut GPU bandwidth in half, trading sub-centimeter vertical precision at extreme zoom.',
+        'Prioritized fast guest exploration with sample state and strict schema rejection over free-form conversational replies to keep financial entries predictable.',
       metrics: [
-        { label: 'Frame Budget', value: '6.4 ms' },
-        { label: 'Triangles', value: '1.2M / frame' },
-        { label: 'Bundle Size', value: '48 KB gz' },
+        { label: 'Invenza 2026', value: '3rd (₹10k)' },
+        { label: 'Build Time', value: '2h + 3h Polish' },
+        { label: 'Languages', value: '4 (EN/HI/TE/TA)' },
       ],
-      plateImage: './assets/plates/plate-01-northline.jpg',
-      plateAlt: 'Stepped pale cedar and sage-slate topographic mountain contour sculpture in soft golden mist',
-      accentHex: '#a97d52',
+      plateImage: '/projects/vaaniledger.webp',
+      plateAlt: 'VaaniLedger Bol ke Hisaab voice-first multilingual expense tracker interface',
+      gallery: [
+        {
+          imageUrl: '/gallery/invenza-team-photo.jpg',
+          alt: 'Team Velora holding the Invenza 2026 3rd position Certificate of Merit',
+          caption: 'Team Velora with Certificate of Merit (3rd Position)',
+        },
+        {
+          imageUrl: '/gallery/invenza-stage-award.jpg',
+          alt: 'Team Velora receiving the Invenza 2026 award on stage at GCET Hyderabad',
+          caption: 'On-stage award presentation · Invenza\'26',
+        },
+        {
+          imageUrl: '/gallery/invenza-cert-merit.jpg',
+          alt: 'Invenza 2026 Certificate of Merit — Team Velora, 3rd position',
+          caption: 'Certificate of Merit · 3rd Position (Mar 5–7, 2026)',
+        },
+        {
+          imageUrl: '/gallery/invenza-cert-ayush.jpg',
+          alt: 'Invenza 2026 Certificate of Participation — Ayush Singh',
+          caption: 'Certificate of Participation · Ayush Singh',
+        },
+      ],
+      accentHex: '#f16c2c',
       links: {
-        live: 'https://example.com/northline',
-        source: 'https://github.com/yourusername/northline',
+        live: 'https://vaaniledger.vercel.app',
+        source: 'https://github.com/ayush834-git/vaaniledger',
       },
     },
     {
-      id: 'hearth-os',
+      id: 'preroll',
       index: '02',
-      title: 'HearthOS',
-      subtitle: 'Local-First Terminal & Window Workspace',
+      title: 'Preroll',
+      subtitle: 'AI Film Pre-Production Document Generator',
       year: '2026',
-      role: 'Systems & UI · Sample Project',
-      category: 'Systems / Tooling',
-      stack: ['Rust', 'WebAssembly', 'Canvas 2D', 'SQLite'],
+      role: 'Product Scoping & Prompt Contracts',
+      category: 'Gen AI / Film Tooling',
+      stack: ['TypeScript', 'Next.js', 'Structured Prompts', 'PDF Export'],
       summary:
-        'A keyboard-native split workspace unifying note buffers, command palettes, and live log streams with zero cloud dependency and sub-frame input latency.',
+        'An AI-powered film pre-production workspace that turns a single creative prompt into 6 structured production document types with persistent version history, side-by-side diff, and PDF export.',
       problem:
-        'Electron-heavy dev tools traded hundreds of megabytes of memory for sluggish split-pane resizing and unpredictable keystroke jitter.',
+        'Early-stage filmmakers spend days formatting inconsistent scripts, call sheets, and breakdown docs while losing track of edits across iterations.',
       architecture:
-        'Modeled panes as an immutable binary space partition (BSP) tree compiled in Rust, persisting workspace snapshots into a local write-ahead SQLite file while rendering crisp glyph runs onto a single composited surface.',
+        'Defined strict output-contract prompts constraining LLM generation to 6 structured pre-production formats, persisted across 210+ deployments with version diffing and exportable PDF sheets.',
       optimization: {
-        heading: 'Dirty-Rect Glyph Caching',
-        note: 'Only mutated terminal rows re-rasterize onto the atlas, letting idle panes stay near zero CPU while preserving smooth resize animations.',
-        language: 'rust',
-        snippet: `for (row_idx, row) in buf.dirty_rows() {
-    let slot = atlas.alloc_or_reuse(row_idx, row.hash());
-    if slot.stale { rasterizer.draw(row, slot.rect); }
-}`,
+        heading: 'Output-Contract Document Pipeline',
+        note: 'Fixed JSON schemas separate creative writing generation from document layout rendering, enabling reliable diffs between revisions.',
+        language: 'txt',
+        snippet: `Single Creative Prompt
+  -> Fixed Output-Contract Prompt (6 doc schemas)
+  -> Persistent Version History & Side-by-Side Diff
+  -> Clean Printable PDF Export`,
       },
       tradeoffs:
-        'Skipped full CSS layout flex flexibility in favor of deterministic BSP math—harder to theme arbitrarily, dramatically faster under heavy live log output.',
+        'Constrained document shapes tightly to keep side-by-side version diffs reliable and clean instead of allowing arbitrary unbounded markdown blocks.',
       metrics: [
-        { label: 'Cold Boot', value: '38 ms' },
-        { label: 'Idle RAM', value: '24 MB' },
-        { label: 'Key-to-Photon', value: '3.1 ms' },
+        { label: 'Gen AI Hackathon', value: 'Top-30' },
+        { label: 'Deployments', value: '210+' },
+        { label: 'Doc Formats', value: '6 Structured' },
       ],
-      plateImage: './assets/plates/plate-02-hearth.jpg',
-      plateAlt: 'Dark walnut studio desk and warm brass lamp beside a rain-speckled twilight cabin window overlooking pines',
-      accentHex: '#e89c45',
+      plateImage: '/projects/preroll.webp',
+      plateAlt: 'Preroll AI film pre-production workspace hero screen',
+      accentHex: '#d5b66c',
       links: {
-        live: 'https://example.com/hearth-os',
-        source: 'https://github.com/yourusername/hearth-os',
+        live: 'https://preroll-zciu.vercel.app',
+        source: 'https://github.com/ayush834-git/preroll',
       },
     },
     {
-      id: 'timber-db',
+      id: 'velora',
       index: '03',
-      title: 'Timber DB',
-      subtitle: 'Embedded Append-Only LSM Storage Engine',
-      year: '2025',
-      role: 'Core Engineering · Sample Project',
-      category: 'Databases / C++',
-      stack: ['C++20', 'mmap', 'Bloom Filters', 'Catch2'],
+      title: 'Velora',
+      subtitle: 'Ritual-Driven AI Movie Discovery App',
+      year: '2026',
+      role: 'Frontend Lead · TechSynapse 2026',
+      category: 'AI Discovery / UX',
+      stack: ['TypeScript', 'TMDB', 'LLM Fallbacks', 'Vercel'],
       summary:
-        'A compact key-value storage engine built from scratch implementing a WAL, skiplist memtable, leveled SSTable compaction, and crash-recovery replay.',
+        'Velora reframes movie discovery as a ritual rather than a search engine. Spin once, and a weighted algorithm surfaces one film chosen for the moment with an AI-written reason why.',
       problem:
-        'Needed to deeply understand write amplification, durable crash recovery, and read tail-latency trade-offs beyond textbook diagrams.',
+        'Endless grids and generic ranking algorithms cause decision fatigue when viewers simply want one thoughtful film recommendation.',
       architecture:
-        'Writes land sequentially in a CRC32-checksummed write-ahead log and in-memory skiplist. Flushed SSTables store prefix-compressed blocks with sparse fence pointers and per-table Bloom filters.',
+        'Specified a weighted-random selection model balancing quality, cultural resonance, and obscurity, paired with graceful LLM fallback templates and log-verified build/lint pipelines.',
       optimization: {
-        heading: 'Prefix-Compressed Fence Pointers',
-        note: 'Combining Bloom filters with in-memory block boundary keys avoids disk seeks on missing keys and cuts random-read syscalls dramatically.',
-        language: 'cpp',
-        snippet: `if (!table.bloom.may_contain(key)) continue;
-const auto block_idx = upper_bound_fence(table.fences, key);
-return scan_prefix_block(table.read_block(block_idx), key);`,
+        heading: 'Graceful Template Fallbacks',
+        note: 'When LLM rationale calls time out or rate-limit, deterministic fallback templates preserve the ritual reveal flow without blank error states.',
+        language: 'txt',
+        snippet: `Filter / Mood Context
+  -> Weighted-random pick (quality · resonance · obscurity)
+  -> AI rationale call (graceful template fallback)
+  -> Single-film ritual reveal & watchlist`,
       },
       tradeoffs:
-        'Prioritized sequential write throughput and simplicity via single-threaded background compaction, accepting brief p99 spikes under sustained overwrites.',
+        'Replaced high-density catalog browsing on the landing ritual with focused single-pick pacing to cut choice paralysis.',
       metrics: [
-        { label: 'Seq Write', value: '410k ops/s' },
-        { label: 'Read Miss', value: '< 1.8% disk' },
-        { label: 'Recovery', value: '100% WAL pass' },
+        { label: 'TechSynapse 2026', value: 'Frontend Lead' },
+        { label: 'Selection', value: 'Weighted-Random' },
+        { label: 'Resilience', value: 'LLM Fallbacks' },
       ],
-      plateImage: './assets/plates/plate-03-timber.jpg',
-      plateAlt: 'Interlocking smoked cedar, honed basalt stone, and brushed brass horizontal strata sculpture under golden light',
-      accentHex: '#c9a26b',
+      plateImage: '/projects/velora.webp',
+      plateAlt: 'Velora editorial golden landing page — Today, fate chooses your film',
+      accentHex: '#c8a852',
       links: {
-        source: 'https://github.com/yourusername/timber-db',
+        live: 'https://velora-web-pink.vercel.app',
+        source: 'https://github.com/ayush834-git/velora',
       },
     },
     {
-      id: 'solstice',
+      id: 'agriflow',
       index: '04',
-      title: 'Solstice',
-      subtitle: 'Atmospheric Scattering & Fluid Reflection Lab',
-      year: '2025',
-      role: 'Creative Coding · Sample Project',
-      category: 'Shaders / WebGPU',
-      stack: ['WebGPU', 'WGSL', 'TypeScript', 'Vite'],
+      title: 'AgriFlow',
+      subtitle: 'Agricultural Market Intelligence Platform',
+      year: '2026',
+      role: 'System Spec & Webhook Setup',
+      category: 'AgriTech / Data',
+      stack: ['TypeScript', 'Twilio', 'Relational SQL', 'Vercel'],
       summary:
-        'An interactive alpine twilight sandbox pairing physically inspired Rayleigh/Mie sky scattering with planar mirror reflections and drifting height-fog layers.',
+        'A market intelligence platform helping farmers know what crops are worth and where to sell before spoilage — spanning mandi comparison, trader warehouses, and multilingual WhatsApp/SMS/Voice queries.',
       problem:
-        'Static skyboxes freeze mood and disconnect water reflections whenever sun elevation or fog hue shifts dynamically.',
+        'Farmers often sell perishable crops locally at far lower prices because timely cross-market pricing and spoilage windows are hard to access in regional languages.',
       architecture:
-        'Evaluates single-scattering sky LUTs once whenever sun elevation changes, reuses the live sky color inside Fresnel-weighted planar water reflections, and warps ground mist with animated domain-warped FBM.',
+        'Directed crop-spoilage decay modeling across a 10-table relational schema, connected to Twilio WhatsApp, SMS, and Voice webhooks routed via ngrok for live multilingual market replies.',
       optimization: {
-        heading: 'Dirty-Flagged Sky LUT Precompute',
-        note: 'Caching optical depth into a tiny 128×64 lookup table makes continuous dawn-to-night blending nearly free on integrated laptop GPUs.',
-        language: 'wgsl',
-        snippet: `let sunCos = dot(rayDir, sunDir);
-let mie = phaseHG(sunCos, 0.76) * uSunGlow;
-let sky = textureSampleLevel(skyLut, samp, lutUV(rayDir.y, sunDir.y), 0.0);`,
+        heading: 'Spoilage-Aware Market Routing',
+        note: 'Pairing regional price spreads with decay estimates prioritizes markets where net profit stays positive after transit time.',
+        language: 'txt',
+        snippet: `Regional Query (WhatsApp / SMS / Voice via Twilio)
+  -> 10-table relational mandi & warehouse schema
+  -> Crop-spoilage decay & net margin estimate
+  -> Instant reply in farmer's preferred language`,
       },
       tradeoffs:
-        'Omits multi-bounce volumetric cloud raymarching to remain silky smooth at high DPR on student laptops and mobile GPUs.',
+        'Modeled explicit spoilage decay curves and structured webhook routing instead of open-ended chat responses to keep price guidance actionable.',
       metrics: [
-        { label: 'Sky Pass', value: '0.28 ms' },
-        { label: 'LUT Size', value: '128 × 64 px' },
-        { label: 'FPS (1440p)', value: '120 FPS' },
+        { label: 'SIH Internal', value: 'PS 26132' },
+        { label: 'Schema', value: '10 Tables' },
+        { label: 'Channels', value: 'WA · SMS · Voice' },
       ],
-      plateImage: './assets/plates/plate-04-solstice.jpg',
-      plateAlt: 'Mirror-still alpine forest lake reflecting layered misty pine ridges at golden hour to twilight',
-      accentHex: '#dfa368',
+      plateImage: '/projects/agriflow.webp',
+      plateAlt: 'AgriFlow agricultural market intelligence platform landing screen',
+      accentHex: '#1f8f54',
       links: {
-        live: 'https://example.com/solstice',
-        source: 'https://github.com/yourusername/solstice',
+        live: 'https://agriflowv1.vercel.app',
+        source: 'https://github.com/ayush834-git/agriflow',
       },
     },
   ],
   capabilities: [
     {
       index: '01',
-      title: 'Systems & Core CS',
-      description: 'Memory-conscious engines, concurrency, storage internals, algorithms, and clean profiling.',
-      tools: ['C++20', 'Rust', 'Python', 'Linux', 'SQLite'],
+      title: 'AI-Directed Development',
+      description: 'Structured prompts, fixed JSON output contracts, and clear UX/performance budgets steering LLM coding agents from concept to live deployment.',
+      tools: ['Claude Code', 'Codex', 'Gemini', 'ChatGPT', 'Vercel'],
     },
     {
       index: '02',
-      title: 'Real-Time 3D & Shaders',
-      description: 'Custom GLSL/WGSL pipelines, procedural geometry, atmosphere models, and scroll-choreographed cameras.',
-      tools: ['Three.js', 'WebGL2', 'GLSL', 'WebGPU', 'Blender'],
+      title: 'AI Output Evaluation & QA',
+      description: 'Auditing AI-generated outputs for visual, functional, and frame-rate defects; diagnosing root causes until verified live across desktop and mobile.',
+      tools: ['Visual QA', 'FPS Profiling', 'Chrome DevTools', 'Build Logs'],
     },
     {
       index: '03',
-      title: 'Editorial Web & Motion',
-      description: 'Accessible, responsive interfaces pairing typographic rigor with weighted inertia and micro-interactions.',
-      tools: ['TypeScript', 'Vite', 'GSAP', 'Lenis', 'React'],
+      title: 'Product Spec & API Infra',
+      description: 'Scoping features, relational schemas, algorithm logic, and connecting real-world APIs and webhooks cleanly.',
+      tools: ['Supabase', 'Prisma', 'Twilio', 'Groq / LLaMA', 'Ollama / MCP'],
     },
   ],
   process: [
     {
-      phase: 'I · Model',
-      title: 'Understand the constraint',
-      detail: 'Start from memory layout, frame budget, and user intent before reaching for abstractions or libraries.',
+      phase: 'I · Scope',
+      title: 'Define constraints & contracts',
+      detail: 'Map user goals, schemas, algorithms, and output contracts before generating implementation slices.',
     },
     {
-      phase: 'II · Build',
-      title: 'Prototype in thin slices',
-      detail: 'Ship working vertical slices early—shader math, camera feel, and benchmarks verified live every pass.',
+      phase: 'II · Direct',
+      title: 'Ship thin live slices',
+      detail: 'Steer AI agents step-by-step across API wiring, UI structure, and Vercel deployments.',
     },
     {
-      phase: 'III · Polish',
-      title: 'Tune the quiet details',
-      detail: 'Dial contrast, easing curves, keyboard ergonomics, and edge cases until nothing feels accidental.',
+      phase: 'III · Verify',
+      title: 'Evaluate & refine until sharp',
+      detail: 'Test real viewports, inspect screenshots, catch defects, and iterate until every detail holds up.',
     },
   ],
   contact: {
-    eyebrow: '05 / HEARTH · CONTACT',
+    eyebrow: '02 / PORCH · CONTACT',
     headlinePrefix: 'Pull up a chair,',
     headlineItalic: 'let us build something lasting.',
-    note: 'Available for internships, research collaborations, graphics/systems projects, and thoughtful web builds.',
+    note: 'Open for internships, AI evaluation roles, hackathons, and thoughtful product collaborations.',
   },
   sceneOptions: {
     cabinModelUrl: undefined,

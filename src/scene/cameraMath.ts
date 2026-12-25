@@ -1,11 +1,26 @@
-import { CatmullRomCurve3, Vector3 } from 'three';
-import { getActiveChapter } from '../config/chapters.ts';
+import { Euler, Quaternion, Vector3 } from 'three';
+import {
+  DESK_CUT_T,
+  DOOR_THRESHOLD_OPEN_END,
+  DOOR_THRESHOLD_OPEN_START,
+  FINALE_SWAP_T,
+  GALLERY_CUT_T,
+  getActiveChapter,
+  HEARTH_CUT_T,
+  smoothstep,
+  WINDOW_SWAP_T,
+} from '../config/chapters.ts';
+import { GALLERY_ITEMS } from '../config/gallery.ts';
 
 export interface CameraPose {
   position: { x: number; y: number; z: number };
   target: { x: number; y: number; z: number };
   fov: number;
   rollDeg: number;
+  /** Optional exact quaternion orientation (used in Stop 07 slerp sky reveal to avoid gimbal lock). */
+  quaternion?: { x: number; y: number; z: number; w: number };
+  /** True when camera sits in the panoramic finale. */
+  isFinale?: boolean;
 }
 
 export interface AxisTelemetry {
@@ -15,118 +30,321 @@ export interface AxisTelemetry {
   headingDeg: number;
   progressPct: number;
   blendPulse: number;
+  cutPulse: number;
 }
 
-/**
- * 5-act camera spline around the cabin (centered at origin, porch facing +Z).
- * Evenly balanced arc spacing so every chapter anchor lands squarely on its hero frame:
- *  0.00  Act I   Dawn Approach (Z dolly along trail, cabin framed right-of-center)
- *  0.285 Act II  Morning Threshold (X track, cabin framed left, open mist right for About)
- *  0.505 Act III Golden Hour Orbit (90° switch to +X side elevation, cabin right, Work left!)
- *  0.725 Act IV  Blue Hour Canopy (Y crane above smoking chimney looking over clearing & valley)
- *  0.96  Act V   Twilight Hearth (intimate Z return, porch lantern & ajar door LEFT, Contact RIGHT!)
- */
-const CAM_POINTS = [
-  new Vector3(-1.3, 2.25, 20.6),   // I   — Dawn approach
-  new Vector3(-3.4, 2.2, 16.0),    // I→II
-  new Vector3(-5.8, 2.35, 13.0),   // II  — Morning porch X-track (entire cabin clearly visible LEFT!)
-  new Vector3(3.4, 2.65, 12.6),    // II→III
-  new Vector3(11.6, 3.1, 10.6),    // III — Wide Golden Hour corner orbit
-  new Vector3(15.6, 3.35, 4.6),    // III — 90° side elevation (firewood + side lamp + god rays!)
-  new Vector3(14.8, 6.2, -5.2),    // III→IV — Lift around chimney side
-  new Vector3(11.4, 10.8, -13.2),  // IV  — Elevated Y-axis canopy reveal over roof & valley
-  new Vector3(1.8, 5.2, 12.4),     // IV→V — Smooth swoop back across front clearing
-  new Vector3(-1.6, 2.2, 10.6),    // V   — Firmly grounded at eye level on front porch trail!
-  new Vector3(-1.8, 2.15, 9.6),    // V   — Final intimate Hearth anchor (t = 1.0)
-];
-
-const LOOK_POINTS = [
-  new Vector3(1.6, 2.8, 0.4),      // I   — Cabin slightly right, open dawn sky left
-  new Vector3(1.3, 2.6, 0.8),      // I→II
-  new Vector3(1.2, 2.35, 1.3),     // II  — Cabin framed clearly LEFT, About text over misty pines RIGHT
-  new Vector3(0.4, 2.4, 1.4),      // II→III
-  new Vector3(0.4, 2.5, 0.8),      // III — Frame corner & front porch
-  new Vector3(-1.2, 2.45, 0.2),    // III — Side wall + firewood clearly visible RIGHT of Work grid!
-  new Vector3(-0.2, 2.8, -0.4),    // III→IV
-  new Vector3(-1.8, 2.2, 2.0),     // IV  — Look diagonally across smoking chimney into valley & porch light
-  new Vector3(0.6, 2.3, 2.2),      // IV→V
-  new Vector3(1.9, 2.15, 2.1),     // V   — Cabin glowing LEFT, quiet dark pines RIGHT for Contact CTA!
-  new Vector3(2.1, 2.15, 2.0),     // V
-];
-
-const CAM_CURVE = new CatmullRomCurve3(CAM_POINTS, false, 'centripetal', 0.5);
-const LOOK_CURVE = new CatmullRomCurve3(LOOK_POINTS, false, 'centripetal', 0.5);
-
-const _pos = new Vector3();
-const _target = new Vector3();
-
-/** Base FOV progression adds subtle dolly-zoom feel across acts */
-function baseFov(t: number): number {
-  const approach = 46 - 4.5 * smoothRange(0, 0.22, t);
-  const orbitWide = 3.5 * bellCurve(0.48, 0.14, t);
-  const canopyWide = 5.5 * bellCurve(0.73, 0.13, t);
-  const hearthTight = -4.2 * smoothRange(0.84, 1.0, t);
-  return approach + orbitWide + canopyWide + hearthTight;
+function lerp(a: number, b: number, u: number): number {
+  return a + (b - a) * u;
 }
 
-/** Subtle Steadicam Dutch roll strictly during axis-switch arcs */
-function computeRollDeg(t: number): number {
-  const orbitSwitch = 1.9 * Math.sin((t - 0.36) * Math.PI * 5.0) * bellCurve(0.44, 0.08, t);
-  const craneDive = -1.6 * bellCurve(0.79, 0.08, t);
-  return orbitSwitch + craneDive;
+function lerpVec(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  u: number
+): [number, number, number] {
+  return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), lerp(a[2], b[2], u)];
 }
 
-/** Gentle mist/exposure blend pulse right at major axis transitions */
+export function easeInOutQuint(x: number): number {
+  const c = Math.max(0, Math.min(1, x));
+  return c < 0.5 ? 16 * c * c * c * c * c : 1 - Math.pow(-2 * c + 2, 5) / 2;
+}
+
+/** 0..1 physical door-open progress around porch approach. */
+export function getDoorOpenFactor(progress: number): number {
+  return smoothstep(DOOR_THRESHOLD_OPEN_START, DOOR_THRESHOLD_OPEN_END, progress);
+}
+
+/** 0..1 warm window bloom envelope centered cleanly at WINDOW_SWAP_T (0.29). */
 export function computeBlendPulse(t: number): number {
-  const p1 = bellCurve(0.39, 0.055, t) * 0.45;
-  const p2 = bellCurve(0.63, 0.055, t) * 0.55;
-  const p3 = bellCurve(0.82, 0.05, t) * 0.42;
-  return Math.max(0, Math.min(1, p1 + p2 + p3));
-}
-
-function smoothRange(a: number, b: number, x: number): number {
-  const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return u * u * (3 - 2 * u);
-}
-
-function bellCurve(center: number, width: number, x: number): number {
-  const d = (x - center) / width;
+  const d = (t - WINDOW_SWAP_T) / 0.026;
   return Math.exp(-d * d);
 }
 
+/** 0..1 subtle editorial cut fade pulse at direct-cut boundaries (0.485, 0.60, 0.74, 0.88). */
+export function computeCutPulse(t: number): number {
+  const cuts = [DESK_CUT_T, HEARTH_CUT_T, GALLERY_CUT_T, FINALE_SWAP_T];
+  let peak = 0;
+  for (const c of cuts) {
+    const d = (t - c) / 0.0085;
+    peak = Math.max(peak, Math.exp(-d * d));
+  }
+  return peak;
+}
+
+export function isInteriorProgress(progress: number): boolean {
+  return progress >= WINDOW_SWAP_T && progress < FINALE_SWAP_T;
+}
+
+export function getZoneForProgress(progress: number): 'exterior' | 'interior' {
+  return isInteriorProgress(progress) ? 'interior' : 'exterior';
+}
+
+// Precomputed Stop 07 porch-chair -> panoramic sky quaternions (zero gimbal lock)
+const FINALE_HEADING_X = 0.74;
+const FINALE_HEADING_Z = 0.67;
+const FINALE_YAW = Math.atan2(-FINALE_HEADING_X, -FINALE_HEADING_Z);
+const FINALE_PITCH_START_RAD = (-2 * Math.PI) / 180; // seated eye-level view across bonfire & mug
+const FINALE_PITCH_EAVE_RAD = (6 * Math.PI) / 180; // clearing porch eave fascia
+const FINALE_PITCH_SKY_RAD = (54 * Math.PI) / 180; // panoramic Milky Way + moon + pine rim silhouette (capped <= 64 deg)
+
+const Q_PORCH_START = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_START_RAD, FINALE_YAW, 0, 'YXZ'));
+const Q_PORCH_EAVE = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_EAVE_RAD, FINALE_YAW, 0, 'YXZ'));
+const Q_PORCH_SKY = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_SKY_RAD, FINALE_YAW, 0, 'YXZ'));
+
+const _qWork = new Quaternion();
+const _fwd = new Vector3();
+
+interface StopSegment {
+  t0: number;
+  t1: number;
+  pos0: readonly [number, number, number];
+  pos1: readonly [number, number, number];
+  look0: readonly [number, number, number];
+  look1: readonly [number, number, number];
+  fov0: number;
+  fov1: number;
+  ease?: 'smooth' | 'accel' | 'linear';
+}
+
 /**
- * Samples the 3D camera rail at normalized scroll `progress` in [0, 1],
- * widening FOV and backing out slightly on narrow portrait screens so the cabin stays framed.
+ * 7-stop snappy cinematic camera choreography (cozy 9.2m x 7.8m cabin interior):
+ *  01 Approach (Exterior, Night)          t=0.000->0.140
+ *  02a Porch Nameplate (Exterior)         t=0.140->0.240
+ *  02b Window Push-In (Exterior->Bloom)   t=0.240->0.290
+ *  03 Craft Wall / Work (Interior)        t=0.290->0.440
+ *  04a Craft Right Corner Glide           t=0.440->0.485
+ *  04b Macro Study Desk / Blog+Resume     t=0.485->0.600
+ *  05 Direct Cut -> Hearth Lounge         t=0.600->0.740
+ *  06a Side-Angle Entry Cut -> Gallery    t=0.740->0.815
+ *  06b Gallery Wall Settle                t=0.815->0.880
+ *  07 Porch Chair -> Panoramic Sky Finale t=0.880->1.000 (handled via Quaternion slerp)
  */
+const SEGMENTS: readonly StopSegment[] = [
+  {
+    t0: 0.0,
+    t1: 0.14,
+    pos0: [0.0, 2.2, 14.5],
+    pos1: [0.0, 1.92, 6.8],
+    look0: [0.0, 2.3, 0.5],
+    look1: [0.0, 2.12, 0.85],
+    fov0: 46,
+    fov1: 44,
+  },
+  {
+    t0: 0.14,
+    t1: 0.24,
+    pos0: [-0.28, 1.84, 4.18],
+    pos1: [0.76, 1.9, 3.12],
+    look0: [0.74, 1.92, 1.76],
+    look1: [1.08, 2.02, 1.72],
+    fov0: 44,
+    fov1: 43,
+  },
+  {
+    t0: 0.24,
+    t1: 0.29,
+    pos0: [0.76, 1.9, 3.12],
+    pos1: [1.55, 2.14, 1.74],
+    look0: [1.08, 2.02, 1.72],
+    look1: [1.55, 2.16, -0.4],
+    fov0: 43,
+    fov1: 35,
+    ease: 'accel',
+  },
+  {
+    t0: 0.29,
+    t1: 0.44,
+    pos0: [0.0, 1.7, 1.38],
+    pos1: [0.0, 1.74, 0.12],
+    look0: [0.0, 1.88, -3.84],
+    look1: [0.0, 1.88, -3.84],
+    fov0: 48,
+    fov1: 46,
+  },
+  {
+    t0: 0.44,
+    t1: 0.485,
+    pos0: [0.0, 1.74, 0.12],
+    pos1: [2.25, 1.68, -1.35],
+    look0: [0.95, 1.86, -3.84],
+    look1: [3.25, 1.48, -2.55],
+    fov0: 46,
+    fov1: 44,
+    ease: 'accel',
+  },
+  {
+    t0: 0.485,
+    t1: 0.6,
+    pos0: [2.42, 1.46, 0.48],
+    pos1: [2.56, 1.38, 0.4],
+    look0: [3.72, 0.84, 0.28],
+    look1: [3.72, 0.82, 0.26],
+    fov0: 47,
+    fov1: 45,
+  },
+  {
+    t0: 0.6,
+    t1: 0.74,
+    pos0: [0.55, 1.54, 2.02],
+    pos1: [0.22, 1.48, 1.78],
+    look0: [-2.68, 1.02, -0.25],
+    look1: [-2.78, 1.02, -0.32],
+    fov0: 54,
+    fov1: 52,
+  },
+  {
+    t0: 0.74,
+    t1: 0.815,
+    pos0: [-4.0, 1.66, 1.42],
+    pos1: [-2.55, 1.7, 0.62],
+    look0: [-1.1, 1.84, 3.78],
+    look1: [-1.68, 1.85, 3.78],
+    fov0: 48,
+    fov1: 47,
+    ease: 'linear',
+  },
+  {
+    t0: 0.815,
+    t1: 0.88,
+    pos0: [-2.55, 1.7, 0.62],
+    pos1: [-1.72, 1.72, -0.08],
+    look0: [-1.68, 1.85, 3.78],
+    look1: [-1.72, 1.86, 3.78],
+    fov0: 48,
+    fov1: 50,
+  },
+];
+
 export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const t = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 16 / 9;
-
-  CAM_CURVE.getPointAt(t, _pos);
-  LOOK_CURVE.getPointAt(t, _target);
-
-  // Portrait/mobile adaptation: widen vertical FOV gently & step slightly backward along look ray
   const narrowFactor = Math.max(0, Math.min(1, (1.2 - safeAspect) / 0.72));
-  const pullBack = narrowFactor * 3.8;
+  const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
 
-  if (pullBack > 0.001) {
-    const dirX = _pos.x - _target.x;
-    const dirY = _pos.y - _target.y;
-    const dirZ = _pos.z - _target.z;
-    const len = Math.hypot(dirX, dirY, dirZ) || 1;
-    _pos.x += (dirX / len) * pullBack;
-    _pos.y += (dirY / len) * pullBack * 0.45;
-    _pos.z += (dirZ / len) * pullBack;
+  // Stop 07: Two-beat Porch Chair -> Panoramic Night Sky Finale (Quaternion slerp, FOV 46 -> 72, portrait <= 78)
+  if (t >= FINALE_SWAP_T) {
+    const u = Math.max(0, Math.min(1, (t - FINALE_SWAP_T) / (1.0 - FINALE_SWAP_T)));
+    let px: number;
+    let py: number;
+    let pz: number;
+    let fov: number;
+    const finaleCap = portraitFactor > 0.1 ? 78 : 75;
+
+    if (u <= 0.3) {
+      // Beat 1: Seated in Adirondack chair beside wooden stool + mug, gliding cleanly past porch roof eave (z = 4.82)
+      const s = smoothstep(0, 1, u / 0.3);
+      px = lerp(-1.98, -0.18, s);
+      py = lerp(1.56, 1.58, s);
+      pz = lerp(3.04, 6.08, s);
+      fov = 46 + portraitFactor * 10;
+      _qWork.copy(Q_PORCH_START).slerp(Q_PORCH_EAVE, s);
+    } else {
+      // Beat 2: Panoramic Sky Reveal (Quaternion slerp easeInOutQuint, capped <= 75 desktop / <= 78 portrait)
+      const s = easeInOutQuint((u - 0.3) / 0.7);
+      px = lerp(-0.18, 0.22, s);
+      py = lerp(1.58, 1.62, s);
+      pz = lerp(6.08, 6.52, s);
+      fov = Math.min(finaleCap, lerp(46, 72, s) + portraitFactor * 6);
+      _qWork.copy(Q_PORCH_EAVE).slerp(Q_PORCH_SKY, s);
+    }
+
+    _fwd.set(0, 0, -1).applyQuaternion(_qWork);
+    return {
+      position: { x: px, y: py, z: pz },
+      target: { x: px + _fwd.x * 12, y: py + _fwd.y * 12, z: pz + _fwd.z * 12 },
+      fov: Math.min(finaleCap, fov),
+      rollDeg: 0,
+      quaternion: { x: _qWork.x, y: _qWork.y, z: _qWork.z, w: _qWork.w },
+      isFinale: true,
+    };
   }
 
-  // Clamp ground clearance so extreme aspects never clip into terrain
-  const safeY = Math.max(1.45, _pos.y);
+  let seg = SEGMENTS[0]!;
+  for (let i = 0; i < SEGMENTS.length; i++) {
+    const s = SEGMENTS[i]!;
+    if (t >= s.t0 && (t <= s.t1 || i === SEGMENTS.length - 1)) {
+      seg = s;
+      break;
+    }
+  }
+
+  const rawU = (t - seg.t0) / Math.max(0.0001, seg.t1 - seg.t0);
+  const clampedU = Math.max(0, Math.min(1, rawU));
+  const u =
+    seg.ease === 'accel'
+      ? clampedU * clampedU * (2.2 - 1.2 * clampedU)
+      : seg.ease === 'linear'
+        ? clampedU
+        : smoothstep(0, 1, clampedU);
+
+  const pArr = lerpVec(seg.pos0, seg.pos1, u);
+  const lArr = lerpVec(seg.look0, seg.look1, u);
+
+  const isMacroDesk = t >= DESK_CUT_T && t < HEARTH_CUT_T;
+  const isPullbackHero =
+    t < 0.14 || // 01 Approach
+    (t >= WINDOW_SWAP_T && t < 0.44) || // 03 Craft Wall
+    (t >= HEARTH_CUT_T && t < GALLERY_CUT_T) || // 05 Hearth
+    (t >= GALLERY_CUT_T && t < FINALE_SWAP_T); // 06 Gallery
+
+  const basePull = isMacroDesk ? 0.58 : isPullbackHero ? 1.25 : 0.8;
+  const pullBack = Math.max(narrowFactor * (isMacroDesk ? 0.35 : 0.9), portraitFactor * basePull);
+  const _pos = new Vector3(pArr[0], pArr[1], pArr[2]);
+  const _target = new Vector3(lArr[0], lArr[1], lArr[2]);
+
+  if (pullBack > 0.001) {
+    const dir = _pos.clone().sub(_target).normalize();
+    _pos.addScaledVector(dir, pullBack);
+    // Bias portrait framing downward so hero sits cleanly in upper 65% above bottom dock
+    if (portraitFactor > 0.01 && isPullbackHero) {
+      _target.y -= portraitFactor * 0.15;
+    }
+  }
+
+  // Clamp interior pullback inside cabin walls so portrait phones never clip behind timber
+  if (isInteriorProgress(t)) {
+    _pos.x = Math.max(-4.2, Math.min(4.2, _pos.x));
+    _pos.z = Math.max(-3.45, Math.min(3.45, _pos.z));
+  }
+
+  const safeY = Math.max(isMacroDesk ? 1.18 : 1.45, _pos.y);
 
   return {
     position: { x: _pos.x, y: safeY, z: _pos.z },
     target: { x: _target.x, y: _target.y, z: _target.z },
-    fov: baseFov(t) + narrowFactor * 12,
-    rollDeg: computeRollDeg(t),
+    fov: Math.min(72, lerp(seg.fov0, seg.fov1, u) + portraitFactor * 12),
+    rollDeg: 0,
+  };
+}
+
+const CRAFT_FRAME_XS = [-2.16, -0.72, 0.72, 2.16] as const;
+
+/** Centers a specific Craft Wall or Gallery Wall frame cleanly for mobile swipe-assist pills. */
+export function computeWallFocusPose(
+  wall: 'craft' | 'gallery',
+  index: number,
+  aspect = 390 / 844
+): CameraPose {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 390 / 844;
+  const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
+  if (wall === 'craft') {
+    const i = Math.max(0, Math.min(CRAFT_FRAME_XS.length - 1, index));
+    const fx = CRAFT_FRAME_XS[i]!;
+    return {
+      position: { x: fx, y: 1.96, z: -1.45 + portraitFactor * 1.65 },
+      target: { x: fx, y: 1.96 - portraitFactor * 0.14, z: -3.84 },
+      fov: 48 + portraitFactor * 12,
+      rollDeg: 0,
+    };
+  }
+  const gIdx = Math.max(0, Math.min(GALLERY_ITEMS.length - 1, index));
+  const g = GALLERY_ITEMS[gIdx]!;
+  return {
+    position: { x: g.wallPos[0], y: 1.84, z: 1.45 - portraitFactor * 1.35 },
+    target: { x: g.wallPos[0], y: g.wallPos[1] - 0.08 - portraitFactor * 0.12, z: g.wallPos[2] },
+    fov: 48 + portraitFactor * 12,
+    rollDeg: 0,
   };
 }
 
@@ -144,6 +362,7 @@ export function computeAxisReadout(progress: number, pose?: CameraPose): AxisTel
     headingDeg,
     progressPct: Math.round(t * 100),
     blendPulse: computeBlendPulse(t),
+    cutPulse: computeCutPulse(t),
   };
 }
 
