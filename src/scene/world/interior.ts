@@ -1079,6 +1079,10 @@ export function buildInterior(
   const texLoader = new TextureLoader();
   const craftXs = [-2.16, -0.72, 0.72, 2.16];
   const craftReady: Array<Promise<void>> = [];
+  const craftTextures: Texture[] = [];
+  const CRAFT_PLANE_W = 1.16;
+  const CRAFT_PLANE_H = 0.82;
+  const CRAFT_PLANE_ASPECT = CRAFT_PLANE_W / CRAFT_PLANE_H;
 
   for (let i = 0; i < Math.min(config.projects.length, 4); i++) {
     const project = config.projects[i]!;
@@ -1102,11 +1106,11 @@ export function buildInterior(
 
     const artMat = new MeshStandardMaterial({
       color: '#201e1c',
-      roughness: 0.45,
-      metalness: 0.05,
+      roughness: 0.65,
+      metalness: 0.02,
     });
     disposableMaterials.push(artMat);
-    const artPlane = new Mesh(new PlaneGeometry(1.16, 0.82), artMat);
+    const artPlane = new Mesh(new PlaneGeometry(CRAFT_PLANE_W, CRAFT_PLANE_H), artMat);
     artPlane.position.set(0, 0, 0.083);
     frameGroup.add(artPlane);
 
@@ -1116,9 +1120,27 @@ export function buildInterior(
           project.plateImage,
           (t) => {
             t.colorSpace = SRGBColorSpace;
+            t.anisotropy = Math.min(maxAnisotropy, 8);
+            const img = t.image as { width?: number; height?: number } | undefined;
+            const imgW = img?.width ?? 0;
+            const imgH = img?.height ?? 0;
+            if (imgW > 0 && imgH > 0) {
+              const texAspect = imgW / imgH;
+              if (texAspect > CRAFT_PLANE_ASPECT) {
+                const scaleX = CRAFT_PLANE_ASPECT / texAspect;
+                t.repeat.set(scaleX, 1);
+                t.offset.set((1 - scaleX) * 0.5, 0);
+              } else {
+                const scaleY = texAspect / CRAFT_PLANE_ASPECT;
+                t.repeat.set(1, scaleY);
+                t.offset.set(0, (1 - scaleY) * 0.5);
+              }
+            }
+            craftTextures.push(t);
             disposableTextures.push(t);
             artMat.map = t;
-            artMat.color.setHex(0xffffff);
+            // Gently tone bright web UIs (~0.88) so white pages don't clip under warm sconces
+            artMat.color.setRGB(0.88, 0.88, 0.88);
             artMat.needsUpdate = true;
             resolve();
           },
@@ -2192,6 +2214,13 @@ export function buildInterior(
     fbSparkGeo.setDrawRange(0, sCount);
     for (const gm of windowGlassMeshes) {
       gm.material = isLiteTier ? glassLiteMat : glassPaneMat;
+    }
+    const targetAniso = Math.min(cfg.maxAnisotropy, 8);
+    for (const ct of craftTextures) {
+      if (ct.anisotropy !== targetAniso) {
+        ct.anisotropy = targetAniso;
+        ct.needsUpdate = true;
+      }
     }
   };
 

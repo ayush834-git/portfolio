@@ -127,9 +127,16 @@ describe('ExploreController', () => {
     expect(inDesk.x).toBeCloseTo(3.12, 3);
   });
 
-  it('exposes placeholder blog entries, gallery items, and null resumeUrl', () => {
-    expect(PORTFOLIO.owner.resumeUrl).toBeNull();
+  it('wires real resume PDF, blog entries (AniSpin + Forma), and gallery items', () => {
+    const root = path.resolve(__dirname, '..');
+    expect(PORTFOLIO.owner.resumeUrl).toBe('/resume.pdf');
+    expect(fs.existsSync(path.join(root, 'public/resume.pdf'))).toBe(true);
     expect(BLOG_ENTRIES.length).toBeGreaterThanOrEqual(4);
+    const anispin = BLOG_ENTRIES.find((b) => b.tag === 'AniSpin');
+    const forma = BLOG_ENTRIES.find((b) => b.tag === 'Forma');
+    expect(anispin?.imageUrl).toBe('/projects/anispin.webp');
+    expect(anispin?.repoUrl).toBe('https://github.com/ayush834-git/anispin');
+    expect(forma?.repoUrl).toBe('https://github.com/ayush834-git/forma');
     expect(GALLERY_ITEMS).toHaveLength(4);
   });
 });

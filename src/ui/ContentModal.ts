@@ -46,20 +46,36 @@ export class ContentModal {
   public openBlog(entries: readonly BlogEntry[]): void {
     this.activeGalleryIndex = -1;
     const itemsHtml = entries
-      .map(
-        (entry) => `
+      .map((entry) => {
+        const imgHtml = entry.imageUrl
+          ? `<img class="blog-entry-preview" src="${escapeHtml(entry.imageUrl)}" alt="${escapeHtml(entry.imageAlt ?? entry.title)}" loading="lazy" />`
+          : '';
+        const actionButtons = [
+          entry.liveUrl
+            ? `<a class="btn-primary" href="${escapeHtml(entry.liveUrl)}" target="_blank" rel="noreferrer">VISIT LIVE APP ↗</a>`
+            : '',
+          entry.repoUrl
+            ? `<a class="${entry.liveUrl ? 'btn-ghost drawer-repo-btn' : 'btn-primary'}" href="${escapeHtml(entry.repoUrl)}" target="_blank" rel="noreferrer">VIEW REPO ↗</a>`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('');
+        const linksHtml = actionButtons ? `<div class="drawer-links blog-entry-links">${actionButtons}</div>` : '';
+        return `
         <article class="drawer-section blog-entry">
           <div class="mono-label">${escapeHtml(entry.date)} · ${escapeHtml(entry.tag)}</div>
           <h3>${escapeHtml(entry.title)}</h3>
+          ${imgHtml}
           <p>${escapeHtml(entry.body)}</p>
-        </article>`
-      )
+          ${linksHtml}
+        </article>`;
+      })
       .join('');
 
     this.showDrawer(
       '04 / STUDY DESK · FIELD NOTES',
-      'Studio Journal & Build Notes',
-      `<p class="drawer-subtitle">Placeholder drafts inside <code>src/config/blog.ts</code>.</p>${itemsHtml}`
+      'Field Notes & Build Log',
+      `<p class="drawer-subtitle">Notes from shipped builds, hackathons, and bonus experiments — including AniSpin and Forma.</p>${itemsHtml}`
     );
   }
 
@@ -214,10 +230,10 @@ export class ContentModal {
   public openContact(config: PortfolioConfig, onCopyEmail: () => void): void {
     this.activeGalleryIndex = -1;
     const socials = config.owner.socials
-      .map(
-        (s) =>
-          `<a class="social-link" href="${escapeHtml(s.href)}" ${s.href.startsWith('http') ? 'target="_blank" rel="noreferrer"' : ''}><span>${escapeHtml(s.label)}</span><span>${escapeHtml(s.handle)}</span></a>`
-      )
+      .map((s) => {
+        const external = s.href.startsWith('http') || s.href.endsWith('.pdf');
+        return `<a class="social-link" href="${escapeHtml(s.href)}" ${external ? 'target="_blank" rel="noreferrer"' : ''}><span>${escapeHtml(s.label)}</span><span>${escapeHtml(s.handle)}</span></a>`;
+      })
       .join('');
 
     this.showDrawer(

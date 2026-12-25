@@ -14,12 +14,14 @@ import { computeNightVisibility } from '../src/scene/world/nightSky.ts';
 import { computeAdaptiveUiPalette, evaluateMood } from '../src/scene/mood.ts';
 
 describe('portfolio config & chapters', () => {
-  it('has a valid editable portfolio configuration with all 4 sample plates', () => {
+  it('has a valid editable portfolio configuration with all 4 real project snapshots', () => {
     expect(validatePortfolioConfig(PORTFOLIO)).toEqual([]);
     expect(PORTFOLIO.projects).toHaveLength(4);
     for (const project of PORTFOLIO.projects) {
-      expect(project.plateImage).toMatch(/\.jpg$/);
+      expect(project.plateImage).toMatch(/^\/projects\/.+\.webp$/);
       expect(project.optimization.snippet.length).toBeGreaterThan(10);
+      expect(project.links.live).toMatch(/^https:\/\//);
+      expect(project.links.source).toMatch(/^https:\/\/github\.com\/ayush834-git\//);
     }
   });
 

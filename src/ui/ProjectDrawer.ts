@@ -37,10 +37,10 @@ export class ProjectDrawer {
 
     const linksHtml = [
       project.links.live
-        ? `<a class="btn-primary" href="${escapeHtml(project.links.live)}" target="_blank" rel="noreferrer">Live Demo ↗</a>`
+        ? `<a class="btn-primary" href="${escapeHtml(project.links.live)}" target="_blank" rel="noreferrer">VISIT LIVE APP ↗</a>`
         : '',
       project.links.source
-        ? `<a class="btn-ghost" href="${escapeHtml(project.links.source)}" target="_blank" rel="noreferrer">Source Repo ↗</a>`
+        ? `<a class="btn-ghost drawer-repo-btn" href="${escapeHtml(project.links.source)}" target="_blank" rel="noreferrer">VIEW REPO ↗</a>`
         : '',
     ]
       .filter(Boolean)
