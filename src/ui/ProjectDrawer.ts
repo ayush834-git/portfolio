@@ -47,8 +47,8 @@ export class ProjectDrawer {
       .join('');
 
     this.root.innerHTML = `
-      <div class="drawer-backdrop" data-backdrop="true">
-        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-heading">
+      <div class="drawer-backdrop" data-backdrop="true" data-lenis-prevent data-lenis-prevent-wheel data-lenis-prevent-touch>
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-heading" data-lenis-prevent data-lenis-prevent-wheel data-lenis-prevent-touch>
           <div class="drawer-handle-wrap" data-drawer-handle="true" aria-hidden="true">
             <span class="drawer-handle"></span>
           </div>

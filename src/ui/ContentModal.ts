@@ -105,7 +105,7 @@ export class ContentModal {
     const countLabel = `${String(index + 1).padStart(2, '0')} / ${String(this.galleryItems.length).padStart(2, '0')}`;
 
     this.root.innerHTML = `
-      <div class="lightbox-backdrop" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+      <div class="lightbox-backdrop" data-modal-backdrop="true" data-lenis-prevent data-lenis-prevent-wheel data-lenis-prevent-touch role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
         <div class="lightbox-frame">
           <div class="lightbox-topbar">
             <span class="mono-label">06 / GALLERY · ${countLabel} · ${escapeHtml(item.year)}</span>
@@ -258,8 +258,8 @@ export class ContentModal {
     this.isOpen = true;
     this.onLockChange(true);
     this.root.innerHTML = `
-      <div class="drawer-backdrop" data-modal-backdrop="true">
-        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="modal-heading">
+      <div class="drawer-backdrop" data-modal-backdrop="true" data-lenis-prevent data-lenis-prevent-wheel data-lenis-prevent-touch>
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="modal-heading" data-lenis-prevent data-lenis-prevent-wheel data-lenis-prevent-touch>
           <div class="drawer-handle-wrap" data-drawer-handle="true" aria-hidden="true">
             <span class="drawer-handle"></span>
           </div>

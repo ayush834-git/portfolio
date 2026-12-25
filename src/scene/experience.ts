@@ -193,6 +193,7 @@ export function createCabinExperience(
   ];
 
   // Calm, deliberate weighted Lenis inertia on desktop; crisp native touch on phones.
+  // Explicitly allow native wheel/touch scrolling inside drawers, modals, lightbox & menus even while stopped.
   const lenis = isCoarseTouch
     ? null
     : new Lenis({
@@ -200,6 +201,12 @@ export function createCabinExperience(
         smoothWheel: true,
         wheelMultiplier: 0.65,
         touchMultiplier: 0.85,
+        prevent: (node) =>
+          Boolean(
+            node.closest?.(
+              '[data-lenis-prevent], .drawer-backdrop, .drawer-panel, .lightbox-backdrop, .mobile-menu-sheet, .phonograph-sleeve'
+            )
+          ),
       });
 
   const applyQualityToWorld = (cfg: QualityTierConfig) => {
@@ -591,6 +598,33 @@ export function createCabinExperience(
   let manualOverride = false;
   let destroyed = false;
   let tickerAttached = false;
+  let lastBlendVeil = '';
+  let lastCutVeil = '';
+  let lastScrollCamValid = false;
+  let lastCamPx = 0;
+  let lastCamPy = 0;
+  let lastCamPz = 0;
+  let lastCamTx = 0;
+  let lastCamTy = 0;
+  let lastCamTz = 0;
+  let lastCamQx = 0;
+  let lastCamQy = 0;
+  let lastCamQz = 0;
+  let lastCamQw = 1;
+  let lastCamHasQuat = false;
+  let lastCamRoll = 0;
+
+  const snapDamp = (
+    current: number,
+    target: number,
+    lambda: number,
+    dt: number,
+    eps = 1e-4
+  ): number => {
+    if (Math.abs(target - current) < eps) return target;
+    const next = dampScalar(current, target, lambda, dt);
+    return Math.abs(target - next) < eps ? target : next;
+  };
 
   const tickerFn = (timeSec: number) => {
     if (destroyed) return;
@@ -644,6 +678,7 @@ export function createCabinExperience(
     let pose = sampleRailPose(currentProgress, aspect);
 
     if (exploreController.isExploring()) {
+      lastScrollCamValid = false;
       exploreController.update(dt);
       pose = {
         ...pose,
@@ -653,11 +688,11 @@ export function createCabinExperience(
       lenis?.raf(timeSec * 1000);
       const dampFactor = prefersReducedMotion ? 16 : 7.5;
       if (!manualOverride) {
-        currentProgress = dampScalar(currentProgress, targetProgress, dampFactor, dt);
+        currentProgress = snapDamp(currentProgress, targetProgress, dampFactor, dt, 1e-4);
       }
-      smoothMouseX = dampScalar(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt);
-      smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
-      scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
+      smoothMouseX = snapDamp(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt, 1e-4);
+      smoothMouseY = snapDamp(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt, 1e-4);
+      scrollVelocity = snapDamp(scrollVelocity, 0, 8.0, dt, 1e-4);
 
       // Clear wall-frame mobile focus automatically if scrolled off that chapter
       if (focusedWall) {
@@ -711,13 +746,13 @@ export function createCabinExperience(
           };
         }
         const fDamp = prefersReducedMotion ? 16 : 8.5;
-        focusBlendPose.position.x = dampScalar(focusBlendPose.position.x, goal.position.x, fDamp, dt);
-        focusBlendPose.position.y = dampScalar(focusBlendPose.position.y, goal.position.y, fDamp, dt);
-        focusBlendPose.position.z = dampScalar(focusBlendPose.position.z, goal.position.z, fDamp, dt);
-        focusBlendPose.target.x = dampScalar(focusBlendPose.target.x, goal.target.x, fDamp, dt);
-        focusBlendPose.target.y = dampScalar(focusBlendPose.target.y, goal.target.y, fDamp, dt);
-        focusBlendPose.target.z = dampScalar(focusBlendPose.target.z, goal.target.z, fDamp, dt);
-        focusBlendPose.fov = dampScalar(focusBlendPose.fov, goal.fov, fDamp, dt);
+        focusBlendPose.position.x = snapDamp(focusBlendPose.position.x, goal.position.x, fDamp, dt, 1e-4);
+        focusBlendPose.position.y = snapDamp(focusBlendPose.position.y, goal.position.y, fDamp, dt, 1e-4);
+        focusBlendPose.position.z = snapDamp(focusBlendPose.position.z, goal.position.z, fDamp, dt, 1e-4);
+        focusBlendPose.target.x = snapDamp(focusBlendPose.target.x, goal.target.x, fDamp, dt, 1e-4);
+        focusBlendPose.target.y = snapDamp(focusBlendPose.target.y, goal.target.y, fDamp, dt, 1e-4);
+        focusBlendPose.target.z = snapDamp(focusBlendPose.target.z, goal.target.z, fDamp, dt, 1e-4);
+        focusBlendPose.fov = snapDamp(focusBlendPose.fov, goal.fov, fDamp, dt, 1e-3);
         pose = focusBlendPose;
       } else {
         pose = sampleRailPose(currentProgress, aspect);
@@ -725,9 +760,10 @@ export function createCabinExperience(
 
       const isMacroOrFinale = currentProgress >= DESK_CUT_T;
       if (pose.quaternion) {
-        // Stop 07 Quaternion slerp sky reveal (zero gimbal lock + gentle micro-parallax)
-        const breath = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.38) * 0.004;
-        camera.position.set(pose.position.x, pose.position.y + breath, pose.position.z);
+        // Stop 07 Quaternion slerp sky reveal (zero gimbal lock, zero idle breathing drift)
+        const px = pose.position.x;
+        const py = pose.position.y;
+        const pz = pose.position.z;
         baseQuat.set(pose.quaternion.x, pose.quaternion.y, pose.quaternion.z, pose.quaternion.w);
         if (!prefersReducedMotion) {
           microQuat.setFromAxisAngle(yAxis, -smoothMouseX * 0.045);
@@ -735,7 +771,30 @@ export function createCabinExperience(
           microQuat.setFromAxisAngle(xAxis, -smoothMouseY * 0.025);
           baseQuat.multiply(microQuat);
         }
-        camera.quaternion.copy(baseQuat);
+        const changed =
+          !lastScrollCamValid ||
+          !lastCamHasQuat ||
+          Math.abs(px - lastCamPx) > 1e-6 ||
+          Math.abs(py - lastCamPy) > 1e-6 ||
+          Math.abs(pz - lastCamPz) > 1e-6 ||
+          Math.abs(baseQuat.x - lastCamQx) > 1e-6 ||
+          Math.abs(baseQuat.y - lastCamQy) > 1e-6 ||
+          Math.abs(baseQuat.z - lastCamQz) > 1e-6 ||
+          Math.abs(baseQuat.w - lastCamQw) > 1e-6;
+        if (changed) {
+          camera.position.set(px, py, pz);
+          camera.quaternion.copy(baseQuat);
+          camera.updateMatrixWorld();
+          lastCamPx = px;
+          lastCamPy = py;
+          lastCamPz = pz;
+          lastCamQx = baseQuat.x;
+          lastCamQy = baseQuat.y;
+          lastCamQz = baseQuat.z;
+          lastCamQw = baseQuat.w;
+          lastCamHasQuat = true;
+          lastScrollCamValid = true;
+        }
       } else {
         const microX =
           currentZone === 'interior'
@@ -749,23 +808,42 @@ export function createCabinExperience(
               ? 0.03
               : 0.07
             : 0.12;
-        const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * (isMacroOrFinale ? 0.014 : 0.028);
-        const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * (isMacroOrFinale ? 0.01 : 0.02);
-        camera.position.set(
-          pose.position.x + smoothMouseX * microX + breatheX,
-          pose.position.y - smoothMouseY * microY + breatheY,
-          pose.position.z
-        );
-        lookTarget.set(
-          pose.target.x + smoothMouseX * (microX * 0.6),
-          pose.target.y - smoothMouseY * (microY * 0.6),
-          pose.target.z
-        );
-        camera.lookAt(lookTarget);
-
-        if (!prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01) {
-          rollQuat.setFromAxisAngle(zAxis, (pose.rollDeg * Math.PI) / 180);
-          camera.quaternion.multiply(rollQuat);
+        // Zero idle sine-wave breathing sway in Scroll Mode so borders & edges stay rock-solid.
+        const px = pose.position.x + smoothMouseX * microX;
+        const py = pose.position.y - smoothMouseY * microY;
+        const pz = pose.position.z;
+        const tx = pose.target.x + smoothMouseX * (microX * 0.6);
+        const ty = pose.target.y - smoothMouseY * (microY * 0.6);
+        const tz = pose.target.z;
+        const roll = !prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01 ? pose.rollDeg : 0;
+        const changed =
+          !lastScrollCamValid ||
+          lastCamHasQuat ||
+          Math.abs(px - lastCamPx) > 1e-6 ||
+          Math.abs(py - lastCamPy) > 1e-6 ||
+          Math.abs(pz - lastCamPz) > 1e-6 ||
+          Math.abs(tx - lastCamTx) > 1e-6 ||
+          Math.abs(ty - lastCamTy) > 1e-6 ||
+          Math.abs(tz - lastCamTz) > 1e-6 ||
+          Math.abs(roll - lastCamRoll) > 1e-5;
+        if (changed) {
+          camera.position.set(px, py, pz);
+          lookTarget.set(tx, ty, tz);
+          camera.lookAt(lookTarget);
+          if (roll !== 0) {
+            rollQuat.setFromAxisAngle(zAxis, (roll * Math.PI) / 180);
+            camera.quaternion.multiply(rollQuat);
+          }
+          camera.updateMatrixWorld();
+          lastCamPx = px;
+          lastCamPy = py;
+          lastCamPz = pz;
+          lastCamTx = tx;
+          lastCamTy = ty;
+          lastCamTz = tz;
+          lastCamRoll = roll;
+          lastCamHasQuat = false;
+          lastScrollCamValid = true;
         }
       }
 
@@ -773,9 +851,11 @@ export function createCabinExperience(
         prefersReducedMotion || pose.isFinale ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
       const maxFov = pose.isFinale && aspect < 0.85 ? 78 : 75;
       const nextFov = Math.min(maxFov, pose.fov + velocityKick);
-      if (Math.abs(camera.fov - nextFov) > 0.01) {
-        camera.fov = dampScalar(camera.fov, nextFov, pose.isFinale ? 10.0 : 9.0, dt);
+      if (Math.abs(camera.fov - nextFov) > 0.001) {
+        camera.fov = snapDamp(camera.fov, nextFov, pose.isFinale ? 10.0 : 9.0, dt, 1e-3);
         camera.updateProjectionMatrix();
+      } else if (camera.fov !== nextFov) {
+        camera.fov = nextFov;
       }
     }
 
@@ -795,23 +875,28 @@ export function createCabinExperience(
 
     if (transitionT >= 1.0) {
       // Soft warm doorway glow pulse as the camera crosses the open threshold
+      const pulse = telemetry.blendPulse < 0.001 ? 0 : telemetry.blendPulse;
       const doorwayBloomBoost =
-        !exploreController.isExploring() && !prefersReducedMotion
-          ? telemetry.blendPulse * 0.22
-          : 0;
+        !exploreController.isExploring() && !prefersReducedMotion ? pulse * 0.22 : 0;
       sceneRenderer.setExposureScale(1.0 + doorwayBloomBoost);
     }
 
     if (blendVeil) {
-      blendVeil.style.opacity = exploreController.isExploring()
+      const nextBlend = exploreController.isExploring() || telemetry.blendPulse < 0.001
         ? '0'
         : (telemetry.blendPulse * 0.34).toFixed(3);
+      if (nextBlend !== lastBlendVeil) {
+        lastBlendVeil = nextBlend;
+        blendVeil.style.opacity = nextBlend;
+      }
     }
     if (cutVeil) {
-      const cutOpacity = exploreController.isExploring()
-        ? 0
-        : Math.max(cutFlashAlpha, telemetry.cutPulse * 0.42);
-      cutVeil.style.opacity = cutOpacity.toFixed(3);
+      const rawCut = Math.max(cutFlashAlpha, telemetry.cutPulse * 0.42);
+      const nextCut = exploreController.isExploring() || rawCut < 0.001 ? '0' : rawCut.toFixed(3);
+      if (nextCut !== lastCutVeil) {
+        lastCutVeil = nextCut;
+        cutVeil.style.opacity = nextCut;
+      }
     }
 
     if (stage2CompileActive) {
@@ -840,6 +925,9 @@ export function createCabinExperience(
           y: Number(camera.position.y.toFixed(2)),
           z: Number(camera.position.z.toFixed(2)),
         },
+        cameraNear: camera.near,
+        cameraFov: Number(camera.fov.toFixed(6)),
+        cameraMatrix: Array.from(camera.matrixWorld.elements),
       };
     }
 
@@ -986,6 +1074,7 @@ export function createCabinExperience(
     focusedWall = null;
     focusBlendPose = null;
     manualOverride = true;
+    lastScrollCamValid = false;
     clearHover();
     const clamped = Math.max(0, Math.min(1, progress));
     currentProgress = clamped;

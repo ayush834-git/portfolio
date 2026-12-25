@@ -1285,6 +1285,8 @@ body.is-exploring .chapter-guidance {
   width: min(620px, 100%);
   height: calc(100vh - 2rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--radius-card);
   corner-shape: squircle;
   background-color: rgba(18, 16, 15, 0.72);
