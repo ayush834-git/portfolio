@@ -40,6 +40,8 @@ export interface ProjectItem {
   /** High-res website snapshot or artwork path under public/ */
   plateImage: string;
   plateAlt: string;
+  /** Optional unfiltered proof / hackathon photos displayed inside ProjectDrawer. */
+  gallery?: Array<{ imageUrl: string; alt: string; caption: string }>;
   accentHex: string;
   links: {
     live?: string;
@@ -149,11 +151,11 @@ export const PORTFOLIO: PortfolioConfig = {
       title: 'VaaniLedger',
       subtitle: 'Voice-First Multilingual Expense Tracker',
       year: '2026',
-      role: 'Product Direction & Architecture',
+      role: 'Team Project (Team Velora) · Product Direction & Architecture',
       category: 'AI Finance / Voice',
       stack: ['Next.js', 'TypeScript', 'Supabase', 'Groq / LLaMA', 'Zod'],
       summary:
-        'A voice-first multilingual expense tracker supporting English, Hindi, Telugu, and Tamil — turning natural speech or text into validated ledger entries, budgets, recurring items, and PDF/CSV exports.',
+        'Built as a team project (Team Velora) — securing 3rd position at Invenza\'26 (GCET Hyderabad, Mar 5–7, 2026) and 3rd of 80 teams at Red Bull Basement 2026. A voice-first multilingual expense tracker supporting English, Hindi, Telugu, and Tamil, turning natural speech or text into validated ledger entries, budgets, recurring items, and PDF/CSV exports.',
       problem:
         'Small-business owners and everyday earners lose track of daily cash flow when accounting apps force manual English-only form filling.',
       architecture:
@@ -176,6 +178,28 @@ export const PORTFOLIO: PortfolioConfig = {
       ],
       plateImage: '/projects/vaaniledger.webp',
       plateAlt: 'VaaniLedger Bol ke Hisaab voice-first multilingual expense tracker interface',
+      gallery: [
+        {
+          imageUrl: '/gallery/invenza-team-photo.jpg',
+          alt: 'Team Velora holding the Invenza 2026 3rd position Certificate of Merit',
+          caption: 'Team Velora with Certificate of Merit (3rd Position)',
+        },
+        {
+          imageUrl: '/gallery/invenza-stage-award.jpg',
+          alt: 'Team Velora receiving the Invenza 2026 award on stage at GCET Hyderabad',
+          caption: 'On-stage award presentation · Invenza\'26',
+        },
+        {
+          imageUrl: '/gallery/invenza-cert-merit.jpg',
+          alt: 'Invenza 2026 Certificate of Merit — Team Velora, 3rd position',
+          caption: 'Certificate of Merit · 3rd Position (Mar 5–7, 2026)',
+        },
+        {
+          imageUrl: '/gallery/invenza-cert-ayush.jpg',
+          alt: 'Invenza 2026 Certificate of Participation — Ayush Singh',
+          caption: 'Certificate of Participation · Ayush Singh',
+        },
+      ],
       accentHex: '#f16c2c',
       links: {
         live: 'https://vaaniledger.vercel.app',

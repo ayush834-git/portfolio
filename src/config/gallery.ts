@@ -54,14 +54,15 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
   },
   {
     id: 'gallery-04',
-    title: 'The Chasseur in the Forest',
-    shortTitle: 'Chasseur',
-    artist: 'Caspar David Friedrich (Public Domain)',
-    year: '1814',
-    caption: 'Public domain cabin study balancing the South-West gallery wall.',
-    imageUrl: './gallery/gallery-04-forest.jpg',
-    wallPos: [0.14, 1.92, 3.78],
-    frameScale: 0.8,
+    title: 'INVENZA\'26 — 3rd Position (Team Velora)',
+    shortTitle: 'Invenza \'26',
+    artist: 'GCET Hyderabad · Team Project',
+    year: 'Mar 2026',
+    caption:
+      'Team Velora holding the INVENZA\'26 Certificate of Merit after securing 3rd position (March 5–7, 2026) at Geethanjali College of Engineering and Technology, Hyderabad.',
+    imageUrl: './gallery/invenza-team-photo.jpg',
+    wallPos: [0.14, 1.9, 3.78],
+    frameScale: 0.84,
     portrait: true,
   },
 ];

@@ -141,6 +141,13 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-team.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-dusk.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/forge-ms-solo.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-merit.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-ayush.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/invenza-stage-award.jpg'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/gallery/invenza-team-photo.jpg'))).toBe(true);
+    const vaani = PORTFOLIO.projects.find((p) => p.id === 'vaaniledger');
+    expect(vaani?.role).toMatch(/Team Project/i);
+    expect(vaani?.gallery).toHaveLength(4);
     for (const item of GALLERY_ITEMS.slice(0, 3)) {
       expect(item.caption).toMatch(/commercial use prohibited/i);
     }

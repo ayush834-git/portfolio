@@ -102,6 +102,25 @@ export class ProjectDrawer {
             ${project.stack.map((t) => `<span class="drawer-tag">${escapeHtml(t)}</span>`).join('')}
           </div>
 
+          ${
+            project.gallery && project.gallery.length > 0
+              ? `<div class="drawer-section drawer-proof-section">
+                   <h3>Team &amp; Award Moments</h3>
+                   <div class="drawer-proof-grid">
+                     ${project.gallery
+                       .map(
+                         (g) => `
+                       <a class="drawer-proof-card" href="${escapeHtml(g.imageUrl)}" target="_blank" rel="noreferrer">
+                         <img src="${escapeHtml(g.imageUrl)}" alt="${escapeHtml(g.alt)}" loading="lazy" />
+                         <span>${escapeHtml(g.caption)}</span>
+                       </a>`
+                       )
+                       .join('')}
+                   </div>
+                 </div>`
+              : ''
+          }
+
           <div class="drawer-links">${linksHtml}</div>
         </div>
       </div>
