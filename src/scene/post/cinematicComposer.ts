@@ -36,10 +36,10 @@ export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
   aoRadius: 1.5,
   distanceFalloff: 1.0,
   aoIntensity: 1.65,
-  // Restrained HDR bloom so only sunlit highlights, windows, and the porch lantern glow.
-  bloomThreshold: 0.96,
-  bloomStrength: 0.2,
-  bloomRadius: 0.4,
+  // Selective HDR bloom only so wood grain, book spines & desk text stay razor-sharp with zero haze.
+  bloomThreshold: 1.2,
+  bloomStrength: 0.14,
+  bloomRadius: 0.35,
   // Half-res bloom preserves soft glow at ~75% lower GPU cost.
   bloomResolutionScale: 0.5,
 };

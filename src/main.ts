@@ -5,7 +5,6 @@ import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
 import { createCabinExperience, type ExperienceController } from './scene/experience.ts';
-import type { MoodPresetId } from './scene/mood.ts';
 import { isWebGLAvailable } from './scene/renderer.ts';
 import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
@@ -26,64 +25,6 @@ function showToast(message: string, durationMs = 2800): void {
   window.clearTimeout(Number(el.dataset.timer || '0'));
   const timer = window.setTimeout(() => {
     el.classList.remove('is-visible');
-  }, durationMs);
-  el.dataset.timer = String(timer);
-}
-
-function getLocalMoodSuggestion(date: Date): { id: MoodPresetId; label: string } {
-  const hr = date.getHours();
-  if (hr >= 5 && hr < 12) return { id: 'dawn', label: 'Dawn' };
-  if (hr >= 12 && hr < 19) return { id: 'dusk', label: 'Dusk' };
-  return { id: 'night', label: 'Night' };
-}
-
-function showActionToast(
-  message: string,
-  buttonLabel: string,
-  onAction: () => void,
-  durationMs = 6500
-): void {
-  const el = document.getElementById('action-toast');
-  if (!el) return;
-  el.hidden = false;
-  el.innerHTML = '';
-
-  const span = document.createElement('span');
-  span.className = 'action-toast-text';
-  span.textContent = message;
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'pill-btn pill-btn--accent action-toast-btn';
-  btn.textContent = buttonLabel;
-  btn.addEventListener('click', () => {
-    onAction();
-    el.classList.remove('is-visible');
-    window.setTimeout(() => {
-      el.hidden = true;
-    }, 240);
-  });
-
-  const dismiss = document.createElement('button');
-  dismiss.type = 'button';
-  dismiss.className = 'action-toast-dismiss';
-  dismiss.setAttribute('aria-label', 'Dismiss');
-  dismiss.textContent = '×';
-  dismiss.addEventListener('click', () => {
-    el.classList.remove('is-visible');
-    window.setTimeout(() => {
-      el.hidden = true;
-    }, 240);
-  });
-
-  el.append(span, btn, dismiss);
-  requestAnimationFrame(() => el.classList.add('is-visible'));
-  window.clearTimeout(Number(el.dataset.timer || '0'));
-  const timer = window.setTimeout(() => {
-    el.classList.remove('is-visible');
-    window.setTimeout(() => {
-      if (!el.classList.contains('is-visible')) el.hidden = true;
-    }, 240);
   }, durationMs);
   el.dataset.timer = String(timer);
 }
@@ -198,7 +139,7 @@ function boot(): void {
 
   const recordCuriosity = (key: string, title: string) => {
     curiosities.add(key);
-    showToast(`Curiosity ${curiosities.size}/4 · ${title}`, 3200);
+    showToast(`Curiosity ${curiosities.size}/3 · ${title}`, 3200);
   };
 
   const playRealSound = () => {
@@ -335,19 +276,6 @@ function boot(): void {
           } else if (payload.kind === 'moon') {
             experience?.triggerWishMeteor();
             recordCuriosity('moon', 'Shooting Star');
-          } else if (payload.kind === 'watch') {
-            const now = new Date();
-            const suggested = getLocalMoodSuggestion(now);
-            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            recordCuriosity('watch', `Pocket Watch (${timeStr})`);
-            showActionToast(
-              `Sync cabin mood to your local time? (${timeStr} → ${suggested.label})`,
-              `Set ${suggested.label}`,
-              () => {
-                experience?.setMoodPreset(suggested.id);
-                showToast(`Mood synced to ${suggested.label}`, 2000);
-              }
-            );
           }
         },
         getPlaybackState: () => phonographPlayer.getPlaybackState(),

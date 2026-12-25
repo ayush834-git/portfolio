@@ -67,7 +67,7 @@ describe('cinematicComposer defaults', () => {
     expect(DEFAULT_CINEMATIC_CONFIG.transparencyAware).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.gammaCorrection).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomResolutionScale).toBe(0.5);
-    expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeGreaterThanOrEqual(0.9);
+    expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeGreaterThanOrEqual(1.15);
   });
 });
 
@@ -145,6 +145,7 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-ayush.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-stage-award.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/models/dining_chair_02.glb'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/models/ceramic_cup_01.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/diffuse.webp'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/nor_gl.webp'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/arm.webp'))).toBe(true);
@@ -469,7 +470,6 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
       'PLAY VINYL',
       'OPEN JOURNAL',
       'VIEW RESUME',
-      'SYNC TIME',
       'STOKE FIRE',
       'FLICKER',
       'WISH',
@@ -477,6 +477,8 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
     ]) {
       expect(expSrc).toContain(`'${label}'`);
     }
+    expect(expSrc).not.toContain('SYNC TIME');
+    expect(overlaySrc).not.toMatch(/pocket watch/i);
     expect(cssSrc).toContain('min-width: 240px');
     expect(cssSrc).toContain('rgba(255, 255, 255, 0.12)');
     expect(cssSrc).not.toContain('feTurbulence');

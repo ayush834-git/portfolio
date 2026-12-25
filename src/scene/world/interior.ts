@@ -60,7 +60,6 @@ export type InteractablePayload =
   | { kind: 'gallery'; item: GalleryItem; label: string }
   | { kind: 'contact'; label: string }
   | { kind: 'phonograph'; label: string }
-  | { kind: 'watch'; label: string }
   | { kind: 'fireplace'; label: string }
   | { kind: 'lantern'; label: string }
   | { kind: 'moon'; label: string };
@@ -257,7 +256,7 @@ function createCaptionPlateTexture(index: string, title: string): CanvasTexture 
 }
 
 function createResumePageTexture(ownerName: string): CanvasTexture {
-  return makeCanvasTexture(1024, 1365, (ctx, w, h) => {
+  return makeCanvasTexture(1536, 2048, (ctx, w, h) => {
     const sx = w / 384;
     const sy = h / 512;
     ctx.scale(sx, sy);
@@ -322,22 +321,23 @@ function createResumePageTexture(ownerName: string): CanvasTexture {
 }
 
 function createJournalPageTexture(): CanvasTexture {
-  return makeCanvasTexture(1536, 1024, (ctx, _w, _h) => {
-    ctx.scale(2, 2);
+  return makeCanvasTexture(2048, 1365, (ctx, w, h) => {
+    ctx.scale(w / 768, h / 512);
     const lw = 768;
     const lh = 512;
-    ctx.fillStyle = '#dfcfb0';
+    ctx.fillStyle = '#e0d0b2';
     ctx.fillRect(0, 0, lw, lh);
 
-    // Rich paper gutter shading down center spine
-    const gutter = ctx.createLinearGradient(lw / 2 - 48, 0, lw / 2 + 48, 0);
-    gutter.addColorStop(0, 'rgba(68, 48, 28, 0)');
-    gutter.addColorStop(0.47, 'rgba(54, 36, 20, 0.28)');
-    gutter.addColorStop(0.5, 'rgba(32, 20, 10, 0.48)');
-    gutter.addColorStop(0.53, 'rgba(54, 36, 20, 0.28)');
-    gutter.addColorStop(1, 'rgba(68, 48, 28, 0)');
+    // Rich arched-page crease shadow down center spine
+    const gutter = ctx.createLinearGradient(lw / 2 - 58, 0, lw / 2 + 58, 0);
+    gutter.addColorStop(0, 'rgba(60, 42, 22, 0)');
+    gutter.addColorStop(0.42, 'rgba(54, 36, 20, 0.24)');
+    gutter.addColorStop(0.495, 'rgba(26, 16, 8, 0.56)');
+    gutter.addColorStop(0.505, 'rgba(26, 16, 8, 0.56)');
+    gutter.addColorStop(0.58, 'rgba(54, 36, 20, 0.24)');
+    gutter.addColorStop(1, 'rgba(60, 42, 22, 0)');
     ctx.fillStyle = gutter;
-    ctx.fillRect(lw / 2 - 48, 0, 96, lh);
+    ctx.fillRect(lw / 2 - 58, 0, 116, lh);
 
     // Ruled parchment lines
     ctx.strokeStyle = 'rgba(72, 54, 34, 0.28)';
@@ -1295,10 +1295,10 @@ export function buildInterior(
   deskLampLight.position.set(3.72, 1.18, -0.04);
   group.add(deskLampLight);
 
-  // Soft, faint (opacity 0.07–0.11), wider curling steam wisps above teacup
+  // Very subtle slow-rising steam wisps above ceramic coffee mug
   const softSteamTex = createSoftSteamTexture();
   disposableTextures.push(softSteamTex);
-  const steamCount = 6;
+  const steamCount = 5;
   const steamPos = new Float32Array(steamCount * 3);
   const steamLife = new Float32Array(steamCount);
   for (let i = 0; i < steamCount; i++) steamLife[i] = i / steamCount;
@@ -1315,7 +1315,7 @@ export function buildInterior(
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = min(98.0, mix(36.0, 88.0, aLife) * (2.6 / max(0.85, -mv.z)));
+        gl_PointSize = min(76.0, mix(26.0, 68.0, aLife) * (2.2 / max(0.85, -mv.z)));
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1325,23 +1325,23 @@ export function buildInterior(
       varying float vLife;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        float env = smoothstep(0.0, 0.28, vLife) * smoothstep(1.0, 0.22, vLife);
-        gl_FragColor = vec4(vec3(0.95, 0.91, 0.85), tex.a * env * 0.11);
+        float env = smoothstep(0.0, 0.3, vLife) * smoothstep(1.0, 0.22, vLife);
+        gl_FragColor = vec4(vec3(0.95, 0.91, 0.85), tex.a * env * 0.068);
       }
     `,
   });
   const steamPoints = new Points(steamGeo, steamMat);
-  const steamAnchor = new Vector3(3.75, 0.92, 0.92);
+  const steamAnchor = new Vector3(3.88, 0.9, 1.06);
   group.add(steamPoints);
 
-  // ~22 tiny drifting golden dust motes inside the warm desk lamp cone
-  const moteCount = 22;
+  // Subtle slow-drifting atmospheric dust motes inside the warm desk lamp cone (opacity ~0.18)
+  const moteCount = 16;
   const moteBase = new Float32Array(moteCount * 3);
   const motePos = new Float32Array(moteCount * 3);
   for (let i = 0; i < moteCount; i++) {
     const a = (i / moteCount) * Math.PI * 2 + i * 1.1;
-    const r = 0.08 + ((i * 37) % 100) / 100 * 0.36;
-    const h = 0.06 + ((i * 53) % 100) / 100 * 0.42;
+    const r = 0.08 + ((i * 37) % 100) / 100 * 0.32;
+    const h = 0.08 + ((i * 53) % 100) / 100 * 0.38;
     moteBase[i * 3] = Math.cos(a) * r;
     moteBase[i * 3 + 1] = h;
     moteBase[i * 3 + 2] = Math.sin(a) * r;
@@ -1356,20 +1356,21 @@ export function buildInterior(
     vertexShader: /* glsl */ `
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(8.5 / max(0.5, -mv.z), 2.5, 6.5);
+        gl_PointSize = clamp(4.8 / max(0.5, -mv.z), 1.4, 3.2);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform sampler2D uMap;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(vec3(1.5, 1.05, 0.48), tex.a * 0.72);
+        gl_FragColor = vec4(vec3(1.15, 0.88, 0.56), tex.a * 0.18);
       }
     `,
   });
   const motePoints = new Points(moteGeo, moteMat);
-  const moteAnchor = new Vector3(3.75, 0.84, 0.08);
+  const moteAnchor = new Vector3(3.8, 0.84, -0.1);
   group.add(motePoints);
 
   // ── 7. Zone C: Open Stone Fireplace VFX, Firewood Basket & Dark Cork Pinboard ─
@@ -1864,7 +1865,7 @@ export function buildInterior(
     const [
       tableGlb,
       deskLampGlb,
-      teaGlb,
+      cupGlb,
       studyChairGlb,
       sconceGlb,
       chairGlb,
@@ -1875,7 +1876,6 @@ export function buildInterior(
       plantGlb,
       candlesGlb,
       chandelierGlb,
-      pocketWatchGlb,
       rugDiffTex,
       rugNorTex,
       rugArmTex,
@@ -1885,7 +1885,7 @@ export function buildInterior(
     ] = await Promise.all([
       loadProp('./models/wooden_table_02.glb', loader),
       loadProp('./models/desk_lamp_arm_01.glb', loader),
-      loadProp('./models/tea_set_01.glb', loader),
+      loadProp('./models/ceramic_cup_01.glb', loader),
       loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
@@ -1896,7 +1896,6 @@ export function buildInterior(
       loadProp('./models/potted_plant_01.glb', loader),
       loadProp('./models/brass_candleholders.glb', loader),
       loadProp('./models/Chandelier_01.glb', loader),
-      loadProp('./models/vintage_pocket_watch.glb', loader),
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
       loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
       loadTexAsync('./textures/hearth_rug/arm.webp', false),
@@ -1938,9 +1937,19 @@ export function buildInterior(
       tableGlb.traverse((c) => {
         const m = c as Mesh;
         if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          // Keep the wood roughness map intact, gently remapped into [0.58, 0.72] to stop white glare spots!
           m.material.roughness = 1.0;
           m.material.metalness = 0.0;
-          m.material.envMapIntensity = 0.28;
+          m.material.envMapIntensity = 0.24;
+          m.material.onBeforeCompile = (shader) => {
+            shader.fragmentShader = shader.fragmentShader.replace(
+              '#include <roughnessmap_fragment>',
+              `#include <roughnessmap_fragment>
+               roughnessFactor = mix(0.58, 0.72, clamp(roughnessFactor, 0.0, 1.0));`
+            );
+          };
+          m.material.customProgramCacheKey = () => 'desk-wood-matte-058-072';
+          m.material.needsUpdate = true;
         }
       });
       wrap.add(tableGlb);
@@ -2032,6 +2041,37 @@ export function buildInterior(
       return new Box3().setFromObject(wrap);
     };
 
+    // Always-visible feathered contact-shadow decals (0.002 above desk surface) grounding every tabletop prop
+    const deskShadowCanvas = document.createElement('canvas');
+    deskShadowCanvas.width = 128;
+    deskShadowCanvas.height = 128;
+    const dsCtx = deskShadowCanvas.getContext('2d')!;
+    const dsGrad = dsCtx.createRadialGradient(64, 64, 14, 64, 64, 62);
+    dsGrad.addColorStop(0, 'rgba(8, 4, 2, 0.72)');
+    dsGrad.addColorStop(0.52, 'rgba(10, 5, 2, 0.36)');
+    dsGrad.addColorStop(1, 'rgba(10, 5, 2, 0)');
+    dsCtx.fillStyle = dsGrad;
+    dsCtx.fillRect(0, 0, 128, 128);
+    const deskShadowTex = new CanvasTexture(deskShadowCanvas);
+    disposableTextures.push(deskShadowTex);
+    const deskShadowMat = new MeshBasicMaterial({
+      map: deskShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+    });
+    disposableMaterials.push(deskShadowMat);
+    const deskContactGroup = new Group();
+    deskContactGroup.name = 'desk-contact-shadows';
+    const addDeskShadow = (x: number, z: number, sx: number, sz: number, rotY = 0) => {
+      const plane = new Mesh(contactGeo, deskShadowMat);
+      plane.position.set(x, deskTopY + 0.002, z);
+      plane.rotation.y = rotY;
+      plane.scale.set(sx, 1, sz);
+      deskContactGroup.add(plane);
+    };
+    group.add(deskContactGroup);
+
     // Varied leather-bound beveled vintage books using real Poly Haven fabric_leather_02 PBR
     const makeBookLeatherMat = (tint: string, rough = 0.72) => {
       const m = new MeshStandardMaterial({
@@ -2085,6 +2125,11 @@ export function buildInterior(
     rowGroup.position.set(tCenter.x + 0.22, deskTopY, tBox.min.z + 0.08);
     rowGroup.rotation.y = 0.14;
     group.add(rowGroup);
+    rowGroup.updateMatrixWorld(true);
+    const rowBox = new Box3().setFromObject(rowGroup);
+    const rowC = rowBox.getCenter(new Vector3());
+    const rowSz = rowBox.getSize(new Vector3());
+    addDeskShadow(rowC.x, rowC.z, rowSz.x + 0.12, rowSz.z + 0.14, 0.14);
 
     // Horizontal stack of 4 varied leather-bound beveled vintage books beside the upright row
     const clothSpecs: Array<{ w: number; h: number; d: number; idx: number; rot: number }> = [
@@ -2111,39 +2156,40 @@ export function buildInterior(
       group.add(vol);
       stackY += bk.h;
     }
+    addDeskShadow(tCenter.x - 0.14, tBox.min.z + 0.34, 0.3, 0.34);
 
-    // Tamed desk_lamp_arm_01 shifted 12cm further from book spines so wood grain & gilded spines read cleanly
+    // Desk lamp repositioned off-center (back-left near books, angled warmly toward open journal)
     if (deskLampGlb) {
       deskLampGlb.traverse((c) => {
         const m = c as Mesh;
         if (m.isMesh && m.material instanceof MeshStandardMaterial) {
           if (m.material.emissiveIntensity > 0.45) {
             m.material.emissive.set('#ffcb88');
-            m.material.emissiveIntensity = 0.42;
+            m.material.emissiveIntensity = 0.46;
           }
-          m.material.roughness = Math.max(0.28, m.material.roughness);
+          m.material.roughness = Math.max(0.32, m.material.roughness);
         }
       });
-      const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.24, tCenter.z - 0.02, -Math.PI * 0.56);
+      const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.22, tBox.min.z + 0.48, -Math.PI * 0.3);
       const lc = lb.getCenter(new Vector3());
-      addContactShadow(lc.x, deskTopY, lc.z, 0.34, 0.34); // desk_lamp_arm_01 tabletop contact shadow
-      deskLampLight.intensity = 0.95;
-      deskLampLight.position.set(lc.x - 0.22, lb.max.y - 0.04, lc.z + 0.08);
-      moteAnchor.set(lc.x - 0.16, deskTopY + 0.02, lc.z + 0.12);
+      addDeskShadow(lc.x + 0.04, lc.z - 0.02, 0.26, 0.26);
+      deskLampLight.intensity = 0.88;
+      deskLampLight.position.set(lc.x - 0.14, lb.max.y - 0.05, lc.z + 0.24);
+      moteAnchor.set(lc.x - 0.12, deskTopY + 0.02, lc.z + 0.22);
     }
 
-    // Open Leather Journal (curved cream pages + crisp dark espresso ink) — clickable Blog!
-    const journalW = 0.4;
-    const journalD = 0.28;
+    // Open Leather Journal (gently arched 2048px pages + painted crease shadow) — clickable Blog!
+    const journalW = 0.42;
+    const journalD = 0.29;
     const journalGroup = new Group();
-    journalGroup.position.set(tCenter.x - 0.08, deskTopY + 0.009, tCenter.z - 0.2);
+    journalGroup.position.set(tCenter.x - 0.08, deskTopY + 0.009, tCenter.z - 0.16);
     journalGroup.rotation.y = -Math.PI / 2 + 0.06;
 
     const jRimMat = new MeshStandardMaterial({
       color: '#3a1e13',
       emissive: new Color('#ff9f43'),
       emissiveIntensity: 0.05,
-      roughness: 0.72,
+      roughness: 0.78,
     });
     disposableMaterials.push(jRimMat);
     addBox(journalW + 0.036, 0.016, journalD + 0.026, 0, 0, 0, jRimMat, journalGroup);
@@ -2153,21 +2199,22 @@ export function buildInterior(
     jPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     jPageTexRef = jPageTex;
     disposableTextures.push(jPageTex);
-    const jPageMat = new MeshStandardMaterial({ map: jPageTex, roughness: 0.92, metalness: 0.0, side: DoubleSide });
+    const jPageMat = new MeshStandardMaterial({ map: jPageTex, roughness: 0.94, metalness: 0.0, side: DoubleSide });
     disposableMaterials.push(jPageMat);
-    const jPageGeo = createCurvedOpenPagesGeometry(journalW, journalD, 0.021);
+    const jPageGeo = createCurvedOpenPagesGeometry(journalW, journalD, 0.025);
     const jPage = new Mesh(jPageGeo, jPageMat);
     jPage.position.y = 0.011;
     journalGroup.add(jPage);
 
     // Brass fountain pen resting diagonally across the right-hand open journal page
     const pen = createBrassFountainPen(brassMat, lacquerMat);
-    const penCenterX = 0.1;
-    pen.position.set(penCenterX, 0.017 + sampleOpenPageY(penCenterX, journalW, 0.021), 0.034);
+    const penCenterX = 0.105;
+    pen.position.set(penCenterX, 0.017 + sampleOpenPageY(penCenterX, journalW, 0.025), 0.034);
     pen.rotation.y = -0.62;
     journalGroup.add(pen);
 
     group.add(journalGroup);
+    addDeskShadow(journalGroup.position.x, journalGroup.position.z, journalD + 0.12, journalW + 0.14, 0.06);
     interactables.push({
       mesh: jPage,
       payload: { kind: 'blog', label: 'Open Field Notes / Blog' },
@@ -2176,57 +2223,10 @@ export function buildInterior(
       },
     });
 
-    // vintage_pocket_watch with live local-time hour & minute hands + clickable curiosity hitbox!
-    let watchHourPivot: Group | null = null;
-    let watchMinPivot: Group | null = null;
-    if (pocketWatchGlb) {
-      const wb = placeOnTable(pocketWatchGlb, 0.088, tCenter.x - 0.25, tCenter.z + 0.09, -Math.PI * 0.56, 0.002);
-      const wc = wb.getCenter(new Vector3());
-      // Crisp ivory clock hands mounted right at front face of pocket watch dial
-      const handMat = new MeshBasicMaterial({ color: '#f6ebda' });
-      const pinMat = new MeshBasicMaterial({ color: '#e2b25e' });
-      disposableMaterials.push(handMat, pinMat);
-      const handsAnchor = new Group();
-      handsAnchor.position.set(wc.x - 0.025, wc.y + 0.004, wc.z + 0.005);
-      handsAnchor.rotation.y = -Math.PI / 2;
-      const pin = new Mesh(new CylinderGeometry(0.0028, 0.0028, 0.004, 10), pinMat);
-      pin.rotation.x = Math.PI / 2;
-      handsAnchor.add(pin);
-      watchHourPivot = new Group();
-      const hBar = new Mesh(new BoxGeometry(0.0032, 0.0155, 0.0022), handMat);
-      hBar.position.y = 0.0068;
-      watchHourPivot.add(hBar);
-      watchMinPivot = new Group();
-      const mBar = new Mesh(new BoxGeometry(0.002, 0.0225, 0.0022), handMat);
-      mBar.position.y = 0.01;
-      watchMinPivot.add(mBar);
-      handsAnchor.add(watchHourPivot, watchMinPivot);
-      group.add(handsAnchor);
-
-      const watchHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-      disposableMaterials.push(watchHitMat);
-      const watchHit = new Mesh(new SphereGeometry(0.085, 8, 8), watchHitMat);
-      watchHit.position.copy(wc);
-      watchHit.name = 'pocket-watch-hitbox';
-      group.add(watchHit);
-      const watchGlow = new PointLight(0xffb868, 0, 0.55, 2.0);
-      watchGlow.position.set(wc.x - 0.08, wc.y + 0.08, wc.z);
-      group.add(watchGlow);
-      interactables.push({
-        mesh: watchHit,
-        payload: { kind: 'watch', label: 'Pocket Watch · Sync Time' },
-        setHover: (h) => {
-          watchGlow.intensity = h ? 0.55 : 0;
-        },
-      });
-      watchHourHandRef = watchHourPivot;
-      watchMinHandRef = watchMinPivot;
-    }
-
-    // Brass-Clipped Resume Folio — cleanly separated beside journal & pocket watch
+    // Brass-Clipped Resume Folio — cleanly separated beside journal & well clear of the ceramic coffee mug
     const resumeGroup = new Group();
-    resumeGroup.position.set(tCenter.x - 0.04, deskTopY + 0.008, tCenter.z + 0.28);
-    resumeGroup.rotation.y = -Math.PI / 2 - 0.12;
+    resumeGroup.position.set(tCenter.x - 0.06, deskTopY + 0.008, tCenter.z + 0.34);
+    resumeGroup.rotation.y = -Math.PI / 2 - 0.1;
     const rClipMat = new MeshStandardMaterial({
       color: '#cf9b52',
       emissive: new Color('#ff9f43'),
@@ -2241,13 +2241,14 @@ export function buildInterior(
     rPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     rPageTexRef = rPageTex;
     disposableTextures.push(rPageTex);
-    const rPageMat = new MeshStandardMaterial({ map: rPageTex, roughness: 0.92, metalness: 0.0 });
+    const rPageMat = new MeshStandardMaterial({ map: rPageTex, roughness: 0.94, metalness: 0.0 });
     disposableMaterials.push(rPageMat);
     const rPage = new Mesh(new PlaneGeometry(0.21, 0.29), rPageMat);
     rPage.rotation.x = -Math.PI / 2;
     rPage.position.set(0, 0.009, 0.01);
     resumeGroup.add(rPage);
     group.add(resumeGroup);
+    addDeskShadow(resumeGroup.position.x, resumeGroup.position.z, 0.42, 0.34, -0.1);
     interactables.push({
       mesh: rPage,
       payload: { kind: 'resume', label: 'Resume Folio (PDF)' },
@@ -2256,21 +2257,53 @@ export function buildInterior(
       },
     });
 
-    // Cleaned tea_set_01 (ONLY teapot + lid + 1 teacup seated on 1 saucer, zero extra lined-up saucers)
-    if (teaGlb) {
-      const tb = placeOnTable(teaGlb, 0.14, tCenter.x + 0.02, tBox.max.z - 0.34, 0.42, 0.002, true);
-      let cupNode: Object3D | null = null;
-      teaGlb.traverse((obj) => {
-        if (/cup_small_01/i.test(obj.name)) cupNode = obj;
+    // Single Poly Haven CC0 1k ceramic coffee cup on beveled walnut + leather coaster (top-right corner, clear of resume)
+    const coasterX = tCenter.x + 0.16;
+    const coasterZ = tBox.max.z - 0.28;
+    const coasterH = 0.009;
+    const coasterGroup = new Group();
+    coasterGroup.position.set(coasterX, deskTopY, coasterZ);
+    const coasterRim = new Mesh(new CylinderGeometry(0.068, 0.065, coasterH, 28), walnutMat);
+    coasterRim.position.y = coasterH / 2;
+    coasterRim.castShadow = true;
+    coasterRim.receiveShadow = true;
+    const coasterInlayMat = new MeshStandardMaterial({
+      color: '#3c241b',
+      map: leatherDiffTex ?? undefined,
+      normalMap: leatherNorTex ?? undefined,
+      roughnessMap: leatherArmTex ?? undefined,
+      roughness: leatherArmTex ? 1.0 : 0.78,
+      metalness: 0.02,
+    });
+    disposableMaterials.push(coasterInlayMat);
+    const coasterInlay = new Mesh(new CylinderGeometry(0.056, 0.056, 0.002, 24), coasterInlayMat);
+    coasterInlay.position.y = coasterH + 0.001;
+    coasterGroup.add(coasterRim, coasterInlay);
+    group.add(coasterGroup);
+    addDeskShadow(coasterX, coasterZ, 0.21, 0.21);
+
+    if (cupGlb) {
+      cupGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          m.material.roughness = Math.max(0.28, m.material.roughness);
+          m.material.envMapIntensity = 0.45;
+        }
       });
-      if (cupNode) {
-        const cb = new Box3().setFromObject(cupNode);
-        const cc = cb.getCenter(new Vector3());
-        steamAnchor.set(cc.x, cb.max.y + 0.004, cc.z);
-      } else {
-        const tc = tb.getCenter(new Vector3());
-        steamAnchor.set(tc.x, tb.max.y - 0.01, tc.z);
-      }
+      const cupWrap = new Group();
+      const cupFit = fitToHeight(cupGlb, 0.082, true);
+      cupWrap.add(cupGlb);
+      cupWrap.rotation.y = -0.68;
+      cupWrap.position.set(coasterX, deskTopY + coasterH + 0.002, coasterZ);
+      group.add(cupWrap);
+      // Warm dark coffee meniscus right inside the ceramic cup rim
+      const coffeeMat = new MeshStandardMaterial({ color: '#1b110b', roughness: 0.16, metalness: 0.05 });
+      disposableMaterials.push(coffeeMat);
+      const coffeeDisc = new Mesh(new CircleGeometry(0.036, 20), coffeeMat);
+      coffeeDisc.rotation.x = -Math.PI / 2;
+      coffeeDisc.position.set(coasterX, deskTopY + coasterH + cupFit.height * 0.78, coasterZ);
+      group.add(coffeeDisc);
+      steamAnchor.set(coasterX, deskTopY + coasterH + cupFit.height + 0.006, coasterZ);
     }
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
@@ -2557,8 +2590,6 @@ export function buildInterior(
   };
 
   const phonograph = buildVintagePhonograph(walnutMat);
-  let watchHourHandRef: Group | null = null;
-  let watchMinHandRef: Group | null = null;
 
   const GLASS_MOOD_PRESETS: Record<MoodPresetId, { refl: number; frost: number }> = {
     night: { refl: 0.28, frost: 0.3 },
@@ -2575,15 +2606,6 @@ export function buildInterior(
   ) => {
     const safeDt = Math.min(0.05, Math.max(0, dt));
     if (stokeEnergy > 0) stokeEnergy = Math.max(0, stokeEnergy - safeDt * 0.58);
-
-    // Drive live local-time pocket watch hands from real Date() clock
-    if (watchHourHandRef && watchMinHandRef) {
-      const nowDate = new Date();
-      const mins = nowDate.getMinutes() + nowDate.getSeconds() / 60;
-      const hrs = (nowDate.getHours() % 12) + mins / 60;
-      watchHourHandRef.rotation.z = -(hrs / 12) * Math.PI * 2;
-      watchMinHandRef.rotation.z = -(mins / 60) * Math.PI * 2;
-    }
 
     // Tint detailed 13-tier Douglas-fir silhouettes subtly with mood horizon (dark needle silhouettes)
     pineNeedleMat.color.setRGB(
@@ -2640,30 +2662,30 @@ export function buildInterior(
       }
     }
 
-    // Soft curling tea steam wisps rising gently with horizontal sine drift
+    // Very subtle slow-rising steam wisps above ceramic coffee mug
     for (let i = 0; i < steamCount; i++) {
-      let life = steamLife[i]! + safeDt * 0.26;
+      let life = steamLife[i]! + safeDt * 0.16;
       if (life >= 1) life -= 1;
       steamLife[i] = life;
       steamPosAttr.setXYZ(
         i,
-        steamAnchor.x + Math.sin(time * 0.95 + i * 1.6 + life * 3.0) * (0.04 + 0.055 * life),
-        steamAnchor.y + life * 0.36,
-        steamAnchor.z + Math.cos(time * 0.8 + i * 1.4 + life * 2.5) * (0.035 + 0.05 * life)
+        steamAnchor.x + Math.sin(time * 0.65 + i * 1.6 + life * 2.5) * (0.02 + 0.032 * life),
+        steamAnchor.y + life * 0.24,
+        steamAnchor.z + Math.cos(time * 0.55 + i * 1.4 + life * 2.1) * (0.018 + 0.028 * life)
       );
       steamLifeAttr.setX(i, life);
     }
     steamPosAttr.needsUpdate = true;
     steamLifeAttr.needsUpdate = true;
 
-    // ~22 drifting golden dust motes floating inside desk lamp cone (hidden on Lite tier)
+    // Gentle slow-drifting atmospheric dust motes floating inside desk lamp cone (hidden on Lite tier)
     if (allowVolumetrics) {
       for (let i = 0; i < moteCount; i++) {
         motePosAttr.setXYZ(
           i,
-          moteAnchor.x + moteBase[i * 3]! + Math.sin(time * 0.55 + i * 1.7) * 0.045,
-          moteAnchor.y + moteBase[i * 3 + 1]! + Math.cos(time * 0.42 + i * 2.1) * 0.035,
-          moteAnchor.z + moteBase[i * 3 + 2]! + Math.sin(time * 0.48 + i * 1.3) * 0.045
+          moteAnchor.x + moteBase[i * 3]! + Math.sin(time * 0.26 + i * 1.7) * 0.03,
+          moteAnchor.y + moteBase[i * 3 + 1]! + Math.cos(time * 0.22 + i * 2.1) * 0.022,
+          moteAnchor.z + moteBase[i * 3 + 2]! + Math.sin(time * 0.24 + i * 1.3) * 0.03
         );
       }
       motePosAttr.needsUpdate = true;

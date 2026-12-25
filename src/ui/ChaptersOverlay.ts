@@ -19,7 +19,7 @@ const CHAPTER_GUIDANCE: Record<ChapterId, string> = {
   approach: 'Scroll to enter the clearing · Click Enter with Sound or the Sound pill for music',
   threshold: 'Click the brass plaque to connect · Keep scrolling to step inside',
   craft: 'Click any framed project on the timber wall to open its case study',
-  desk: 'Click the open journal for notes, the clipboard for resume, or the pocket watch',
+  desk: 'Click the open journal for notes or the clipboard for resume',
   hearth: 'Click the brass phonograph for YouTube music · Click the logs to stoke the fire',
   gallery: 'Click any painting to inspect the unfiltered original',
   finale: 'Click the moon to launch a shooting star · Try Explore to roam freely',
