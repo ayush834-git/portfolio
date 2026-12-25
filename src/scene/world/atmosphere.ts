@@ -121,13 +121,30 @@ export function buildAtmosphere(
           sky = mix(sky, cloudCol, cl * horizonFade * 0.32);
         }
 
-        // Crisp twinkling stars emerging in Blue Hour & Night
-        if (uStarOpacity > 0.01 && d.y > 0.08) {
-          vec2 suv = floor(d.xz / (d.y + 0.15) * 115.0);
-          float starRand = hash(suv);
-          if (starRand > 0.9935) {
-            float twinkle = 0.55 + 0.45 * sin(uTime * (2.2 + starRand * 4.0) + starRand * 90.0);
-            sky += vec3(0.92, 0.95, 1.0) * twinkle * uStarOpacity * smoothstep(0.08, 0.38, d.y) * 0.92;
+        // Crisp soft circular pinpoint stars emerging in Blue Hour & Night (spherical coords avoid horizontal stretch)
+        if (uStarOpacity > 0.01 && d.y > 0.06) {
+          float az = atan(d.z, d.x);
+          float el = asin(clamp(d.y, -1.0, 1.0));
+          // Two layered star grids for varied density & subtle scale
+          vec2 uvA = vec2(az * 42.0, el * 42.0);
+          vec2 cellA = floor(uvA);
+          float rA = hash(cellA);
+          if (rA > 0.945) {
+            vec2 offA = vec2(hash(cellA + 7.1), hash(cellA + 19.3)) * 0.62 + 0.19;
+            float distA = length((fract(uvA) - offA) * vec2(max(0.28, cos(el)), 1.0));
+            float dotA = smoothstep(0.11, 0.02, distA);
+            float twA = 0.58 + 0.42 * sin(uTime * (1.8 + rA * 3.0) + rA * 90.0);
+            sky += vec3(0.92, 0.95, 1.0) * dotA * twA * uStarOpacity * smoothstep(0.06, 0.28, d.y) * 1.15;
+          }
+          vec2 uvB = vec2(az * 86.0 + 13.7, el * 86.0 + 5.2);
+          vec2 cellB = floor(uvB);
+          float rB = hash(cellB + 31.4);
+          if (rB > 0.968) {
+            vec2 offB = vec2(hash(cellB + 3.7), hash(cellB + 11.9)) * 0.6 + 0.2;
+            float distB = length((fract(uvB) - offB) * vec2(max(0.28, cos(el)), 1.0));
+            float dotB = smoothstep(0.095, 0.015, distB);
+            float twB = 0.62 + 0.38 * sin(uTime * (2.4 + rB * 4.0) + rB * 60.0);
+            sky += vec3(0.84, 0.90, 1.0) * dotB * twB * uStarOpacity * smoothstep(0.08, 0.32, d.y) * 0.72;
           }
         }
 

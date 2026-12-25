@@ -57,18 +57,22 @@ export const DEFAULT_EXPLORE_BOUNDS: ExploreBounds = {
 };
 
 export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
-  minX: -5.8,
-  maxX: 5.8,
-  minZ: -4.2,
-  maxZ: 4.4,
-  eyeHeight: 1.68,
+  minX: -4.15,
+  maxX: 4.15,
+  minZ: -3.35,
+  maxZ: 3.35,
+  eyeHeight: 1.65,
   obstacles: [
     // Study desk along East window
-    { minX: 4.35, maxX: 6.2, minZ: -0.9, maxZ: 1.85 },
+    { minX: 3.12, maxX: 4.55, minZ: -0.9, maxZ: 1.5 },
     // Masonry heater / hearth stove on West wall
-    { minX: -6.9, maxX: -5.2, minZ: -2.3, maxZ: -0.1 },
-    // Hearth lounge chair
-    { minX: -4.65, maxX: -3.35, minZ: -0.2, maxZ: 1.1 },
+    { minX: -4.6, maxX: -3.25, minZ: -1.45, maxZ: 0.35 },
+    // Hearth coffee table
+    { minX: -2.68, maxX: -1.68, minZ: -1.05, maxZ: -0.05 },
+    // Hearth sofa
+    { minX: -1.45, maxX: -0.35, minZ: -1.75, maxZ: 0.65 },
+    // Hearth lounge armchair
+    { minX: -3.2, maxX: -2.18, minZ: 0.55, maxZ: 1.55 },
   ],
 };
 

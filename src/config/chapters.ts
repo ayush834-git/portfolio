@@ -1,4 +1,11 @@
-export type ChapterId = 'approach' | 'threshold' | 'craft' | 'desk' | 'hearth' | 'gallery';
+export type ChapterId =
+  | 'approach'
+  | 'threshold'
+  | 'craft'
+  | 'desk'
+  | 'hearth'
+  | 'gallery'
+  | 'finale';
 
 export type ChapterZone = 'exterior' | 'interior';
 
@@ -10,16 +17,21 @@ export interface ChapterDefinition {
   axisCode: string;
   axisLabel: string;
   zone: ChapterZone;
-  /** Scroll range in [0, 1], contiguous across all 6 stops */
+  /** Scroll range in [0, 1], contiguous across all 7 stops */
   range: readonly [number, number];
   /** Target scroll stop for nav dot clicks */
   anchor: number;
   align: 'left' | 'right' | 'center';
 }
 
-export const DOOR_THRESHOLD_OPEN_START = 0.28;
-export const DOOR_SWAP_T = 0.33;
-export const DOOR_THRESHOLD_OPEN_END = 0.34;
+export const DOOR_THRESHOLD_OPEN_START = 0.22;
+export const WINDOW_SWAP_T = 0.29;
+export const DOOR_SWAP_T = WINDOW_SWAP_T;
+export const DOOR_THRESHOLD_OPEN_END = 0.29;
+export const DESK_CUT_T = 0.485;
+export const HEARTH_CUT_T = 0.6;
+export const GALLERY_CUT_T = 0.74;
+export const FINALE_SWAP_T = 0.88;
 
 export const CHAPTERS: readonly ChapterDefinition[] = [
   {
@@ -30,20 +42,20 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisCode: 'Z-AXIS',
     axisLabel: 'EXT · TRAIL APPROACH',
     zone: 'exterior',
-    range: [0.0, 0.16],
+    range: [0.0, 0.14],
     anchor: 0.0,
     align: 'left',
   },
   {
     id: 'threshold',
     roman: 'II',
-    title: 'Contact',
+    title: 'Porch',
     navLabel: 'Contact',
     axisCode: 'PORCH',
-    axisLabel: 'EXT · PORCH NAMEPLATE',
+    axisLabel: 'EXT · NAMEPLATE & WINDOW',
     zone: 'exterior',
-    range: [0.16, 0.32],
-    anchor: 0.24,
+    range: [0.14, 0.29],
+    anchor: 0.22,
     align: 'left',
   },
   {
@@ -54,8 +66,8 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisCode: 'NORTH',
     axisLabel: 'INT · CRAFT WALL',
     zone: 'interior',
-    range: [0.32, 0.52],
-    anchor: 0.45,
+    range: [0.29, 0.44],
+    anchor: 0.37,
     align: 'left',
   },
   {
@@ -64,10 +76,10 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     title: 'Desk',
     navLabel: 'Desk',
     axisCode: 'EAST',
-    axisLabel: 'INT · STUDY & TEA',
+    axisLabel: 'INT · MACRO STUDY DESK',
     zone: 'interior',
-    range: [0.52, 0.7],
-    anchor: 0.61,
+    range: [0.44, 0.6],
+    anchor: 0.55,
     align: 'left',
   },
   {
@@ -76,10 +88,10 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     title: 'Process',
     navLabel: 'Process',
     axisCode: 'WEST',
-    axisLabel: 'INT · HEARTH STUDIO',
+    axisLabel: 'INT · HEARTH LOUNGE',
     zone: 'interior',
-    range: [0.7, 0.85],
-    anchor: 0.775,
+    range: [0.6, 0.74],
+    anchor: 0.67,
     align: 'right',
   },
   {
@@ -90,9 +102,21 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisCode: 'SOUTH',
     axisLabel: 'INT · GALLERY WALL',
     zone: 'interior',
-    range: [0.85, 1.0],
-    anchor: 0.94,
+    range: [0.74, 0.88],
+    anchor: 0.855,
     align: 'right',
+  },
+  {
+    id: 'finale',
+    roman: 'VII',
+    title: 'Night Sky',
+    navLabel: 'Sky',
+    axisCode: 'PORCH',
+    axisLabel: 'EXT · PORCH CHAIR FINALE',
+    zone: 'exterior',
+    range: [0.88, 1.0],
+    anchor: 0.96,
+    align: 'left',
   },
 ];
 
@@ -109,7 +133,7 @@ export function getActiveChapter(progress: number): ChapterDefinition {
 }
 
 /** Smooth 0->1->0 visibility envelope for a chapter's DOM panel */
-export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.032): number {
+export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.026): number {
   const [start, end] = chapter.range;
   const t = Math.max(0, Math.min(1, progress));
 

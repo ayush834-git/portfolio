@@ -1,7 +1,12 @@
 import { CHAPTERS, getActiveChapter } from '../config/chapters.ts';
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import type { FrameUpdate } from '../scene/experience.ts';
-import { MOOD_PRESET_ORDER, MOOD_PRESETS, type MoodPresetId } from '../scene/mood.ts';
+import {
+  DEFAULT_MOOD_PRESET_ID,
+  MOOD_PRESET_ORDER,
+  MOOD_PRESETS,
+  type MoodPresetId,
+} from '../scene/mood.ts';
 
 export class Hud {
   private readonly statusText: HTMLElement | null;
@@ -44,7 +49,7 @@ export class Hud {
         </button>
         <div class="hud-center-status" aria-hidden="true">
           <span class="hud-dot"></span>
-          <span id="hud-status-text">01 / APPROACH · GOLDEN HOUR</span>
+          <span id="hud-status-text">01 / APPROACH · ${MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood.label.toUpperCase()}</span>
         </div>
         <nav class="hud-nav" aria-label="Primary sections">
           ${navButtonsHtml}
@@ -98,7 +103,8 @@ export class Hud {
     if (moodDock) {
       moodDock.innerHTML = MOOD_PRESET_ORDER.map((id) => {
         const p = MOOD_PRESETS[id];
-        return `<button type="button" class="mood-btn" data-mood-btn="${id}" aria-pressed="${id === 'dusk'}">
+        const isDefault = id === DEFAULT_MOOD_PRESET_ID;
+        return `<button type="button" class="mood-btn${isDefault ? ' is-active' : ''}" data-mood-btn="${id}" aria-pressed="${isDefault}">
           <span>${p.label}</span>
           <kbd>${p.shortcut}</kbd>
         </button>`;

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-mood="dusk">
+<html lang="en" data-mood="night">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,7 +21,7 @@
       rel="stylesheet"
     />
   </head>
-  <body data-theme-mode="light">
+  <body data-theme-mode="dark">
     <a class="skip-link" href="#chapters-root">Skip to portfolio content</a>
 
     <!-- WebGL Scene Canvas -->
@@ -30,9 +30,10 @@
     <!-- Atmospheric CSS Fallback (shown only if WebGL fails) -->
     <div id="webgl-fallback" class="webgl-fallback" hidden aria-hidden="true"></div>
 
-    <!-- Subtle cinema vignette, blend mist pulse & 35mm film grain -->
+    <!-- Subtle cinema vignette, window bloom pulse, editorial cut fade & 35mm film grain -->
     <div class="atmosphere-scrim" aria-hidden="true"></div>
     <div class="blend-veil" id="blend-veil" aria-hidden="true"></div>
+    <div class="cut-veil" id="cut-veil" aria-hidden="true"></div>
     <div class="film-grain" aria-hidden="true"></div>
 
     <!-- Preloader Curtain -->

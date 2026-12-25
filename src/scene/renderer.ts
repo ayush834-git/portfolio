@@ -13,7 +13,13 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { MOOD_PRESET_ORDER, MOOD_PRESETS, type MoodPresetId, type MoodState } from './mood.ts';
+import {
+  DEFAULT_MOOD_PRESET_ID,
+  MOOD_PRESET_ORDER,
+  MOOD_PRESETS,
+  type MoodPresetId,
+  type MoodState,
+} from './mood.ts';
 import {
   createCinematicComposer,
   type CinematicComposerHandle,
@@ -81,7 +87,7 @@ export function createSceneRenderer(
   renderer.shadowMap.needsUpdate = true;
 
   const scene = new Scene();
-  const fog = new FogExp2(0x8d7f74, 0.0132);
+  const fog = new FogExp2(0x111829, 0.0185);
   scene.fog = fog;
 
   const camera = new PerspectiveCamera(46, width / height, 0.15, 220);
@@ -167,8 +173,8 @@ export function createSceneRenderer(
 
       hdriActive = envRenderTargets.size > 0;
       if (hdriActive) {
-        const initial: MoodPresetId = envRenderTargets.has('dusk')
-          ? 'dusk'
+        const initial: MoodPresetId = envRenderTargets.has(DEFAULT_MOOD_PRESET_ID)
+          ? DEFAULT_MOOD_PRESET_ID
           : (envRenderTargets.keys().next().value as MoodPresetId);
         setEnvironmentPreset(initial, 1.0);
         hemiLight.intensity = 0.26;

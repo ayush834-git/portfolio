@@ -100,77 +100,38 @@ function createInteriorWindowMaterial(variant: number): ShaderMaterial {
       }
 
       void main() {
-        // Normalize ray inside virtual cabin room box [-0.5..0.5, -0.5..0.5, -1.35..0]
-        vec3 p = vec3(vUv.x - 0.5, vUv.y - 0.5, 0.0);
-        vec3 d = normalize(vLocalViewDir);
-        d.z = min(-0.08, d.z); // ensure inward direction
+        // Warm parallax cabin window depth without hard ray-box creases or milky washout
+        vec2 p = vUv - 0.5;
+        vec2 shift = normalize(vLocalViewDir).xy * -0.14;
+        vec2 uv = p + shift;
 
-        float depth = 1.25;
-        vec3 invD = 1.0 / vec3(
-          abs(d.x) < 0.001 ? 0.001 : d.x,
-          abs(d.y) < 0.001 ? 0.001 : d.y,
-          d.z
-        );
-
-        float tX = ((d.x > 0.0 ? 0.5 : -0.5) - p.x) * invD.x;
-        float tY = ((d.y > 0.0 ? 0.5 : -0.5) - p.y) * invD.y;
-        float tZ = (-depth - p.z) * invD.z;
-        float tHit = min(min(tX, tY), tZ);
-
-        vec3 hit = p + d * tHit;
-        // Soft continuous edge transitions (eliminates 1px ray-box corner seam close up)
-        float wBack = smoothstep(0.06, -0.06, tZ - min(tX, tY));
-        float wHoriz = smoothstep(0.06, -0.06, tY - tX) * (1.0 - wBack);
-        float wFloor = wHoriz * smoothstep(0.08, -0.08, d.y);
-        float wCeil = wHoriz * smoothstep(-0.08, 0.08, d.y);
-        float isBack = wBack;
-
-        // Warm cedar interior tone with soft horizontal wash (no mismatched wall/floor crease)
-        float plank = 0.90 + 0.10 * sin((hit.y * 22.0) + hash(vec2(floor(hit.y * 11.0), 2.0)));
-        vec3 wallCol = vec3(0.42, 0.22, 0.10) * plank;
-        vec3 floorCol = vec3(0.28, 0.15, 0.08);
-        vec3 ceilCol = vec3(0.32, 0.18, 0.09);
-
-        vec3 room = mix(wallCol, floorCol, wFloor * 0.55);
-        room = mix(room, ceilCol, wCeil * 0.55);
-
-        // Warm soft lamp pool + subtle flicker (hearth warmth!)
+        // Soft glowing golden tungsten interior warmth behind mullioned night glass
         float flicker = 0.94 + 0.06 * sin(uTime * 3.1 + uVariant * 4.0) * sin(uTime * 1.7 + 0.5);
-        vec2 lampCenter = mix(vec2(0.16, -0.05), vec2(-0.18, -0.08), uVariant);
-        float lampDist = length(hit.xy - lampCenter);
-        float lampFalloff = exp(-lampDist * 2.55);
+        vec2 lampCenter = mix(vec2(0.14, -0.06), vec2(-0.14, -0.02), uVariant);
+        float lampCore = exp(-length(uv - lampCenter) * 3.2);
+        float ambientPool = exp(-length(uv * vec2(0.85, 1.08)) * 1.55);
 
-        // Variant 0: Bookshelf silhouette on back wall; Variant 1: Desk lamp & framed print
-        float silhouette = 1.0;
-        if (isBack > 0.5) {
-          if (uVariant < 0.5) {
-            // Soft out-of-focus bookshelf bands behind frosted/warm glass
-            float shelves = 0.68 + 0.32 * smoothstep(0.06, 0.18, abs(fract(hit.y * 4.5) - 0.5));
-            float books = 0.78 + 0.22 * hash(vec2(floor(hit.x * 16.0), floor(hit.y * 4.5)));
-            float shelfArea = smoothstep(-0.46, -0.34, hit.x) * smoothstep(0.14, 0.02, hit.x)
-                            * smoothstep(-0.46, -0.34, hit.y) * smoothstep(0.42, 0.28, hit.y);
-            silhouette = mix(1.0, 0.58 * shelves * books, shelfArea);
-          } else {
-            // Brass lamp shade glow cone & soft desk horizon
-            float shade = smoothstep(0.12, 0.015, length(vec2((hit.x - lampCenter.x) * 1.15, hit.y - lampCenter.y - 0.08)));
-            room += vec3(1.15, 0.72, 0.32) * shade * 0.85;
-            float desk = smoothstep(-0.18, -0.26, hit.y) * smoothstep(-0.42, -0.30, hit.x) * smoothstep(0.44, 0.32, hit.x);
-            silhouette = mix(1.0, 0.62, desk);
-          }
-        }
+        vec3 deepTimber = vec3(0.085, 0.028, 0.008);
+        vec3 midAmber = vec3(0.86, 0.31, 0.045);
+        vec3 brightCore = vec3(1.55, 0.78, 0.16);
+        vec3 room = mix(deepTimber, midAmber, clamp(ambientPool * 0.95, 0.0, 1.0));
+        room += brightCore * lampCore * 0.76;
 
-        vec3 warmBounce = vec3(1.18, 0.62, 0.24) * (0.24 + 1.05 * lampFalloff) * silhouette * flicker;
-        // Soft edge AO near frame + curtain-like corner warmth
+        // Subtle warm timber wall depth silhouette
+        float deskBand = smoothstep(-0.16, -0.34, uv.y) * (0.38 + 0.1 * sin(uv.x * 8.0 + uVariant * 2.0));
+        room *= (1.0 - deskBand * 0.48);
+
+        // Soft edge AO near mullions
         float edgeAO = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x)
-                     * smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
-        vec3 interior = (room * 0.42 + warmBounce * 0.78) * uGlow * (0.58 + 0.42 * edgeAO);
+                     * smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+        vec3 interior = room * min(1.35, uGlow * 0.72) * flicker * (0.55 + 0.45 * edgeAO);
 
-        // Glass Fresnel reflecting cool sky/twilight exterior (clamp avoids pow(0) NaN!)
+        // Subtle cool night-sky glass Fresnel reflection (never turns window flat milky grey)
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(max(1.0 - max(dot(normalize(vWorldNormal), V), 0.0), 0.0001), 3.0);
-        vec3 finalCol = mix(interior, uSkyTint * 0.72, fresnel * 0.46);
+        float fresnel = pow(max(1.0 - max(dot(normalize(vWorldNormal), V), 0.0), 0.0001), 4.0);
+        vec3 finalCol = mix(interior, uSkyTint * 0.2, fresnel * 0.22);
 
-        gl_FragColor = vec4(clamp(finalCol, 0.0, 5.0), 1.0);
+        gl_FragColor = vec4(clamp(finalCol, 0.0, 3.8), 1.0);
       }
     `,
     side: DoubleSide,

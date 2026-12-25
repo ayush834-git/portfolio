@@ -6,7 +6,7 @@ export interface GalleryItem {
   caption: string;
   /** Drop personal/hackathon photos into public/gallery/ and update this path anytime. */
   imageUrl: string;
-  /** Wall position inside the vaulted interior gallery wall (South-West). */
+  /** Wall position inside the cozy 9.2m x 7.8m vaulted cabin gallery wall (South-West). */
   wallPos: readonly [number, number, number];
   frameScale: number;
   portrait?: boolean;
@@ -20,8 +20,8 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
     year: '1860',
     caption: 'Placeholder study — replace with a favorite hackathon moment or field snapshot.',
     imageUrl: './gallery/gallery-01-twilight.jpg',
-    wallPos: [-5.55, 2.22, 5.34],
-    frameScale: 0.94,
+    wallPos: [-3.52, 1.88, 3.78],
+    frameScale: 0.8,
   },
   {
     id: 'gallery-02',
@@ -30,8 +30,8 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
     year: '1868',
     caption: 'Placeholder study — swap in project photography, talks, or team memories.',
     imageUrl: './gallery/gallery-02-sierra.jpg',
-    wallPos: [-4.15, 2.34, 5.34],
-    frameScale: 1.0,
+    wallPos: [-2.28, 1.96, 3.78],
+    frameScale: 0.86,
   },
   {
     id: 'gallery-03',
@@ -40,8 +40,8 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
     year: '1889',
     caption: 'Placeholder study — configurable cleanly inside src/config/gallery.ts.',
     imageUrl: './gallery/gallery-03-pines.jpg',
-    wallPos: [-2.75, 2.2, 5.34],
-    frameScale: 0.92,
+    wallPos: [-1.04, 1.86, 3.78],
+    frameScale: 0.8,
   },
   {
     id: 'gallery-04',
@@ -50,8 +50,8 @@ export const GALLERY_ITEMS: readonly GalleryItem[] = [
     year: '1814',
     caption: 'Placeholder study — replace with personal art or engineering sketches.',
     imageUrl: './gallery/gallery-04-forest.jpg',
-    wallPos: [-1.42, 2.3, 5.34],
-    frameScale: 0.9,
+    wallPos: [0.08, 1.92, 3.78],
+    frameScale: 0.78,
     portrait: true,
   },
 ];

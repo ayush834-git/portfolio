@@ -11,26 +11,40 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-/** Shared accessible matte modal/drawer for Blog Journal, Gallery Lightbox & Contact Card. */
+/** Shared accessible matte modal/drawer for Blog Journal, Unfiltered Gallery Lightbox & Contact Card. */
 export class ContentModal {
   private readonly root: HTMLElement | null;
   private readonly onLockChange: (locked: boolean) => void;
   private isOpen = false;
+  private activeGalleryIndex = -1;
+  private galleryItems: readonly GalleryItem[] = [];
   private readonly onKeyDown: (e: KeyboardEvent) => void;
 
   constructor(onLockChange: (locked: boolean) => void) {
     this.root = document.getElementById('modal-root');
     this.onLockChange = onLockChange;
     this.onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && this.isOpen) {
+      if (!this.isOpen) return;
+      if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
+      } else if (this.activeGalleryIndex >= 0 && this.galleryItems.length > 1) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          this.openGalleryAt((this.activeGalleryIndex + 1) % this.galleryItems.length);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          this.openGalleryAt(
+            (this.activeGalleryIndex - 1 + this.galleryItems.length) % this.galleryItems.length
+          );
+        }
       }
     };
     window.addEventListener('keydown', this.onKeyDown);
   }
 
   public openBlog(entries: readonly BlogEntry[]): void {
+    this.activeGalleryIndex = -1;
     const itemsHtml = entries
       .map(
         (entry) => `
@@ -42,24 +56,90 @@ export class ContentModal {
       )
       .join('');
 
-    this.show(
+    this.showDrawer(
       '04 / STUDY DESK · FIELD NOTES',
       'Studio Journal & Build Notes',
       `<p class="drawer-subtitle">Placeholder drafts inside <code>src/config/blog.ts</code>.</p>${itemsHtml}`
     );
   }
 
-  public openGallery(item: GalleryItem): void {
-    this.show(
-      `06 / GALLERY · ${escapeHtml(item.year)}`,
-      item.title,
-      `<img class="drawer-hero" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" />
-       <p class="drawer-subtitle">${escapeHtml(item.artist)}</p>
-       <div class="drawer-section"><p>${escapeHtml(item.caption)}</p></div>`
+  /**
+   * Unfiltered zoomed-in Gallery Lightbox:
+   * renders the raw original image (`<img>` directly from `public/gallery/...`)
+   * with zero dark overlay, zero CSS color/lighting filter, and zero vignette.
+   */
+  public openGallery(item: GalleryItem, allItems?: readonly GalleryItem[]): void {
+    this.galleryItems = allItems && allItems.length > 0 ? allItems : [item];
+    const idx = Math.max(
+      0,
+      this.galleryItems.findIndex((g) => g.id === item.id)
     );
+    this.openGalleryAt(idx);
+  }
+
+  private openGalleryAt(index: number): void {
+    if (!this.root || this.galleryItems.length === 0) return;
+    const item = this.galleryItems[index]!;
+    const wasOpen = this.isOpen;
+    this.isOpen = true;
+    this.activeGalleryIndex = index;
+    if (!wasOpen) this.onLockChange(true);
+
+    const hasNav = this.galleryItems.length > 1;
+    const countLabel = `${String(index + 1).padStart(2, '0')} / ${String(this.galleryItems.length).padStart(2, '0')}`;
+
+    this.root.innerHTML = `
+      <div class="lightbox-backdrop" data-modal-backdrop="true" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+        <div class="lightbox-frame">
+          <div class="lightbox-topbar">
+            <span class="mono-label">06 / GALLERY · ${countLabel} · ${escapeHtml(item.year)}</span>
+            <div class="lightbox-controls">
+              ${
+                hasNav
+                  ? `<button type="button" class="lightbox-btn" id="lightbox-prev" aria-label="Previous photo">← Prev</button>
+                     <button type="button" class="lightbox-btn" id="lightbox-next" aria-label="Next photo">Next →</button>`
+                  : ''
+              }
+              <button type="button" class="lightbox-btn" id="modal-close-btn">Close [ESC]</button>
+            </div>
+          </div>
+          <div class="lightbox-stage">
+            <img
+              class="lightbox-image"
+              src="${escapeHtml(item.imageUrl)}"
+              alt="${escapeHtml(item.title)}"
+            />
+          </div>
+          <div class="lightbox-meta">
+            <div class="lightbox-meta-head">
+              <h2 class="lightbox-title" id="lightbox-title">${escapeHtml(item.title)}</h2>
+              <span class="lightbox-context">${escapeHtml(item.artist)} · ${escapeHtml(item.year)}</span>
+            </div>
+            <p class="lightbox-caption">${escapeHtml(item.caption)}</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const closeBtn = this.root.querySelector<HTMLButtonElement>('#modal-close-btn');
+    closeBtn?.addEventListener('click', () => this.close());
+    closeBtn?.focus();
+
+    this.root.querySelector('#lightbox-prev')?.addEventListener('click', () => {
+      this.openGalleryAt(
+        (this.activeGalleryIndex - 1 + this.galleryItems.length) % this.galleryItems.length
+      );
+    });
+    this.root.querySelector('#lightbox-next')?.addEventListener('click', () => {
+      this.openGalleryAt((this.activeGalleryIndex + 1) % this.galleryItems.length);
+    });
+    this.root.querySelector('[data-modal-backdrop]')?.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).dataset.modalBackdrop === 'true') this.close();
+    });
   }
 
   public openContact(config: PortfolioConfig, onCopyEmail: () => void): void {
+    this.activeGalleryIndex = -1;
     const socials = config.owner.socials
       .map(
         (s) =>
@@ -67,7 +147,7 @@ export class ContentModal {
       )
       .join('');
 
-    this.show(
+    this.showDrawer(
       '02 / PORCH NAMEPLATE · CONTACT',
       config.owner.name,
       `<p class="drawer-subtitle">${escapeHtml(config.owner.role)} · ${escapeHtml(config.owner.location)}</p>
@@ -84,7 +164,7 @@ export class ContentModal {
     this.root?.querySelector('#modal-copy-email')?.addEventListener('click', onCopyEmail);
   }
 
-  private show(eyebrow: string, heading: string, bodyHtml: string): void {
+  private showDrawer(eyebrow: string, heading: string, bodyHtml: string): void {
     if (!this.root) return;
     this.isOpen = true;
     this.onLockChange(true);
@@ -111,6 +191,7 @@ export class ContentModal {
   public close(): void {
     if (!this.isOpen || !this.root) return;
     this.isOpen = false;
+    this.activeGalleryIndex = -1;
     this.root.innerHTML = '';
     this.onLockChange(false);
   }

@@ -54,6 +54,14 @@ const MODEL_SPECS = [
   { slug: 'vintage_cabinet_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9000, simplifyError: 0.025 },
   { slug: 'vintage_oil_lamp', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9000, simplifyError: 0.02 },
   { slug: 'fancy_picture_frame_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 8000, simplifyError: 0.02 },
+
+  // v2-world cozy interior density props (1K glTF, resize 1024, simplify < 12k tris)
+  { slug: 'sofa_03', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9500, simplifyError: 0.025 },
+  { slug: 'coffee_table_round_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 6500, simplifyError: 0.025 },
+  { slug: 'potted_plant_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9500, simplifyError: 0.25 },
+  { slug: 'brass_candleholders', gltfRes: '1k', resize: 1024, simplifyTargetTris: 8500, simplifyError: 0.12 },
+  { slug: 'Chandelier_01', gltfRes: '1k', resize: 1024, simplifyTargetTris: 9500, simplifyError: 0.15 },
+  { slug: 'vintage_pocket_watch', gltfRes: '1k', resize: 1024, simplifyTargetTris: 8500, simplifyError: 0.08 },
 ];
 
 async function exists(filePath) {
@@ -108,8 +116,9 @@ function runGltfTransform(args) {
 }
 
 function countTrianglesFromInspect(inspectOut) {
+  const clean = inspectOut.replace(/\x1b\[[0-9;]*m/g, '');
   let sum = 0;
-  for (const line of inspectOut.split(/\r?\n/)) {
+  for (const line of clean.split(/\r?\n/)) {
     const m = line.match(/TRIANGLES\s*│\s*\d+\s*│\s*([\d,]+)/i);
     if (m && m[1]) {
       sum += Number(m[1].replaceAll(',', ''));

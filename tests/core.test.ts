@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { CHAPTERS, getActiveChapter, getChapterOpacity } from '../src/config/chapters.ts';
 import { PORTFOLIO, validatePortfolioConfig } from '../src/config/portfolio.ts';
-import { computeBlendPulse, computeAxisReadout, dampScalar, sampleRailPose } from '../src/scene/cameraMath.ts';
+import {
+  computeAxisReadout,
+  computeBlendPulse,
+  computeCutPulse,
+  dampScalar,
+  getZoneForProgress,
+  sampleRailPose,
+} from '../src/scene/cameraMath.ts';
 import { computeAdaptiveUiPalette, evaluateMood } from '../src/scene/mood.ts';
 
 describe('portfolio config & chapters', () => {
@@ -34,11 +41,12 @@ describe('portfolio config & chapters', () => {
 
   it('resolves active chapter and boundary opacities cleanly', () => {
     expect(getActiveChapter(0).id).toBe('approach');
-    expect(getActiveChapter(0.24).id).toBe('threshold');
-    expect(getActiveChapter(0.45).id).toBe('craft');
-    expect(getActiveChapter(0.61).id).toBe('desk');
-    expect(getActiveChapter(0.775).id).toBe('hearth');
-    expect(getActiveChapter(0.94).id).toBe('gallery');
+    expect(getActiveChapter(0.22).id).toBe('threshold');
+    expect(getActiveChapter(0.37).id).toBe('craft');
+    expect(getActiveChapter(0.55).id).toBe('desk');
+    expect(getActiveChapter(0.67).id).toBe('hearth');
+    expect(getActiveChapter(0.855).id).toBe('gallery');
+    expect(getActiveChapter(0.96).id).toBe('finale');
     expect(getChapterOpacity(0, CHAPTERS[0]!)).toBe(1);
     expect(getChapterOpacity(1, CHAPTERS[CHAPTERS.length - 1]!)).toBe(1);
     expect(getChapterOpacity(0.5, CHAPTERS[0]!)).toBe(0);
@@ -88,13 +96,13 @@ describe('mood keyframe evaluator', () => {
 });
 
 describe('camera rail math', () => {
-  it('stays finite and above ground clearance across 100 samples', () => {
+  it('stays finite and above safe clearance across 100 samples', () => {
     for (let i = 0; i <= 100; i++) {
       const pose = sampleRailPose(i / 100, 16 / 9);
       expect(Number.isFinite(pose.position.x)).toBe(true);
       expect(Number.isFinite(pose.position.y)).toBe(true);
       expect(Number.isFinite(pose.position.z)).toBe(true);
-      expect(pose.position.y).toBeGreaterThanOrEqual(1.45);
+      expect(pose.position.y).toBeGreaterThanOrEqual(1.18);
       expect(pose.fov).toBeGreaterThan(32);
       expect(pose.fov).toBeLessThan(70);
     }
@@ -115,11 +123,17 @@ describe('camera rail math', () => {
     expect(mDist).toBeGreaterThan(dDist);
   });
 
-  it('pulses scene blend cleanly at doorway threshold and dampScalar converges', () => {
-    expect(computeBlendPulse(0.33)).toBeGreaterThan(computeBlendPulse(0.15));
-    const telemetry = computeAxisReadout(0.775);
+  it('pulses bloom at window push-in, cuts cleanly, and returns to exterior for the porch finale', () => {
+    expect(computeBlendPulse(0.29)).toBeGreaterThan(computeBlendPulse(0.15));
+    expect(computeCutPulse(0.6)).toBeGreaterThan(computeCutPulse(0.55));
+    expect(computeCutPulse(0.74)).toBeGreaterThan(computeCutPulse(0.67));
+    expect(getZoneForProgress(0.1)).toBe('exterior');
+    expect(getZoneForProgress(0.37)).toBe('interior');
+    expect(getZoneForProgress(0.855)).toBe('interior');
+    expect(getZoneForProgress(0.96)).toBe('exterior');
+    const telemetry = computeAxisReadout(0.67);
     expect(telemetry.axisCode).toBe('WEST');
-    expect(telemetry.elevationM).toBeGreaterThan(1.5);
+    expect(telemetry.elevationM).toBeGreaterThan(1.4);
     expect(dampScalar(0, 10, 10, 0.016)).toBeGreaterThan(0);
     expect(dampScalar(0, 10, 10, 0.016)).toBeLessThan(10);
   });

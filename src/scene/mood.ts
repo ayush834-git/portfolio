@@ -341,6 +341,7 @@ export interface MoodPreset {
 }
 
 export const MOOD_PRESET_ORDER: readonly MoodPresetId[] = ['dawn', 'dusk', 'night'];
+export const DEFAULT_MOOD_PRESET_ID: MoodPresetId = 'night';
 
 export const MOOD_PRESETS: Record<MoodPresetId, MoodPreset> = {
   dawn: {

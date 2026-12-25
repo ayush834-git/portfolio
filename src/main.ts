@@ -1,5 +1,6 @@
 import './styles/main.css';
 import { BLOG_ENTRIES } from './config/blog.ts';
+import { GALLERY_ITEMS } from './config/gallery.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
 import { createCabinExperience, type ExperienceController } from './scene/experience.ts';
 import { isWebGLAvailable } from './scene/renderer.ts';
@@ -50,7 +51,7 @@ function setupDebugPanel(
   if (!panel) return null;
   panel.hidden = params.get('clean') === '1';
   panel.innerHTML = `
-    <div id="debug-readout">t=0.00 · Golden Dusk</div>
+    <div id="debug-readout">t=0.00 · Night Hearth</div>
     <div id="debug-perf" style="opacity:0.75;margin-top:0.25rem;">fps=— · dc=— · tris=—</div>
     <input id="debug-scrubber" type="range" min="0" max="1" step="0.002" value="0" aria-label="Debug scroll progress" />
   `;
@@ -171,7 +172,7 @@ function boot(): void {
         } else if (payload.kind === 'resume') {
           handleResumeClick();
         } else if (payload.kind === 'gallery') {
-          modal.openGallery(payload.item);
+          modal.openGallery(payload.item, GALLERY_ITEMS);
         } else if (payload.kind === 'contact') {
           modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
         }

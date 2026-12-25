@@ -2,18 +2,25 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { Cache, Group, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
-import { DOOR_SWAP_T } from '../config/chapters.ts';
+import {
+  DESK_CUT_T,
+  FINALE_SWAP_T,
+  GALLERY_CUT_T,
+  HEARTH_CUT_T,
+  WINDOW_SWAP_T,
+} from '../config/chapters.ts';
 import type { PortfolioConfig } from '../config/portfolio.ts';
 import {
   computeAxisReadout,
   dampScalar,
   getDoorOpenFactor,
-  isInteriorProgress,
+  getZoneForProgress,
   sampleRailPose,
   type AxisTelemetry,
 } from './cameraMath.ts';
 import { ExploreController, type CameraMode, type ExploreZone } from './controls/exploreController.ts';
 import {
+  DEFAULT_MOOD_PRESET_ID,
   lerpMoodState,
   MOOD_PRESET_ORDER,
   MOOD_PRESETS,
@@ -129,17 +136,22 @@ export function createCabinExperience(
   let currentZone: ExploreZone = 'exterior';
   let smoothedFps = 60;
 
-  // Dawn / Dusk / Night mood state
-  let activeMoodId: MoodPresetId = 'dusk';
-  let transitionFromMood: MoodState = MOOD_PRESETS.dusk.mood;
-  let transitionToMood: MoodState = MOOD_PRESETS.dusk.mood;
-  let currentMood: MoodState = MOOD_PRESETS.dusk.mood;
-  let transitionFromFire = MOOD_PRESETS.dusk.bonfireIntensity;
-  let transitionToFire = MOOD_PRESETS.dusk.bonfireIntensity;
-  let currentFireIntensity = MOOD_PRESETS.dusk.bonfireIntensity;
+  // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
+  let activeMoodId: MoodPresetId = DEFAULT_MOOD_PRESET_ID;
+  let transitionFromMood: MoodState = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood;
+  let transitionToMood: MoodState = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood;
+  let currentMood: MoodState = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].mood;
+  let transitionFromFire = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].bonfireIntensity;
+  let transitionToFire = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].bonfireIntensity;
+  let currentFireIntensity = MOOD_PRESETS[DEFAULT_MOOD_PRESET_ID].bonfireIntensity;
   let transitionT = 1.0;
   let envSwappedForTransition = true;
   const TRANSITION_DURATION_SEC = prefersReducedMotion ? 0.08 : 0.46;
+
+  // Brief ~120ms editorial cut fade tracker when crossing direct-cut boundaries
+  const CUT_POINTS = [DESK_CUT_T, HEARTH_CUT_T, GALLERY_CUT_T, FINALE_SWAP_T] as const;
+  let prevProgressForCut = 0;
+  let cutFlashAlpha = 0;
 
   const syncDomMood = (id: MoodPresetId) => {
     document.documentElement.dataset.mood = id;
@@ -147,8 +159,18 @@ export function createCabinExperience(
   };
   syncDomMood(activeMoodId);
 
+  const clearHover = () => {
+    if (hoveredItem) {
+      hoveredItem.setHover(false);
+      hoveredItem = null;
+    }
+    document.body.style.cursor = '';
+    if (hoverCaption) hoverCaption.hidden = true;
+  };
+
   const applyZone = (zone: ExploreZone, snapExplorePose = false) => {
     if (currentZone === zone && !snapExplorePose) return;
+    clearHover();
     currentZone = zone;
     exteriorGroup.visible = zone === 'exterior';
     interiorGroup.visible = zone === 'interior';
@@ -156,9 +178,9 @@ export function createCabinExperience(
     document.body.dataset.zone = zone;
     if (snapExplorePose) {
       if (zone === 'interior') {
-        exploreController.setZone('interior', { x: 0, y: 1.68, z: 3.6, yaw: 0, pitch: 0 });
+        exploreController.setZone('interior', { x: 0, y: 1.65, z: 2.2, yaw: 0, pitch: 0 });
       } else {
-        exploreController.setZone('exterior', { x: 0, y: 1.65, z: 7.2, yaw: 0, pitch: 0 });
+        exploreController.setZone('exterior', { x: 0, y: 1.65, z: 6.8, yaw: 0, pitch: 0 });
       }
     } else {
       exploreController.setZone(zone);
@@ -171,7 +193,7 @@ export function createCabinExperience(
     if (exploreController.isExploring()) {
       applyZone(currentZone === 'exterior' ? 'interior' : 'exterior', true);
     } else {
-      scrollToProgress(currentZone === 'exterior' ? 0.45 : 0.0);
+      scrollToProgress(currentZone === 'exterior' ? 0.37 : 0.0);
     }
   };
 
@@ -284,7 +306,9 @@ export function createCabinExperience(
     }
     updateHover(e.clientX, e.clientY);
     if (hoveredItem && onInteract) {
-      onInteract(hoveredItem.payload);
+      const payload = hoveredItem.payload;
+      clearHover();
+      onInteract(payload);
     }
   };
 
@@ -376,17 +400,42 @@ export function createCabinExperience(
       smoothMouseY = dampScalar(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt);
       scrollVelocity = dampScalar(scrollVelocity, 0, 8.0, dt);
 
-      // Physical exterior door swing & seamless zone swap at t = 0.33
+      // Physical exterior door swing & seamless zone swap at window push-in (0.29) and finale (0.88)
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
-      const nextZone: ExploreZone = isInteriorProgress(currentProgress) ? 'interior' : 'exterior';
+      const nextZone: ExploreZone = getZoneForProgress(currentProgress);
       if (nextZone !== currentZone) applyZone(nextZone, false);
+
+      // Detect editorial direct cuts and fire a crisp ~120ms subtle fade pulse
+      if (!prefersReducedMotion) {
+        for (const cp of CUT_POINTS) {
+          const crossedForward = prevProgressForCut < cp && currentProgress >= cp;
+          const crossedBackward = prevProgressForCut >= cp && currentProgress < cp;
+          if (crossedForward || crossedBackward) {
+            cutFlashAlpha = Math.max(cutFlashAlpha, 0.56);
+            break;
+          }
+        }
+      }
+      prevProgressForCut = currentProgress;
+      cutFlashAlpha = Math.max(0, cutFlashAlpha - dt * 4.6);
 
       pose = sampleRailPose(currentProgress, aspect);
 
-      const microX = currentZone === 'interior' ? 0.12 : 0.24;
-      const microY = currentZone === 'interior' ? 0.08 : 0.16;
-      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * 0.035;
-      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * 0.025;
+      const isMacroOrFinale = currentProgress >= DESK_CUT_T;
+      const microX =
+        currentZone === 'interior'
+          ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
+            ? 0.05
+            : 0.1
+          : 0.18;
+      const microY =
+        currentZone === 'interior'
+          ? isMacroOrFinale && currentProgress < HEARTH_CUT_T
+            ? 0.03
+            : 0.07
+          : 0.12;
+      const breatheX = prefersReducedMotion ? 0 : Math.sin(elapsed * 0.42) * (isMacroOrFinale ? 0.014 : 0.028);
+      const breatheY = prefersReducedMotion ? 0 : Math.cos(elapsed * 0.36) * (isMacroOrFinale ? 0.01 : 0.02);
       camera.position.set(
         pose.position.x + smoothMouseX * microX + breatheX,
         pose.position.y - smoothMouseY * microY + breatheY,
@@ -425,10 +474,25 @@ export function createCabinExperience(
       interior.update(elapsed, dt, currentMood);
     }
 
+    if (transitionT >= 1.0) {
+      // Warm exposure bloom pulse as the camera pushes through the glowing front window
+      const windowBloomBoost =
+        !exploreController.isExploring() && !prefersReducedMotion
+          ? telemetry.blendPulse * 0.36
+          : 0;
+      sceneRenderer.setExposureScale(1.0 + windowBloomBoost);
+    }
+
     if (blendVeil) {
       blendVeil.style.opacity = exploreController.isExploring()
         ? '0'
-        : (telemetry.blendPulse * 0.58).toFixed(3);
+        : (telemetry.blendPulse * 0.66).toFixed(3);
+    }
+    if (cutVeil) {
+      const cutOpacity = exploreController.isExploring()
+        ? 0
+        : Math.max(cutFlashAlpha, telemetry.cutPulse * 0.42);
+      cutVeil.style.opacity = cutOpacity.toFixed(3);
     }
 
     sceneRenderer.render(dt);
@@ -465,6 +529,7 @@ export function createCabinExperience(
   };
 
   const blendVeil = document.getElementById('blend-veil');
+  const cutVeil = document.getElementById('cut-veil');
 
   const bootstrapAssets = async () => {
     onLoadProgress(32, 'PRE-BAKE · DAWN, DUSK & NIGHT 1K HDRIS');
@@ -545,11 +610,14 @@ export function createCabinExperience(
       exploreController.setMode('story');
     }
     manualOverride = true;
+    clearHover();
     const clamped = Math.max(0, Math.min(1, progress));
     currentProgress = clamped;
     targetProgress = clamped;
+    prevProgressForCut = clamped;
+    cutFlashAlpha = 0;
     cabin.setDoorOpenFactor(getDoorOpenFactor(clamped));
-    const nextZone: ExploreZone = isInteriorProgress(clamped) ? 'interior' : 'exterior';
+    const nextZone: ExploreZone = getZoneForProgress(clamped);
     if (nextZone !== currentZone) applyZone(nextZone, false);
 
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
@@ -601,7 +669,7 @@ export function createCabinExperience(
     sceneRenderer.dispose();
   };
 
-  void DOOR_SWAP_T;
+  void WINDOW_SWAP_T;
 
   return {
     scrollToProgress,

@@ -117,8 +117,21 @@ export class ChaptersOverlay {
         <div class="chapter-content corner-card">
           <div class="eyebrow">06 / GALLERY WALL</div>
           <h2 class="corner-title">Studies &amp; <em>moments</em>.</h2>
-          <p class="corner-copy">Click any framed painting on the South-West wall to inspect it up close. Swap in personal or hackathon photos via <code>src/config/gallery.ts</code>.</p>
-          <button type="button" class="btn-ghost" id="gallery-top-btn">Step Outside ↑</button>
+          <p class="corner-copy">Click any framed painting on the South-West wall to view the unfiltered original up close.</p>
+          <button type="button" class="btn-ghost" id="gallery-top-btn">Sit on the Porch →</button>
+        </div>
+      </section>
+
+      <!-- 07. Porch Chair Night-Sky Finale (Exterior) -->
+      <section class="chapter-panel chapter-panel--left chapter-panel--corner" data-chapter="finale" aria-label="Night Sky Finale">
+        <div class="chapter-content corner-card">
+          <div class="eyebrow">07 / PORCH CHAIR · NIGHT SKY</div>
+          <h2 class="corner-title">Stay a while under the <em>pines</em>.</h2>
+          <p class="corner-copy">Thanks for walking through the cabin. Pull up the Adirondack chair, or head back to the trailhead.</p>
+          <div class="corner-actions">
+            <button type="button" class="btn-primary" id="finale-contact-btn">Get in Touch</button>
+            <button type="button" class="btn-ghost" id="finale-top-btn">Back to Trailhead ↑</button>
+          </div>
         </div>
       </section>
     `;
@@ -135,7 +148,9 @@ export class ChaptersOverlay {
     root.querySelector('#porch-copy-email')?.addEventListener('click', actions.onCopyEmail);
     root.querySelector('#desk-blog-btn')?.addEventListener('click', actions.onOpenBlog);
     root.querySelector('#desk-resume-btn')?.addEventListener('click', actions.onResumeClick);
-    root.querySelector('#gallery-top-btn')?.addEventListener('click', () => actions.onScrollTo(0));
+    root.querySelector('#gallery-top-btn')?.addEventListener('click', () => actions.onScrollTo(CHAPTERS[6]!.anchor));
+    root.querySelector('#finale-contact-btn')?.addEventListener('click', actions.onOpenContact);
+    root.querySelector('#finale-top-btn')?.addEventListener('click', () => actions.onScrollTo(0));
 
     for (const project of config.projects) {
       const btn = root.querySelector<HTMLButtonElement>(`[data-project-id="${project.id}"]`);

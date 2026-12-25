@@ -19,7 +19,7 @@ import {
 import { BLOG_ENTRIES } from '../src/config/blog.ts';
 import { GALLERY_ITEMS } from '../src/config/gallery.ts';
 import { PORTFOLIO } from '../src/config/portfolio.ts';
-import { MOOD_PRESET_ORDER, MOOD_PRESETS } from '../src/scene/mood.ts';
+import { DEFAULT_MOOD_PRESET_ID, MOOD_PRESET_ORDER, MOOD_PRESETS } from '../src/scene/mood.ts';
 import { computeBonfireFlicker } from '../src/scene/world/bonfire.ts';
 
 describe('pbrMaterial & AO UV helpers', () => {
@@ -122,9 +122,9 @@ describe('ExploreController', () => {
     expect(far.z).toBe(DEFAULT_INTERIOR_BOUNDS.minZ);
     expect(far.y).toBe(DEFAULT_INTERIOR_BOUNDS.eyeHeight);
 
-    const inDesk = new THREE.Vector3(5.0, 1.68, 0.5);
+    const inDesk = new THREE.Vector3(3.6, 1.65, 0.3);
     clampInteriorPosition(inDesk, DEFAULT_INTERIOR_BOUNDS);
-    expect(inDesk.x).toBeCloseTo(4.35, 3);
+    expect(inDesk.x).toBeCloseTo(3.12, 3);
   });
 
   it('exposes placeholder blog entries, gallery items, and null resumeUrl', () => {
@@ -135,7 +135,8 @@ describe('ExploreController', () => {
 });
 
 describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
-  it('defines 1K HDRI presets with bonfire scaling from off (dawn) to full (night)', () => {
+  it('defaults to Night mood and defines 1K HDRI presets with bonfire scaling from off (dawn) to full (night)', () => {
+    expect(DEFAULT_MOOD_PRESET_ID).toBe('night');
     expect(MOOD_PRESET_ORDER).toEqual(['dawn', 'dusk', 'night']);
     expect(MOOD_PRESETS.dawn.hdriUrl).toContain('misty_pines_1k.hdr');
     expect(MOOD_PRESETS.dusk.hdriUrl).toContain('sunset_forest_1k.hdr');
@@ -160,7 +161,7 @@ describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
 describe('Stage 1 CC0 assets on disk', () => {
   const root = path.resolve(__dirname, '..');
 
-  it('has all 3 1K mood HDRIs, 6 PBR texture sets, 19 GLB models, and 4 gallery images', () => {
+  it('has all 3 1K mood HDRIs, 6 PBR texture sets, 25 GLB models, and 4 gallery images', () => {
     const expectedFiles = [
       'public/env/misty_pines_1k.hdr',
       'public/env/sunset_forest_1k.hdr',
@@ -202,6 +203,12 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/models/vintage_cabinet_01.glb',
       'public/models/vintage_oil_lamp.glb',
       'public/models/fancy_picture_frame_01.glb',
+      'public/models/sofa_03.glb',
+      'public/models/coffee_table_round_01.glb',
+      'public/models/potted_plant_01.glb',
+      'public/models/brass_candleholders.glb',
+      'public/models/Chandelier_01.glb',
+      'public/models/vintage_pocket_watch.glb',
       'public/gallery/gallery-01-twilight.jpg',
       'public/gallery/gallery-02-sierra.jpg',
       'public/gallery/gallery-03-pines.jpg',
