@@ -614,11 +614,12 @@ function applyRepeatVariant(
   target.needsUpdate = true;
 }
 
-function createNameplateTexture(owner: PortfolioConfig['owner']): CanvasTexture {
+function createNameplateTexture(owner: PortfolioConfig['owner'], maxAnisotropy = 8): CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 580;
-  canvas.height = 360;
+  canvas.width = 1024;
+  canvas.height = 640;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(1024 / 580, 640 / 360);
 
   // Dark walnut board
   ctx.fillStyle = '#1e1611';
@@ -664,6 +665,7 @@ function createNameplateTexture(owner: PortfolioConfig['owner']): CanvasTexture 
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = Math.min(maxAnisotropy, 16);
   tex.needsUpdate = true;
   return tex;
 }
@@ -1147,7 +1149,8 @@ export function buildCabin(
       email: 'hello@yourdomain.dev',
       resumeUrl: null,
       socials: [],
-    }
+    },
+    maxAnisotropy
   );
   const plaqueRimMat = new MeshStandardMaterial({
     color: '#c8954e',
@@ -1198,12 +1201,19 @@ export function buildCabin(
     strap.position.set(0.3, hy, 0);
     doorPivot.add(strap);
   }
-  const knob = new Mesh(
-    new SphereGeometry(0.045, 10, 10),
-    new MeshStandardMaterial({ color: '#c79a52', roughness: 0.3, metalness: 0.85 })
-  );
-  knob.position.set(doorW - 0.14, 0.96, 0.065);
-  doorPivot.add(knob);
+  // Doorknob assembly: dark-bronze rosette backplate flush on door + stem neck + satin brass knob
+  const knobRosetteMat = new MeshStandardMaterial({ color: '#2b2017', roughness: 0.56, metalness: 0.65 });
+  const knobBrassMat = new MeshStandardMaterial({ color: '#c79a52', roughness: 0.42, metalness: 0.82 });
+  const knobRosette = new Mesh(new CylinderGeometry(0.052, 0.055, 0.012, 24), knobRosetteMat);
+  knobRosette.rotation.x = Math.PI / 2;
+  knobRosette.position.set(doorW - 0.14, 0.96, 0.045);
+  const knobStem = new Mesh(new CylinderGeometry(0.013, 0.016, 0.052, 16), knobBrassMat);
+  knobStem.rotation.x = Math.PI / 2;
+  knobStem.position.set(doorW - 0.14, 0.96, 0.070);
+  const knob = new Mesh(new SphereGeometry(0.038, 20, 16), knobBrassMat);
+  knob.scale.set(1, 1, 0.82);
+  knob.position.set(doorW - 0.14, 0.96, 0.104);
+  doorPivot.add(knobRosette, knobStem, knob);
   anchorGroup.add(doorPivot);
 
   // Soft additive golden light wedge spilled onto porch planks from ajar door
@@ -1750,7 +1760,7 @@ export function buildCabin(
       winMatLeft, winMatRight, winMatSide, extGlassMat,
       winLiteLeft, winLiteRight,
       wedgeMat, glassMat, logMat, logEndMat,
-      plaqueRimMat, plaqueFaceMat,
+      plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
     ]) {
       mat.dispose();
     }

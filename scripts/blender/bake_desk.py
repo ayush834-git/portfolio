@@ -731,7 +731,7 @@ def configure_cycles_gpu(scene: bpy.types.Scene) -> dict:
         scene.cycles.device = "CPU"
         device_info["error"] = str(exc)
 
-    scene.cycles.samples = 96
+    scene.cycles.samples = 64
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.02
     scene.cycles.use_denoising = True
@@ -925,7 +925,7 @@ def main() -> None:
         )
         for i, hx in enumerate(palette_hex)
     ]
-    cream_page_mat = make_simple_mat("cream_page", "#ebe0cb", roughness=0.88, metallic=0.0)
+    cream_page_mat = make_simple_mat("cream_page", "#c4ae8a", roughness=0.88, metallic=0.0)
     brass_mat = make_simple_mat("aged_brass", "#cf9b52", roughness=0.30, metallic=0.88)
     lacquer_mat = make_simple_mat("pen_lacquer", "#261412", roughness=0.25, metallic=0.15)
     walnut_mat = make_simple_mat("walnut_trim", "#2c1e15", roughness=0.66, metallic=0.08)
