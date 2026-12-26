@@ -97,6 +97,8 @@ async function createMeshoptLoader(): Promise<GLTFLoader> {
   loader.setMeshoptDecoder(MeshoptDecoder);
   const draco = new DRACOLoader();
   draco.setDecoderPath('./draco/');
+  draco.setDecoderConfig({ type: 'wasm' });
+  draco.setWorkerLimit(2);
   loader.setDRACOLoader(draco);
   return loader;
 }
@@ -1848,6 +1850,9 @@ export function buildInterior(
   let bakedDeskTexRef: Texture | null = null;
   let roomLightMapRef: Texture | null = null;
 
+  const yieldFrame = (): Promise<void> =>
+    new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
   // ── 9. Async Stage-2 Load of Cycles-Baked Desk, UV1 Lightmapped Room Shell, Props & Gallery Art ──
   const loadInteriorProps = async () => {
     const loader = await createMeshoptLoader();
@@ -1964,6 +1969,7 @@ export function buildInterior(
       });
       legacyShellGroup.visible = false;
       group.add(roomShellGlb);
+      await yieldFrame();
     }
 
     // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2)
@@ -1974,6 +1980,7 @@ export function buildInterior(
       wrap.add(chandelierGlb);
       wrap.position.copy(chandAnchor);
       group.add(wrap);
+      await yieldFrame();
     }
 
     // Cycles-baked Study Desk (1 single draw call: desk table, 12 leather books, lamp, mug & coaster)
@@ -2013,6 +2020,7 @@ export function buildInterior(
     } else {
       addBox(0.92, 0.78, 1.72, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
     }
+    await yieldFrame();
 
     // Real Poly Haven CC0 tufted leather study chair (dining_chair_02.glb) pulled back beside desk
     if (studyChairGlb) {
@@ -2034,6 +2042,7 @@ export function buildInterior(
       studyChair.rotation.y = 1.05;
       group.add(studyChair);
     }
+    await yieldFrame();
 
     // Potted greenery in corners: beside desk & beside gallery wall
     if (plantGlb) {
@@ -2052,6 +2061,7 @@ export function buildInterior(
       gpWrap.position.set(-4.04, 0, 3.16);
       gpWrap.rotation.y = 2.1;
       group.add(gpWrap);
+      await yieldFrame();
     }
 
     const deskTopY = 0.78;
@@ -2149,6 +2159,7 @@ export function buildInterior(
     const coasterZ = tBox.max.z - 0.28;
     const coasterH = 0.009;
     steamAnchor.set(coasterX, deskTopY + coasterH + 0.088, coasterZ);
+    await yieldFrame();
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
     if (sconceGlb) {
@@ -2167,6 +2178,7 @@ export function buildInterior(
         wrap.rotation.y = ry;
         group.add(wrap);
       }
+      await yieldFrame();
     }
 
     // ── Mantelpiece Props (brass_candleholders + small framed alpine accent) ─
@@ -2206,11 +2218,12 @@ export function buildInterior(
     // Cozy sofa_03 facing the open stone fireplace (-X)
     if (sofaGlb) {
       const wrap = new Group();
-      fitToHeight(sofaGlb, 0.88, true);
+      fitToHeight(sofaGlb, 0.88, false);
       wrap.add(sofaGlb);
       wrap.position.set(-0.92, 0.012, -0.55);
       wrap.rotation.y = -Math.PI / 2;
       group.add(wrap);
+      await yieldFrame();
     }
 
     // coffee_table_round_01 between sofa and hearth, topped with open book + ceramic candle jar
@@ -2218,7 +2231,7 @@ export function buildInterior(
     let coffeeCenter = new Vector3(-2.18, 0, -0.55);
     if (coffeeTableGlb) {
       const wrap = new Group();
-      fitToHeight(coffeeTableGlb, 0.45, true);
+      fitToHeight(coffeeTableGlb, 0.45, false);
       wrap.add(coffeeTableGlb);
       wrap.position.set(-2.18, 0.012, -0.55);
       wrap.updateMatrixWorld(true);
@@ -2226,6 +2239,7 @@ export function buildInterior(
       coffeeTopY = cb.max.y;
       coffeeCenter = cb.getCenter(new Vector3());
       group.add(wrap);
+      await yieldFrame();
     }
 
     // Small ceramic candle jar on coffee table
@@ -2255,11 +2269,12 @@ export function buildInterior(
     // mid_century_lounge_chair angled beside the stove
     if (chairGlb) {
       const wrap = new Group();
-      fitToHeight(chairGlb, 0.84, true);
+      fitToHeight(chairGlb, 0.84, false);
       wrap.add(chairGlb);
       wrap.position.set(-2.68, 0.012, 1.05);
       wrap.rotation.y = 2.48;
       group.add(wrap);
+      await yieldFrame();
     }
 
     // vintage_cabinet_01 + hero Vintage Brass-Horn Phonograph (oil lamp shifted to fireplace mantel!)
@@ -2272,6 +2287,7 @@ export function buildInterior(
       wrap.position.set(-4.1, 0, 1.68);
       wrap.rotation.y = Math.PI / 2;
       group.add(wrap);
+      await yieldFrame();
     }
 
     // Articulated procedural vintage brass-horn gramophone (~3k tris) — hero interactive music prop!

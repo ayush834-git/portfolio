@@ -272,28 +272,41 @@ export function createCabinExperience(
     });
   };
 
-  const finalizeStage2Warmup = async () => {
+  let stage2TimerId: number | null = null;
+  let hdriTimerId: number | null = null;
+  let warmupFrameCounter = 0;
+
+  const yieldRaf = (): Promise<void> =>
+    new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+  const finalizeStage2Warmup = async (flushQueueSync = false) => {
     if (destroyed || stage2Ready || stage2Warming) return;
     stage2Warming = true;
-    // Drain any remaining interior textures synchronously if crossing early
-    while (textureWarmupQueue.length > 0) {
-      const tex = textureWarmupQueue.shift();
-      if (tex) renderer.initTexture(tex as never);
+    // Only flush synchronously if the user is literally crossing into the doorway early.
+    if (flushQueueSync) {
+      while (textureWarmupQueue.length > 0) {
+        const tex = textureWarmupQueue.shift();
+        if (tex) renderer.initTexture(tex as never);
+      }
     }
-    // Hold live frame rendering while interior visibility is temporarily swapped for probe/shadow/compileAsync
+    // Hold live frame rendering briefly while interior visibility swaps for probe + parallel compileAsync
     // so the browser never paints a 1-frame flash of the interior roof peak while on 01 Approach.
+    await yieldRaf();
+    if (destroyed) {
+      stage2Warming = false;
+      return;
+    }
     stage2CompileActive = true;
     try {
       exteriorGroup.visible = false;
       interiorGroup.visible = true;
       interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
       interior.captureReflectionProbe(renderer, scene);
-      sceneRenderer.bakeZoneShadows('interior');
-      // Compile interior shaders cleanly via compileAsync
+      // Parallel shader compile via KHR_parallel_shader_compile (zero blocking shadow rebuild indoors!)
       try {
         await renderer.compileAsync(scene, camera);
       } catch {
-        renderer.compile(scene, camera);
+        // Skip synchronous compile fallback unless crossing immediately
       }
       stage2Ready = true;
     } finally {
@@ -304,8 +317,10 @@ export function createCabinExperience(
       sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
       stage2Warming = false;
     }
-    // Silently fetch secondary Dawn/Dusk HDRIs once interior is completely warm
-    void sceneRenderer.loadRemainingEnvironmentHDRIs();
+    // Silently fetch secondary Dawn/Dusk HDRIs later during idle so boot stays silky smooth
+    hdriTimerId = window.setTimeout(() => {
+      if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
+    }, 1200);
   };
 
   const kickOffStage2Background = () => {
@@ -315,7 +330,7 @@ export function createCabinExperience(
       if (destroyed) return;
       interior.setQuality(qualityController.getConfig());
       collectTexturesFrom(interiorGroup);
-      // Warmup queue now drains 2 textures per animation frame inside tickerFn!
+      // Warmup queue now trickles at most 1 texture every 2 animation frames inside tickerFn!
     });
   };
 
@@ -636,14 +651,15 @@ export function createCabinExperience(
       qualityController.recordFrame(dt);
     }
 
-    // Stage 2 staggered GPU upload: 2 interior textures per frame while user enjoys Trailhead/Porch
+    // Stage 2 trickle GPU upload: at most 1 interior texture every 2 animation frames
+    warmupFrameCounter += 1;
     if (textureWarmupQueue.length > 0) {
-      for (let i = 0; i < 2 && textureWarmupQueue.length > 0; i++) {
+      if (warmupFrameCounter % 2 === 0) {
         const tex = textureWarmupQueue.shift();
         if (tex) renderer.initTexture(tex as never);
       }
       if (textureWarmupQueue.length === 0 && !stage2Ready && !stage2Warming) {
-        void finalizeStage2Warmup();
+        void finalizeStage2Warmup(false);
       }
     }
 
@@ -704,9 +720,9 @@ export function createCabinExperience(
         }
       }
 
-      // If user scrolls close to doorway before Stage 2 finished draining, flush warmup immediately
+      // If user scrolls close to doorway before Stage 2 finished draining, flush warmup smoothly
       if (currentProgress >= 0.24 && !stage2Ready && !stage2Warming && stage2Promise) {
-        void stage2Promise.then(() => finalizeStage2Warmup());
+        void stage2Promise.then(() => finalizeStage2Warmup(true));
       }
 
       // Physical exterior door swing & seamless zone swap at doorway (0.29) and finale (0.88)
@@ -714,7 +730,7 @@ export function createCabinExperience(
       const nextZone: ExploreZone = getZoneForProgress(currentProgress);
       if (nextZone !== currentZone) {
         if (nextZone === 'interior' && !stage2Ready && !stage2Warming && stage2Promise) {
-          void stage2Promise.then(() => finalizeStage2Warmup());
+          void stage2Promise.then(() => finalizeStage2Warmup(true));
         }
         applyZone(nextZone, false);
       }
@@ -982,7 +998,7 @@ export function createCabinExperience(
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
 
-    // Upload exterior textures & compile Stage 1 exterior shaders only
+    // Upload exterior textures & parallel-compile Stage 1 shaders cleanly behind the loading overlay
     interiorGroup.visible = false;
     exteriorGroup.visible = true;
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
@@ -992,7 +1008,11 @@ export function createCabinExperience(
       const tex = textureWarmupQueue.shift();
       if (tex) renderer.initTexture(tex as never);
     }
-    renderer.compile(scene, camera);
+    try {
+      await renderer.compileAsync(scene, camera);
+    } catch {
+      renderer.compile(scene, camera);
+    }
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
     sceneRenderer.render(0.016);
@@ -1009,12 +1029,17 @@ export function createCabinExperience(
     } catch {
       // Ignore missing Performance API in constrained contexts
     }
+    // Hold the loading overlay for 2 extra animation frames so exterior shaders/N8AO finish warming behind it
     requestAnimationFrame(() => {
-      if (!destroyed) {
+      if (destroyed) return;
+      requestAnimationFrame(() => {
+        if (destroyed) return;
         onReady();
-        // STAGE 2 (Background): immediately begin loading 03-06 interior assets & staggered GPU warmup!
-        kickOffStage2Background();
-      }
+        // Wait 500ms after Stage 1 is interactive before kicking off Stage 2 background loading
+        stage2TimerId = window.setTimeout(() => {
+          if (!destroyed) kickOffStage2Background();
+        }, 500);
+      });
     });
   };
 
@@ -1125,6 +1150,8 @@ export function createCabinExperience(
 
   const destroy = () => {
     destroyed = true;
+    if (stage2TimerId !== null) window.clearTimeout(stage2TimerId);
+    if (hdriTimerId !== null) window.clearTimeout(hdriTimerId);
     if (tickerAttached) gsap.ticker.remove(tickerFn);
     unsubscribeQuality();
     canvas.removeEventListener('webglcontextlost', onContextLost);

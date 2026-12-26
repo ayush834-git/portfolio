@@ -182,22 +182,22 @@ export function createSceneRenderer(
     const rgbeLoader = new RGBELoader();
 
     try {
-      const results = await Promise.all(
-        missing.map(async (id) => {
-          const preset = MOOD_PRESETS[id];
-          const url = isMobileViewport ? preset.hdriUrl.replace('_1k.hdr', '_512.hdr') : preset.hdriUrl;
-          try {
-            const hdrTexture = await rgbeLoader.loadAsync(url);
-            hdrTexture.mapping = EquirectangularReflectionMapping;
-            const rt = pmrem.fromEquirectangular(hdrTexture);
-            hdrTexture.dispose();
-            return { id, rt };
-          } catch (err) {
-            console.warn(`[renderer] Failed to load HDRI for ${id} (${url}).`, err);
-            return { id, rt: null };
-          }
-        })
-      );
+      const results: Array<{ id: MoodPresetId; rt: WebGLRenderTarget | null }> = [];
+      for (const id of missing) {
+        const preset = MOOD_PRESETS[id];
+        const url = isMobileViewport ? preset.hdriUrl.replace('_1k.hdr', '_512.hdr') : preset.hdriUrl;
+        try {
+          const hdrTexture = await rgbeLoader.loadAsync(url);
+          hdrTexture.mapping = EquirectangularReflectionMapping;
+          await new Promise<void>((r) => requestAnimationFrame(() => r()));
+          const rt = pmrem.fromEquirectangular(hdrTexture);
+          hdrTexture.dispose();
+          results.push({ id, rt });
+        } catch (err) {
+          console.warn(`[renderer] Failed to load HDRI for ${id} (${url}).`, err);
+          results.push({ id, rt: null });
+        }
+      }
 
       for (const { id, rt } of results) {
         if (!rt) continue;
