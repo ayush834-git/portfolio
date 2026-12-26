@@ -237,8 +237,10 @@ export function createCabinExperience(
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
   let stage2Started = false;
+  let stage2DataLoaded = false;
   let stage2Ready = false;
   let stage2Warming = false;
+  let stage2WarmupQueued = false;
   let stage2CompileActive = false;
   let stage2Promise: Promise<void> | null = null;
   const textureWarmupQueue: Array<{ isTexture?: boolean }> = [];
@@ -279,34 +281,29 @@ export function createCabinExperience(
   const yieldRaf = (): Promise<void> =>
     new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-  const finalizeStage2Warmup = async (flushQueueSync = false) => {
+  const finalizeStage2Warmup = async () => {
     if (destroyed || stage2Ready || stage2Warming) return;
     stage2Warming = true;
-    // Only flush synchronously if the user is literally crossing into the doorway early.
-    if (flushQueueSync) {
-      while (textureWarmupQueue.length > 0) {
-        const tex = textureWarmupQueue.shift();
-        if (tex) renderer.initTexture(tex as never);
-      }
-    }
-    // Hold live frame rendering briefly while interior visibility swaps for probe + parallel compileAsync
-    // so the browser never paints a 1-frame flash of the interior roof peak while on 01 Approach.
-    await yieldRaf();
-    if (destroyed) {
-      stage2Warming = false;
-      return;
-    }
-    stage2CompileActive = true;
     try {
-      exteriorGroup.visible = false;
-      interiorGroup.visible = true;
+      // Pre-warm interior materials against scene lights/env WITHOUT hiding exterior or leaking
+      // uncompiled interior meshes into live render() frames (eliminates 11s doorway GPU stall!).
       interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
-      interior.captureReflectionProbe(renderer, scene);
-      // Parallel shader compile via KHR_parallel_shader_compile (zero blocking shadow rebuild indoors!)
+      if (!isCoarseTouch) {
+        await yieldRaf();
+        if (destroyed) return;
+        stage2CompileActive = true;
+        exteriorGroup.visible = false;
+        interiorGroup.visible = true;
+        interior.captureReflectionProbe(renderer, scene);
+        exteriorGroup.visible = currentZone === 'exterior';
+        interiorGroup.visible = currentZone === 'interior';
+        stage2CompileActive = false;
+      }
+      // Three.js r175 3-arg compileAsync compiles interiorGroup even while invisible using scene lights/env
       try {
-        await renderer.compileAsync(scene, camera);
+        await renderer.compileAsync(interiorGroup, camera, scene);
       } catch {
-        // Skip synchronous compile fallback unless crossing immediately
+        // Never fall back to blocking synchronous compile() on mobile
       }
       stage2Ready = true;
     } finally {
@@ -317,10 +314,31 @@ export function createCabinExperience(
       sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
       stage2Warming = false;
     }
-    // Silently fetch secondary Dawn/Dusk HDRIs later during idle so boot stays silky smooth
-    hdriTimerId = window.setTimeout(() => {
-      if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
-    }, 1200);
+    // On desktop idle, prefetch Dawn/Dusk HDRIs after 3.5s. On mobile, load lazily only on tap
+    // to prevent a 2.5s PMREM bake stall right after stepping inside the cabin!
+    if (!isCoarseTouch) {
+      hdriTimerId = window.setTimeout(() => {
+        if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
+      }, 3500);
+    }
+  };
+
+  const scheduleStage2Warmup = () => {
+    if (destroyed || stage2Ready || stage2Warming || stage2WarmupQueued || !stage2Promise) return;
+    if (stage2DataLoaded) {
+      if (textureWarmupQueue.length === 0) {
+        stage2WarmupQueued = true;
+        void finalizeStage2Warmup();
+      }
+      return;
+    }
+    stage2WarmupQueued = true;
+    void stage2Promise.then(() => {
+      stage2WarmupQueued = false;
+      if (!destroyed && textureWarmupQueue.length === 0) {
+        void finalizeStage2Warmup();
+      }
+    });
   };
 
   const kickOffStage2Background = () => {
@@ -330,7 +348,11 @@ export function createCabinExperience(
       if (destroyed) return;
       interior.setQuality(qualityController.getConfig());
       collectTexturesFrom(interiorGroup);
-      // Warmup queue now trickles at most 1 texture every 2 animation frames inside tickerFn!
+      stage2DataLoaded = true;
+      if (textureWarmupQueue.length === 0) {
+        scheduleStage2Warmup();
+      }
+      // Warmup queue trickles smoothly inside tickerFn (1 tex every 2 frames, or 1/frame near doorway!)
     });
   };
 
@@ -432,6 +454,12 @@ export function createCabinExperience(
     transitionT = 0.0;
     envSwappedForTransition = false;
     syncDomMood(nextId);
+    // Lazily fetch & PMREM-bake Dawn/Dusk HDRIs on mobile when tapped (avoids startup/doorway PMREM stalls)
+    void sceneRenderer.loadEnvironmentHDRIs(nextId).then(() => {
+      if (!destroyed && activeMoodId === nextId) {
+        sceneRenderer.setEnvironmentPreset(nextId, 1.0);
+      }
+    });
   };
 
   const onMoodKeyDown = (event: KeyboardEvent) => {
@@ -589,12 +617,42 @@ export function createCabinExperience(
     },
   });
 
-  const onResize = () => {
+  let lastResizeW = window.innerWidth;
+  let lastResizeH = window.innerHeight;
+  let resizeTimerId: number | null = null;
+  let lastAppliedTier = activeQualityConfig.tier;
+  let lastAppliedMaxDpr = activeQualityConfig.maxDpr;
+
+  const applyResize = () => {
+    if (destroyed) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    lastResizeW = w;
+    lastResizeH = h;
     qualityController.refreshViewport();
-    activeQualityConfig = qualityController.getConfig();
-    sceneRenderer.setQuality(activeQualityConfig);
-    sceneRenderer.resize(window.innerWidth, window.innerHeight);
+    const nextCfg = qualityController.getConfig();
+    activeQualityConfig = nextCfg;
+    if (nextCfg.tier !== lastAppliedTier || nextCfg.maxDpr !== lastAppliedMaxDpr) {
+      lastAppliedTier = nextCfg.tier;
+      lastAppliedMaxDpr = nextCfg.maxDpr;
+      sceneRenderer.setQuality(nextCfg);
+    }
+    sceneRenderer.resize(w, h);
     ScrollTrigger.refresh();
+  };
+
+  const onResize = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // Ignore mobile URL-bar show/hide vertical resize jitter mid-scroll (prevents doorway stalls & jumps)
+    if (isCoarseTouch && w === lastResizeW && Math.abs(h - lastResizeH) < 120) {
+      return;
+    }
+    if (resizeTimerId !== null) window.clearTimeout(resizeTimerId);
+    resizeTimerId = window.setTimeout(() => {
+      resizeTimerId = null;
+      applyResize();
+    }, isCoarseTouch ? 160 : 60);
   };
   window.addEventListener('resize', onResize, { passive: true });
 
@@ -651,15 +709,16 @@ export function createCabinExperience(
       qualityController.recordFrame(dt);
     }
 
-    // Stage 2 trickle GPU upload: at most 1 interior texture every 2 animation frames
+    // Stage 2 trickle GPU upload: 1 texture every 2 frames (or 1/frame near doorway so mobile never freezes!)
     warmupFrameCounter += 1;
     if (textureWarmupQueue.length > 0) {
-      if (warmupFrameCounter % 2 === 0) {
+      const uploadStride = currentProgress >= 0.20 ? 1 : 2;
+      if (warmupFrameCounter % uploadStride === 0) {
         const tex = textureWarmupQueue.shift();
         if (tex) renderer.initTexture(tex as never);
       }
-      if (textureWarmupQueue.length === 0 && !stage2Ready && !stage2Warming) {
-        void finalizeStage2Warmup(false);
+      if (textureWarmupQueue.length === 0 && stage2DataLoaded && !stage2Ready && !stage2Warming) {
+        scheduleStage2Warmup();
       }
     }
 
@@ -720,19 +779,25 @@ export function createCabinExperience(
         }
       }
 
-      // If user scrolls close to doorway before Stage 2 finished draining, flush warmup smoothly
+      // Schedule Stage-2 warmup once (never spam .then() every frame or flush all textures synchronously!)
       if (currentProgress >= 0.24 && !stage2Ready && !stage2Warming && stage2Promise) {
-        void stage2Promise.then(() => finalizeStage2Warmup(true));
+        scheduleStage2Warmup();
       }
 
-      // Physical exterior door swing & seamless zone swap at doorway (0.29) and finale (0.88)
+      // Physical exterior door swing & seamless zone swap at doorway (0.29) and finale (0.88).
+      // Hold exterior smoothly at doorway threshold while Stage 2 finishes trickling + compileAsync
+      // so mobile never renders uncompiled interior meshes synchronously (zero 11s doorway freeze!).
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
-      const nextZone: ExploreZone = getZoneForProgress(currentProgress);
-      if (nextZone !== currentZone) {
-        if (nextZone === 'interior' && !stage2Ready && !stage2Warming && stage2Promise) {
-          void stage2Promise.then(() => finalizeStage2Warmup(true));
+      const desiredZone: ExploreZone = getZoneForProgress(currentProgress);
+      const holdingAtDoorway = desiredZone === 'interior' && !stage2Ready;
+      if (holdingAtDoorway) {
+        scheduleStage2Warmup();
+        if (currentZone !== 'exterior') {
+          applyZone('exterior', false);
         }
-        applyZone(nextZone, false);
+        pose = sampleRailPose(0.289, aspect);
+      } else if (desiredZone !== currentZone) {
+        applyZone(desiredZone, false);
       }
 
       // Detect editorial direct cuts and fire a crisp ~120ms subtle fade pulse
@@ -1108,9 +1173,11 @@ export function createCabinExperience(
     const nextZone: ExploreZone = getZoneForProgress(clamped);
     if (nextZone === 'interior' && !stage2Ready) {
       kickOffStage2Background();
-      if (stage2Promise) void stage2Promise.then(() => finalizeStage2Warmup());
+      scheduleStage2Warmup();
+      // Keep exterior door frame visible until Stage 2 compiles asynchronously (zero blocking stall)
+    } else if (nextZone !== currentZone) {
+      applyZone(nextZone, false);
     }
-    if (nextZone !== currentZone) applyZone(nextZone, false);
 
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const pose = sampleRailPose(clamped, aspect);
@@ -1152,6 +1219,7 @@ export function createCabinExperience(
     destroyed = true;
     if (stage2TimerId !== null) window.clearTimeout(stage2TimerId);
     if (hdriTimerId !== null) window.clearTimeout(hdriTimerId);
+    if (resizeTimerId !== null) window.clearTimeout(resizeTimerId);
     if (tickerAttached) gsap.ticker.remove(tickerFn);
     unsubscribeQuality();
     canvas.removeEventListener('webglcontextlost', onContextLost);

@@ -2383,11 +2383,16 @@ export function buildInterior(
   const motePosAttr = moteGeo.attributes.position as BufferAttribute;
   let allowVolumetrics = true;
   let isLiteTier = false;
+  let isHighTier = true;
+  const isCoarseMobile =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(hover: none), (pointer: coarse)').matches;
 
   const setQuality = (cfg: QualityTierConfig) => {
     contactShadowGroup.visible = cfg.useContactShadows;
     allowVolumetrics = cfg.enableVolumetrics;
     isLiteTier = cfg.tier === 'lite';
+    isHighTier = cfg.tier === 'high';
     motePoints.visible = cfg.enableVolumetrics;
     const fCount = cfg.tier === 'lite' ? 14 : cfg.tier === 'balanced' ? 18 : fbFlameCount;
     const sCount = cfg.tier === 'lite' ? 6 : cfg.tier === 'balanced' ? 12 : fbSparkCount;
@@ -2411,9 +2416,9 @@ export function buildInterior(
     }
   };
 
-  /** Captures one static 256x256 CubeCamera reflection probe of the interior cabin (zero per-frame cost). */
+  /** Captures one static 256x256 CubeCamera reflection probe of the interior cabin on desktop High tier only. */
   const captureReflectionProbe = (renderer: WebGLRenderer, scene: Scene) => {
-    if (probeCaptured || isLiteTier) return;
+    if (probeCaptured || !isHighTier || isCoarseMobile) return;
     probeCaptured = true;
     const prevVis = windowGlassMeshes.map((m) => m.visible);
     for (const m of windowGlassMeshes) m.visible = false;
