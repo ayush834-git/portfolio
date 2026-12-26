@@ -251,16 +251,11 @@ export function createSceneRenderer(
   const syncAoConfigForZone = () => {
     if (!composerHandle) return;
     if (activeZone === 'interior') {
-      // Stable denoised contact shadows for desk still-life, books, papers & hearth (zero AO fizz)
-      composerHandle.n8aoPass.configuration.aoRadius = 0.85;
-      composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
-      composerHandle.n8aoPass.configuration.intensity = 2.0;
-      composerHandle.n8aoPass.configuration.halfRes = true;
-      composerHandle.n8aoPass.configuration.aoSamples = 16;
-      composerHandle.n8aoPass.configuration.denoiseSamples = 8;
-      composerHandle.n8aoPass.configuration.denoiseRadius = 12;
+      // Interior uses Cycles-baked 2K GI + desk contact shadows -> bypass N8AO for pure lighting & huge FPS win!
+      composerHandle.setN8aoEnabled(false);
     } else {
       // Restore wider outdoor clearing AO (stable denoised)
+      composerHandle.setN8aoEnabled(activeQuality.useN8ao);
       composerHandle.n8aoPass.configuration.aoRadius = 1.5;
       composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
       composerHandle.n8aoPass.configuration.intensity = 1.65;
@@ -300,17 +295,21 @@ export function createSceneRenderer(
     syncAoConfigForZone();
     sunLight.visible = zone === 'exterior';
     interiorSunLight.visible = zone === 'interior';
+    interiorSunLight.castShadow = false;
     renderer.shadowMap.autoUpdate = false;
-    if (rebuildShadow && activeQuality.shadowMapEnabled) {
+    if (rebuildShadow && zone === 'exterior' && activeQuality.shadowMapEnabled) {
       renderer.shadowMap.needsUpdate = true;
     }
   };
 
   const bakeZoneShadows = (zone: 'exterior' | 'interior') => {
     activeZone = zone;
+    syncAoConfigForZone();
     sunLight.visible = zone === 'exterior';
     interiorSunLight.visible = zone === 'interior';
-    if (activeQuality.shadowMapEnabled) {
+    interiorSunLight.castShadow = false;
+    // Interior relies on Cycles-baked GI lightmap + desk bake (no real-time shadow map rebuild needed).
+    if (zone === 'exterior' && activeQuality.shadowMapEnabled) {
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
       origRender(scene, camera);
@@ -325,7 +324,7 @@ export function createSceneRenderer(
 
     if (cfg.useComposer) {
       const ch = ensureComposer();
-      ch.setN8aoEnabled(cfg.useN8ao);
+      ch.setN8aoEnabled(activeZone === 'exterior' && cfg.useN8ao);
       ch.setBloomEnabled(enableBloom && cfg.useBloom);
       syncAoConfigForZone();
       ch.resize(window.innerWidth, window.innerHeight);
@@ -333,7 +332,7 @@ export function createSceneRenderer(
 
     renderer.shadowMap.enabled = cfg.shadowMapEnabled;
     sunLight.castShadow = cfg.shadowMapEnabled;
-    interiorSunLight.castShadow = cfg.shadowMapEnabled;
+    interiorSunLight.castShadow = false;
     if (cfg.shadowMapEnabled && cfg.shadowMapSize > 0) {
       if (sunLight.shadow.mapSize.x !== cfg.shadowMapSize) {
         sunLight.shadow.map?.dispose();
@@ -366,15 +365,16 @@ export function createSceneRenderer(
       );
       fog.density = 0.008;
       scene.background = fog.color;
-      // Soft window key streaming in from East window (+X) without harsh glare hotspot
+      // Gentle non-shadow-casting accent key on live furniture & brass phonograph (Cycles lightMap owns room GI)
       interiorSunLight.position.set(11.5, 4.4, 1.4);
+      interiorSunLight.castShadow = false;
       interiorSunLight.color.setRGB(
         mood.sunColor.r * 0.9 + 0.1,
         mood.sunColor.g * 0.88 + 0.1,
         mood.sunColor.b * 0.85 + 0.1
       );
-      interiorSunLight.intensity = hdriActive ? 0.36 + mood.sunIntensity * 0.16 : 0.42;
-      hemiLight.intensity = 0.14;
+      interiorSunLight.intensity = 0.18;
+      hemiLight.intensity = 0.12;
       if (activeEnvId) {
         scene.environmentIntensity = Math.min(0.32, MOOD_PRESETS[activeEnvId].envIntensity * 0.4) * envIntensityScale;
       }

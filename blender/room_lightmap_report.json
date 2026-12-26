@@ -1,0 +1,25 @@
+{
+  "blender_version": "5.3.1",
+  "device": {
+    "mode": "GPU (ONEAPI)",
+    "selected": [
+      "Intel(R) Arc(TM) 130T GPU (16GB)"
+    ]
+  },
+  "samples": 96,
+  "lightmap_res": 2048,
+  "room_shell_meshes": 70,
+  "timings_sec": {
+    "preview_render": 17.64,
+    "bake_lightmap": 28.03,
+    "total": 47.23
+  },
+  "outputs": {
+    "preview_kb": 1580.7,
+    "lightmap_png_kb": 4484.6,
+    "lightmap_webp_kb": 423.2,
+    "room_shell_glb_kb": 87.7,
+    "blend_kb": 5810.0,
+    "webp_encoder": "ffmpeg"
+  }
+}

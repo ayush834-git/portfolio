@@ -715,12 +715,17 @@ export function buildInterior(
   };
 
   // ── 1. Floor, Baseboards, Wainscoting Rails & Lounge Rug ─────────────────
+  // Grouped inside legacyShellGroup so room_shell_uv1.glb swaps in cleanly with zero duplicate geometry.
+  const legacyShellGroup = new Group();
+  legacyShellGroup.name = 'legacy-room-shell';
+  group.add(legacyShellGroup);
+
   const floorGeo = new PlaneGeometry(roomW, roomD);
   floorGeo.rotateX(-Math.PI / 2);
   ensureAoUv(floorGeo);
   const floorMesh = new Mesh(floorGeo, floorPbr.material);
-  floorMesh.receiveShadow = true;
-  group.add(floorMesh);
+  floorMesh.receiveShadow = false;
+  legacyShellGroup.add(floorMesh);
 
   // Large woven Persian/cabin area rug (real PBR diffuse + nor_gl + arm loaded lazily in Stage 2!)
   const rugMat = new MeshStandardMaterial({
@@ -736,8 +741,8 @@ export function buildInterior(
   ensureAoUv(rugGeo);
   const rugMesh = new Mesh(rugGeo, rugMat);
   rugMesh.position.set(-2.08, 0.012, -0.45);
-  rugMesh.receiveShadow = true;
-  group.add(rugMesh);
+  rugMesh.receiveShadow = false;
+  legacyShellGroup.add(rugMesh);
 
   // Baseboards & low timber wainscoting rail (y = 0.88) along all walls
   const addWainscotSpan = (x: number, z: number, len: number, rotY: number) => {
@@ -747,7 +752,7 @@ export function buildInterior(
     addBox(len, 0.14, 0.055, 0, 0.07, 0, darkTrimMat, span);
     addBox(len, 0.72, 0.032, 0, 0.5, -0.008, wainscotMat, span);
     addBox(len, 0.055, 0.068, 0, 0.88, 0.006, walnutMat, span);
-    group.add(span);
+    legacyShellGroup.add(span);
   };
   // North Craft wall (left of NE window x in [-4.6, +3.1])
   addWainscotSpan(-0.75, -roomD / 2 + 0.065, 7.7, 0);
@@ -762,35 +767,35 @@ export function buildInterior(
 
   // ── 2. Perimeter Walls with Clean Window Openings ────────────────────────
   // West wall (solid behind hearth & corkboard)
-  addBox(0.14, wallH, roomD, -roomW / 2, wallH / 2, 0, wallPbr.material);
+  addBox(0.14, wallH, roomD, -roomW / 2, wallH / 2, 0, wallPbr.material, legacyShellGroup);
   // South wall (solid behind Gallery & entry door)
-  addBox(roomW, wallH, 0.14, 0, wallH / 2, roomD / 2, wallPbr.material);
+  addBox(roomW, wallH, 0.14, 0, wallH / 2, roomD / 2, wallPbr.material, legacyShellGroup);
 
   // North wall (split around North-East window: x in [3.15, 4.25], y in [0.90, 2.55])
-  addBox(7.75, wallH, 0.14, -0.725, wallH / 2, -roomD / 2, wallPbr.material);
-  addBox(0.35, wallH, 0.14, 4.425, wallH / 2, -roomD / 2, wallPbr.material);
-  addBox(1.1, 0.9, 0.14, 3.7, 0.45, -roomD / 2, wallPbr.material);
-  addBox(1.1, 0.55, 0.14, 3.7, 2.825, -roomD / 2, wallPbr.material);
+  addBox(7.75, wallH, 0.14, -0.725, wallH / 2, -roomD / 2, wallPbr.material, legacyShellGroup);
+  addBox(0.35, wallH, 0.14, 4.425, wallH / 2, -roomD / 2, wallPbr.material, legacyShellGroup);
+  addBox(1.1, 0.9, 0.14, 3.7, 0.45, -roomD / 2, wallPbr.material, legacyShellGroup);
+  addBox(1.1, 0.55, 0.14, 3.7, 2.825, -roomD / 2, wallPbr.material, legacyShellGroup);
 
   // East wall (split around East Study Desk window: z in [-0.85, +1.45], y in [0.85, 2.70])
-  addBox(0.14, wallH, 3.05, roomW / 2, wallH / 2, -2.375, wallPbr.material);
-  addBox(0.14, wallH, 2.45, roomW / 2, wallH / 2, 2.675, wallPbr.material);
-  addBox(0.14, 0.85, 2.3, roomW / 2, 0.425, 0.3, wallPbr.material);
-  addBox(0.14, 0.4, 2.3, roomW / 2, 2.9, 0.3, wallPbr.material);
+  addBox(0.14, wallH, 3.05, roomW / 2, wallH / 2, -2.375, wallPbr.material, legacyShellGroup);
+  addBox(0.14, wallH, 2.45, roomW / 2, wallH / 2, 2.675, wallPbr.material, legacyShellGroup);
+  addBox(0.14, 0.85, 2.3, roomW / 2, 0.425, 0.3, wallPbr.material, legacyShellGroup);
+  addBox(0.14, 0.4, 2.3, roomW / 2, 2.9, 0.3, wallPbr.material, legacyShellGroup);
 
   // Built-in Open Stone Hearth Fireplace recessed into rock_wall_02 chimney breast (West wall, z = -0.55)
   const sootMat = new MeshStandardMaterial({ color: '#110d0a', roughness: 0.98, metalness: 0.0 });
   disposableMaterials.push(sootMat);
 
   // Raised stone hearth slab
-  addBox(1.3, 0.16, 2.34, -3.91, 0.08, -0.55, stonePbr.material, group, true);
-  addBox(1.34, 0.04, 2.38, -3.9, 0.15, -0.55, stonePbr.material);
+  addBox(1.3, 0.16, 2.34, -3.91, 0.08, -0.55, stonePbr.material, legacyShellGroup, false);
+  addBox(1.34, 0.04, 2.38, -3.9, 0.15, -0.55, stonePbr.material, legacyShellGroup);
   // Stone back wall + left/right flanking jamb piers framing the recessed firebox (z in [-1.04, -0.06], y in [0.16, 0.96])
-  addBox(0.16, 0.88, 1.94, -4.52, 0.58, -0.55, stonePbr.material, group, true);
-  addBox(0.84, 0.88, 0.48, -4.14, 0.58, -1.28, stonePbr.material, group, true);
-  addBox(0.84, 0.88, 0.48, -4.14, 0.58, 0.18, stonePbr.material, group, true);
+  addBox(0.16, 0.88, 1.94, -4.52, 0.58, -0.55, stonePbr.material, legacyShellGroup, false);
+  addBox(0.84, 0.88, 0.48, -4.14, 0.58, -1.28, stonePbr.material, legacyShellGroup, false);
+  addBox(0.84, 0.88, 0.48, -4.14, 0.58, 0.18, stonePbr.material, legacyShellGroup, false);
   // Upper stone chimney breast rising cleanly to vaulted ridge
-  addBox(0.8, ridgeH - 1.0, 1.86, -4.16, 1.0 + (ridgeH - 1.0) / 2, -0.55, stonePbr.material, group, true);
+  addBox(0.8, ridgeH - 1.0, 1.86, -4.16, 1.0 + (ridgeH - 1.0) / 2, -0.55, stonePbr.material, legacyShellGroup, false);
   // Smooth carved segmental stone arch surround seated flush on hearth slab (y=0.16) & jamb piers
   const archShape = new Shape();
   archShape.moveTo(-0.74, 0.16);
@@ -815,21 +820,21 @@ export function buildInterior(
   ensureAoUv(archGeo);
   const archMesh = new Mesh(archGeo, stonePbr.material);
   archMesh.position.set(-3.95, 0, -0.55);
-  archMesh.castShadow = true;
-  archMesh.receiveShadow = true;
-  group.add(archMesh);
+  archMesh.castShadow = false;
+  archMesh.receiveShadow = false;
+  legacyShellGroup.add(archMesh);
   // Dark soot-lined recessed firebox walls & floor
-  addBox(0.05, 0.8, 0.98, -4.42, 0.56, -0.55, sootMat);
-  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -1.03, sootMat);
-  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -0.07, sootMat);
-  addBox(0.7, 0.04, 0.98, -4.08, 0.18, -0.55, sootMat);
-  addBox(0.7, 0.06, 0.98, -4.08, 0.93, -0.55, sootMat);
+  addBox(0.05, 0.8, 0.98, -4.42, 0.56, -0.55, sootMat, legacyShellGroup);
+  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -1.03, sootMat, legacyShellGroup);
+  addBox(0.7, 0.8, 0.05, -4.08, 0.56, -0.07, sootMat, legacyShellGroup);
+  addBox(0.7, 0.04, 0.98, -4.08, 0.18, -0.55, sootMat, legacyShellGroup);
+  addBox(0.7, 0.06, 0.98, -4.08, 0.93, -0.55, sootMat, legacyShellGroup);
 
   // Heavy weathered-timber mantelpiece + 2 corbel brackets (topY = 1.30)
   const mantelTopY = 1.3;
-  addBox(0.38, 0.12, 2.18, -3.66, mantelTopY - 0.06, -0.55, walnutMat, group, true);
-  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, -1.26, darkTrimMat);
-  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, 0.16, darkTrimMat);
+  addBox(0.38, 0.12, 2.18, -3.66, mantelTopY - 0.06, -0.55, walnutMat, legacyShellGroup, false);
+  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, -1.26, darkTrimMat, legacyShellGroup);
+  addBox(0.28, 0.14, 0.14, -3.68, mantelTopY - 0.18, 0.16, darkTrimMat, legacyShellGroup);
 
   // Entry Door on South-East Wall (x = 2.45, z = +3.83)
   addBox(1.06, 2.16, 0.09, 2.45, 1.08, 3.81, darkTrimMat);
@@ -851,7 +856,8 @@ export function buildInterior(
       side * Math.cos(slopeAngle) * (slopeLen / 2),
       ridgeH - Math.sin(slopeAngle) * (slopeLen / 2) + 0.05,
       0,
-      wallPbr.material
+      wallPbr.material,
+      legacyShellGroup
     );
     slab.rotation.z = -side * slopeAngle;
   }
@@ -869,16 +875,16 @@ export function buildInterior(
     geo.computeVertexNormals();
     const m = new Mesh(geo, wallPbr.material);
     m.position.z = zPos;
-    group.add(m);
+    legacyShellGroup.add(m);
   };
   makeGableEnd(-roomD / 2 + 0.05);
   makeGableEnd(roomD / 2 - 0.05);
 
   // Ridge beam + 5 exposed timber trusses along Z
-  addBox(0.22, 0.24, roomD + 0.08, 0, ridgeH - 0.1, 0, beamPbr.material);
+  addBox(0.22, 0.24, roomD + 0.08, 0, ridgeH - 0.1, 0, beamPbr.material, legacyShellGroup);
   for (const tz of [-3.1, -1.55, 0.0, 1.55, 3.1]) {
-    addBox(roomW - 0.08, 0.18, 0.18, 0, 3.06, tz, beamPbr.material);
-    addBox(0.16, roofRise - 0.08, 0.16, 0, 3.06 + roofRise / 2, tz, beamPbr.material);
+    addBox(roomW - 0.08, 0.18, 0.18, 0, 3.06, tz, beamPbr.material, legacyShellGroup);
+    addBox(0.16, roofRise - 0.08, 0.16, 0, 3.06 + roofRise / 2, tz, beamPbr.material, legacyShellGroup);
     for (const side of [-1, 1]) {
       const r = addBox(
         slopeLen - 0.08,
@@ -887,7 +893,8 @@ export function buildInterior(
         side * Math.cos(slopeAngle) * ((slopeLen - 0.08) / 2),
         ridgeH - Math.sin(slopeAngle) * ((slopeLen - 0.08) / 2) - 0.06,
         tz,
-        beamPbr.material
+        beamPbr.material,
+        legacyShellGroup
       );
       r.rotation.z = -side * slopeAngle;
     }
@@ -898,8 +905,10 @@ export function buildInterior(
   const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 8), ironMat);
   chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
   group.add(chandRod);
-  const chandLight = new PointLight(0xff9e48, 2.8, 11.5, 1.55);
+  // Gentle non-shadow-casting accent light for chandelier & live furniture (Cycles lightMap owns room GI)
+  const chandLight = new PointLight(0xffb46c, 1.05, 11.5, 1.6);
   chandLight.position.set(chandAnchor.x, chandAnchor.y - 0.1, chandAnchor.z);
+  chandLight.castShadow = false;
   group.add(chandLight);
 
   // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (real shared nightSky / mood sky shows behind!) ─
@@ -1762,16 +1771,16 @@ export function buildInterior(
   group.add(candleFlamesGroup);
 
   // ── 8. Zone D: Gallery Wall Sconce Lights (South-West z = +3.78) ─────────
-  const galLightL = new PointLight(0xff9a46, 2.9, 5.6, 1.7);
+  const galLightL = new PointLight(0xff9a46, 1.85, 5.6, 1.7);
   galLightL.position.set(-2.92, 2.55, 3.22);
-  const galLightR = new PointLight(0xff9a46, 2.9, 5.6, 1.7);
+  const galLightR = new PointLight(0xff9a46, 1.85, 5.6, 1.7);
   galLightR.position.set(-0.48, 2.55, 3.22);
-  const galWash = new PointLight(0xff9240, 1.65, 5.2, 1.8);
+  const galWash = new PointLight(0xff9240, 0.95, 5.2, 1.8);
   galWash.position.set(-1.7, 1.45, 3.05);
   group.add(galLightL, galLightR, galWash);
 
-  // Deepened warm ambient bounce fill so timber shadows stay rich and moody (never flat gray-brown)
-  const bounceLight = new PointLight(0xe8a462, 0.58, 13, 1.5);
+  // Subtle ambient fill (Cycles lightMap carries primary multi-bounce room GI)
+  const bounceLight = new PointLight(0xe8a462, 0.22, 13, 1.5);
   bounceLight.position.set(0.3, 2.65, 0.2);
   group.add(bounceLight);
 
@@ -1837,13 +1846,16 @@ export function buildInterior(
   let jPageTexRef: CanvasTexture | null = null;
   let rPageTexRef: CanvasTexture | null = null;
   let bakedDeskTexRef: Texture | null = null;
+  let roomLightMapRef: Texture | null = null;
 
-  // ── 9. Async Stage-2 Load of Cycles-Baked Desk, Poly Haven Interior Props, Rug PBR & Gallery Art ──
+  // ── 9. Async Stage-2 Load of Cycles-Baked Desk, UV1 Lightmapped Room Shell, Props & Gallery Art ──
   const loadInteriorProps = async () => {
     const loader = await createMeshoptLoader();
     const [
       deskBakedGlb,
       bakedDeskTex,
+      roomShellGlb,
+      roomLightMap,
       studyChairGlb,
       sconceGlb,
       chairGlb,
@@ -1860,6 +1872,8 @@ export function buildInterior(
     ] = await Promise.all([
       loadProp('./models/desk_baked.glb', loader),
       loadTexAsync('./textures/baked_desk_2k.webp', true),
+      loader.loadAsync('./models/room_shell_uv1.glb').then((g) => g.scene).catch(() => null),
+      loadTexAsync('./textures/baked_room_lightmap_2k.webp', true),
       loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
@@ -1886,6 +1900,70 @@ export function buildInterior(
       rugMat.aoMapIntensity = 0.72;
       rugMat.roughness = 1.0;
       rugMat.needsUpdate = true;
+    }
+
+    // Bind UV1 Cycles Pure GI Lightmap onto room_shell_uv1.glb keeping crisp tiled Poly Haven PBR on UV0!
+    if (roomShellGlb && roomLightMap) {
+      roomLightMap.colorSpace = SRGBColorSpace;
+      roomLightMap.flipY = false;
+      roomLightMap.channel = 1;
+      roomLightMap.anisotropy = Math.min(maxAnisotropy, 16);
+      roomLightMap.needsUpdate = true;
+      roomLightMapRef = roomLightMap;
+
+      const cloneUnitRepeatTex = (src: Texture | null): Texture | null => {
+        if (!src) return null;
+        const t = src.clone();
+        t.wrapS = RepeatWrapping;
+        t.wrapT = RepeatWrapping;
+        t.repeat.set(1, 1); // room_shell_uv1.glb TEXCOORD_0 already carries exact tiling scale
+        t.anisotropy = Math.min(maxAnisotropy, 16);
+        t.needsUpdate = true;
+        disposableTextures.push(t);
+        return t;
+      };
+
+      const makeShellMat = (src: MeshStandardMaterial, hasBakedUvRepeat = true): MeshStandardMaterial => {
+        const m = src.clone();
+        if (hasBakedUvRepeat) {
+          m.map = cloneUnitRepeatTex(src.map);
+          m.normalMap = cloneUnitRepeatTex(src.normalMap);
+          m.roughnessMap = cloneUnitRepeatTex(src.roughnessMap);
+          m.metalnessMap = cloneUnitRepeatTex(src.metalnessMap);
+        }
+        // Clear aoMap so arm.webp never samples BakeUV (uv1) instead of tiled uv0; Cycles GI carries occlusion!
+        m.aoMap = null;
+        m.lightMap = roomLightMap;
+        m.lightMapIntensity = 1.35;
+        m.needsUpdate = true;
+        disposableMaterials.push(m);
+        return m;
+      };
+
+      const shellMats: Record<string, MeshStandardMaterial> = {
+        shell_floor_planks: makeShellMat(floorPbr.material, true),
+        shell_wall_planks: makeShellMat(wallPbr.material, true),
+        shell_timber_beams: makeShellMat(beamPbr.material, true),
+        shell_stone_hearth: makeShellMat(stonePbr.material, true),
+        shell_hearth_rug: makeShellMat(rugMat, true),
+        shell_walnut: makeShellMat(walnutMat, false),
+        shell_dark_trim: makeShellMat(darkTrimMat, false),
+        shell_wainscot: makeShellMat(wainscotMat, false),
+        shell_soot: makeShellMat(sootMat, false),
+      };
+
+      roomShellGlb.name = 'room-shell-cycles-lightmap';
+      roomShellGlb.traverse((c) => {
+        const mesh = c as Mesh;
+        if (!mesh.isMesh) return;
+        const origName = Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material?.name;
+        const bound = origName ? shellMats[origName] : undefined;
+        if (bound) mesh.material = bound;
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+      });
+      legacyShellGroup.visible = false;
+      group.add(roomShellGlb);
     }
 
     // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2)
@@ -2207,7 +2285,8 @@ export function buildInterior(
     });
 
     // Warm pinboard/phonograph glow light so corkboard schematics & brass horn remain warmly lit
-    const pinLight = new PointLight(0xffaa52, 2.0, 4.4, 1.7);
+    const pinLight = new PointLight(0xffaa52, 1.45, 4.4, 1.7);
+    pinLight.castShadow = false;
     pinLight.position.set(-3.92, cabinetTopY + 0.42, 1.62);
     group.add(pinLight);
 
@@ -2334,7 +2413,7 @@ export function buildInterior(
         ct.needsUpdate = true;
       }
     }
-    for (const dt of [jPageTexRef, rPageTexRef, bakedDeskTexRef]) {
+    for (const dt of [jPageTexRef, rPageTexRef, bakedDeskTexRef, roomLightMapRef]) {
       if (dt && dt.anisotropy !== targetAniso) {
         dt.anisotropy = targetAniso;
         dt.needsUpdate = true;
@@ -2387,10 +2466,10 @@ export function buildInterior(
       phonograph.updatePlayback(safeDt, playback);
     }
 
-    // Warm open-hearth firebox flicker: animate ONLY intensity & subtle warm amber color shift (fixed position!)
+    // Lightweight non-shadow-casting warm fire flicker on leather sofa/armchair & brass phonograph
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
-    hearthLight.intensity = (5.4 + mood.lanternIntensity * 0.65) * flicker * stokeBoost;
+    hearthLight.intensity = (2.35 + mood.lanternIntensity * 0.25) * flicker * stokeBoost;
     const hShift = (flicker - 0.72) * 0.08;
     hearthLight.color.setRGB(
       1.0,
@@ -2418,7 +2497,7 @@ export function buildInterior(
     }
     fbSparkPosAttr.needsUpdate = true;
     fbSparkLifeAttr.needsUpdate = true;
-    chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
+    chandLight.intensity = 1.05 + Math.min(0.45, mood.lanternIntensity * 0.12);
     // Real-time deskLampLight stays disabled (Cycles bake owns 04 Desk lighting & shadows)
 
     if (candleFlameMeshes.length > 0) {

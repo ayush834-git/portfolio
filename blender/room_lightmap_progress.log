@@ -1,0 +1,7 @@
+[10:42:54] Cycles initialized: GPU (ONEAPI) selected=['Intel(R) Arc(TM) 130T GPU (16GB)']
+[10:42:55] Starting 1440x900 Cycles preview render (BEFORE baking)
+[10:43:13] Preview render complete in 17.64s -> room_cycles_preview.png
+[10:43:14] [Bake] Baking 2K pure Cycles lightmap across 70 meshes / 9 mats (color=False, samples=96)
+[10:43:41] [Bake] Saved pure lightmap -> baked_room_lightmap_2k.png & baked_room_lightmap_2k.webp (423.2 KB, 28.03s)
+[10:43:41] [Export] Saved Draco room shell GLB (UV0+UV1) -> room_shell_uv1.glb (87.7 KB)
+[10:43:41] Saved packed blend -> room_lightmap_v2.blend

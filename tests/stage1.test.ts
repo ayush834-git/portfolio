@@ -149,10 +149,14 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/models/dining_chair_02.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/models/ceramic_cup_01.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/models/desk_baked.glb'))).toBe(true);
+    expect(fs.existsSync(path.join(root, 'public/models/room_shell_uv1.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/draco/draco_decoder.wasm'))).toBe(true);
     const bakedWebp = path.join(root, 'public/textures/baked_desk_2k.webp');
     expect(fs.existsSync(bakedWebp)).toBe(true);
     expect(fs.statSync(bakedWebp).size).toBeLessThanOrEqual(700 * 1024);
+    const roomLm = path.join(root, 'public/textures/baked_room_lightmap_2k.webp');
+    expect(fs.existsSync(roomLm)).toBe(true);
+    expect(fs.statSync(roomLm).size).toBeLessThanOrEqual(700 * 1024);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/diffuse.webp'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/nor_gl.webp'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/textures/hearth_rug/arm.webp'))).toBe(true);
