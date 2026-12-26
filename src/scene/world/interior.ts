@@ -103,16 +103,22 @@ async function createMeshoptLoader(): Promise<GLTFLoader> {
   return loader;
 }
 
-async function loadProp(url: string, loader: GLTFLoader): Promise<Group | null> {
-  try {
-    const gltf = await loader.loadAsync(url);
-    const root = gltf.scene;
-    ensureAoUvOnObject(root);
-    return root;
-  } catch (err) {
-    console.warn(`[interior] Failed to load prop ${url}.`, err);
-    return null;
+async function loadProp(url: string, loader: GLTFLoader, retries = 1): Promise<Group | null> {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const gltf = await loader.loadAsync(url);
+      const root = gltf.scene;
+      ensureAoUvOnObject(root);
+      return root;
+    } catch (err) {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      console.warn(`[interior] Failed to load prop ${url}.`, err);
+    }
   }
+  return null;
 }
 
 function fitToHeight(
@@ -1789,20 +1795,26 @@ export function buildInterior(
   addContactShadow(-4.04, 0.0, -1.86, 0.68, 0.78); // firewood cradle
   group.add(contactShadowGroup);
 
-  const loadTexAsync = (url: string, isColor: boolean): Promise<Texture | null> =>
-    new Promise((resolve) => {
-      texLoader.load(
-        url,
-        (t) => {
-          if (isColor) t.colorSpace = SRGBColorSpace;
-          t.anisotropy = Math.min(maxAnisotropy, 16);
-          disposableTextures.push(t);
-          resolve(t);
-        },
-        undefined,
-        () => resolve(null)
-      );
-    });
+  const loadTexAsync = async (url: string, isColor: boolean, retries = 1): Promise<Texture | null> => {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const tex = await new Promise<Texture | null>((resolve) => {
+        texLoader.load(
+          url,
+          (t) => {
+            if (isColor) t.colorSpace = SRGBColorSpace;
+            t.anisotropy = Math.min(maxAnisotropy, 16);
+            disposableTextures.push(t);
+            resolve(t);
+          },
+          undefined,
+          () => resolve(null)
+        );
+      });
+      if (tex) return tex;
+      if (attempt < retries) await new Promise((r) => setTimeout(r, 350));
+    }
+    return null;
+  };
 
   // Track high-res desk textures so setQuality preserves 16x anisotropy on High tier
   let jPageTexRef: CanvasTexture | null = null;
@@ -1835,10 +1847,14 @@ export function buildInterior(
       rugNorTex,
       rugArmTex,
     ] = await Promise.all([
-      loadProp('./models/desk_baked.glb', loader),
-      loadTexAsync('./textures/baked_desk_2k.webp', true),
-      loader.loadAsync('./models/room_shell_uv1.glb').then((g) => g.scene).catch(() => null),
-      loadTexAsync('./textures/baked_room_lightmap_2k.webp', true),
+      loadProp('./models/desk_baked.glb?v=2', loader),
+      loadTexAsync('./textures/baked_desk_2k.webp?v=2', true),
+      loader
+        .loadAsync('./models/room_shell_uv1.glb?v=2')
+        .catch(() => new Promise((r) => setTimeout(r, 350)).then(() => loader.loadAsync('./models/room_shell_uv1.glb?v=2')))
+        .then((g) => g.scene)
+        .catch(() => null),
+      loadTexAsync('./textures/baked_room_lightmap_2k.webp?v=2', true),
       loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
