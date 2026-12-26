@@ -52,15 +52,15 @@
     "vertical_fov_deg": 56.0
   },
   "timings_sec": {
-    "bake": 47.88,
-    "preview_render": 16.07,
-    "total": 68.31
+    "bake": 44.46,
+    "preview_render": 14.21,
+    "total": 62.08
   },
   "outputs": {
-    "png_kb": 1914.5,
-    "webp_kb": 209.2,
-    "preview_kb": 1172.8,
-    "blend_kb": 1816.4,
+    "png_kb": 2421.1,
+    "webp_kb": 263.1,
+    "preview_kb": 1307.6,
+    "blend_kb": 1816.6,
     "glb_kb": 116.0,
     "webp_encoder": "ffmpeg"
   }

@@ -1378,8 +1378,8 @@ export function buildInterior(
   }
   addBox(0.032, 0.028, 0.44, fbCenter.x + 0.18, fbCenter.y + 0.07, fbCenter.z, ironMat);
 
-  // Pulsing HDR glowing charred-ember fissure bed on firebox floor
-  const emberBedGeo = new CircleGeometry(0.36, 24);
+  // Warm pulsing ember glow bed ported from outdoor bonfire.ts (scaled cleanly to hearth grate)
+  const emberBedGeo = new CircleGeometry(0.32, 24);
   emberBedGeo.rotateX(-Math.PI / 2);
   const fireboxEmberMat = new ShaderMaterial({
     transparent: true,
@@ -1405,35 +1405,30 @@ export function buildInterior(
         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
                    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
-      float fbm(vec2 p) {
-        return noise(p) * 0.55 + noise(p * 2.13 + 4.1) * 0.3 + noise(p * 4.27 - 1.7) * 0.15;
-      }
       void main() {
         vec2 c = vUv - 0.5;
         float r = length(c) * 2.0;
-        float n = fbm(c * 9.5 + vec2(uTime * 0.12, -uTime * 0.09));
-        // Sharp glowing cracks between dark charred coals
-        float cracks = pow(1.0 - abs(n * 2.0 - 1.0), 3.6);
-        float pulse = 0.78 + 0.22 * sin(uTime * 2.8 + n * 7.0);
-        float glow = smoothstep(1.0, 0.12, r) * (cracks * 0.95 + n * 0.32) * pulse * (1.0 + uStoke * 0.85);
-        vec3 col = mix(vec3(0.95, 0.12, 0.01), vec3(2.8, 1.18, 0.22), clamp(cracks * 1.15, 0.0, 1.0));
-        col = mix(col, vec3(3.2, 2.2, 0.95), smoothstep(0.75, 1.0, cracks) * pulse);
-        gl_FragColor = vec4(col * glow, clamp(glow * 0.98, 0.0, 1.0));
+        float radial = smoothstep(1.0, 0.14, r);
+        float n = noise(c * 14.0 + vec2(uTime * 0.35, -uTime * 0.25));
+        float pulse = 0.72 + 0.28 * sin(uTime * 2.6 + n * 6.0);
+        float mask = smoothstep(0.32, 0.85, n) * radial * pulse * (0.95 + uStoke * 0.75);
+        vec3 col = mix(vec3(1.1, 0.22, 0.02), vec3(2.15, 0.82, 0.18), smoothstep(0.3, 0.9, mask));
+        gl_FragColor = vec4(col * mask, mask * 0.88);
       }
     `,
   });
   disposableMaterials.push(fireboxEmberMat);
   const fireboxEmbers = new Mesh(emberBedGeo, fireboxEmberMat);
-  fireboxEmbers.position.set(fbCenter.x + 0.02, fbCenter.y + 0.012, fbCenter.z);
+  fireboxEmbers.position.set(fbCenter.x + 0.02, fbCenter.y + 0.018, fbCenter.z);
   group.add(fireboxEmbers);
 
-  // Glowing charred-ember crack strips hugging the underside of the stacked firebox logs
-  const logEmberStripGeo = new PlaneGeometry(0.42, 0.14, 1, 1);
+  // Subtle red-orange emissive ember crack strips tucked strictly along the log undersides/seams
+  const logEmberStripGeo = new PlaneGeometry(0.38, 0.075, 1, 1);
   logEmberStripGeo.rotateX(-Math.PI / 2);
   for (const [dx, dy, dz, ry] of [
-    [0.01, 0.046, -0.05, 1.38],
-    [0.03, 0.048, 0.08, 1.72],
-    [0.01, 0.105, 0.01, 0.95],
+    [0.01, 0.036, -0.055, 1.38],
+    [0.03, 0.038, 0.075, 1.72],
+    [0.0, 0.094, 0.008, 0.94],
   ] as Array<[number, number, number, number]>) {
     const strip = new Mesh(logEmberStripGeo, fireboxEmberMat);
     strip.position.set(fbCenter.x + dx, fbCenter.y + dy, fbCenter.z + dz);
@@ -1441,26 +1436,30 @@ export function buildInterior(
     group.add(strip);
   }
 
-  // 5 crossed charred firewood logs inside firebox (vertex-colored bark + glowing ember underside)
-  const charLogGeo = new CylinderGeometry(0.052, 0.058, 0.56, 7, 3);
+  // 5 realistic charred dark-bark firewood logs (deep charcoal-brown diffuse, subtle ember crack seams only)
+  const charLogGeo = new CylinderGeometry(0.05, 0.056, 0.54, 8, 4);
   charLogGeo.rotateZ(Math.PI / 2);
   const clp = charLogGeo.attributes.position!;
   const charColors = new Float32Array(clp.count * 3);
   for (let i = 0; i < clp.count; i++) {
     const x = Math.abs(clp.getX(i));
-    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.08) / 0.16));
-    charColors[i * 3] = 0.72 * (1 - charMask) + 0.08 * charMask;
-    charColors[i * 3 + 1] = 0.58 * (1 - charMask) + 0.06 * charMask;
-    charColors[i * 3 + 2] = 0.45 * (1 - charMask) + 0.05 * charMask;
+    const y = clp.getY(i);
+    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.06) / 0.18));
+    // Darken undersides slightly more into deep soot charcoal
+    const sideShade = y < 0 ? 0.65 : 1.0;
+    charColors[i * 3] = (0.28 * (1 - charMask) + 0.06 * charMask) * sideShade;
+    charColors[i * 3 + 1] = (0.20 * (1 - charMask) + 0.045 * charMask) * sideShade;
+    charColors[i * 3 + 2] = (0.15 * (1 - charMask) + 0.038 * charMask) * sideShade;
   }
   charLogGeo.setAttribute('color', new Float32BufferAttribute(charColors, 3));
   const charLogMat = new MeshStandardMaterial({
     color: '#ffffff',
     map: textures.bark.map,
     vertexColors: true,
-    emissive: new Color('#ff4a0e'),
-    emissiveIntensity: 0.08,
+    emissive: new Color('#b82806'),
+    emissiveIntensity: 0.018,
     roughness: 0.98,
+    metalness: 0.0,
   });
   disposableMaterials.push(charLogMat);
   const fbLogs = new InstancedMesh(charLogGeo, charLogMat, 5);
@@ -1506,134 +1505,93 @@ export function buildInterior(
   });
   group.add(fbLogs);
 
-  // Custom highp GLSL animated flame shader on 4 crossed/curved planes (no blurry sprite dots!)
-  const makeCurvedFlameGeo = () => {
-    const geo = new PlaneGeometry(0.46, 0.56, 8, 12);
-    const p = geo.attributes.position as BufferAttribute;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const y = p.getY(i);
-      const v = (y + 0.28) / 0.56;
-      const bow = Math.sin(((x + 0.23) / 0.46) * Math.PI) * 0.055 * (1 - v * 0.5);
-      p.setZ(i, bow);
-      p.setX(i, x * (1 - v * 0.25));
-    }
-    geo.computeVertexNormals();
-    return geo;
-  };
-  const fbFlamePlaneGeo = makeCurvedFlameGeo();
+  // Soft layered flames ported verbatim from outdoor bonfire.ts (scaled cleanly to hearth grate!)
+  const fbFlameCount = 26;
+  const fbFlamePos = new Float32Array(fbFlameCount * 3);
+  const fbFlameSeed = new Float32Array(fbFlameCount);
+  const fbFlameLife = new Float32Array(fbFlameCount);
+  for (let i = 0; i < fbFlameCount; i++) {
+    fbFlameLife[i] = i / fbFlameCount;
+    fbFlameSeed[i] = ((i * 2.39996) % (Math.PI * 2));
+    const r = ((i * 0.618) % 1) * 0.15;
+    const a = ((i * 1.913) % 1) * Math.PI * 2;
+    fbFlamePos[i * 3] = fbCenter.x + 0.08 + Math.cos(a) * r * 0.62;
+    fbFlamePos[i * 3 + 1] = fbCenter.y + 0.14 + fbFlameLife[i]! * 0.36;
+    fbFlamePos[i * 3 + 2] = fbCenter.z + Math.sin(a) * r * 1.25;
+  }
+  const fbFlameGeo = new BufferGeometry();
+  fbFlameGeo.setAttribute('position', new BufferAttribute(fbFlamePos, 3));
+  fbFlameGeo.setAttribute('aSeed', new BufferAttribute(fbFlameSeed, 1));
+  fbFlameGeo.setAttribute('aLife', new BufferAttribute(fbFlameLife, 1));
+
   const fbFlameMat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    side: DoubleSide,
     uniforms: {
       uTime: { value: 0 },
       uStoke: { value: 0 },
     },
     vertexShader: /* glsl */ `
+      attribute float aSeed;
+      attribute float aLife;
       uniform float uTime;
       uniform float uStoke;
-      varying vec2 vUv;
+      varying float vLife;
+      varying float vSeed;
       void main() {
-        vUv = uv;
+        float life = fract(aLife + uTime * (0.92 + fract(aSeed) * 0.42));
+        vLife = life;
+        vSeed = aSeed;
         vec3 p = position;
-        float h = clamp(uv.y, 0.0, 1.0);
-        p.y *= (1.0 + uStoke * 0.28);
-        p.x += sin(uTime * 3.8 + h * 4.2 + p.z * 8.0) * 0.032 * h * h;
-        p.z += cos(uTime * 3.1 + h * 3.6 + p.x * 6.0) * 0.022 * h * h;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        float sway = sin(uTime * 5.0 + aSeed * 3.0 + life * 4.5) * 0.055 * life;
+        p.z += sway;
+        p.x += cos(uTime * 4.0 + aSeed * 2.0 + life * 3.5) * 0.028 * life;
+        p.y = 0.28 + life * (0.46 + uStoke * 0.18);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float size = mix(118.0, 38.0, life) * (0.92 + uStoke * 0.25);
+        gl_PointSize = min(190.0, size * (5.2 / max(1.0, -mv.z)));
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
       uniform float uStoke;
-      varying vec2 vUv;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
+      varying float vLife;
+      varying float vSeed;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
       float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
+        vec2 i = floor(p), f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
-        float a = hash(i);
-        float b = hash(i + vec2(1.0, 0.0));
-        float c = hash(i + vec2(0.0, 1.0));
-        float d = hash(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
-      float fbm(vec2 p) {
-        float v = 0.0;
-        float a = 0.55;
-        for (int i = 0; i < 4; i++) {
-          v += a * noise(p);
-          p = p * 2.06 + vec2(1.7, 9.2);
-          a *= 0.5;
-        }
-        return v;
-      }
-
       void main() {
-        vec2 uv = vUv;
-        float x = (uv.x - 0.5) * 2.0;
-        float y = uv.y;
-
-        // Rising layered FBM tongues with organic flickering sway
-        float t = uTime * 1.95;
-        vec2 q = vec2(x * 1.9, y * 2.6 - t);
-        float n1 = fbm(q);
-        float n2 = fbm(q * 1.7 + vec2(n1 * 1.1, -t * 0.65));
-        float sway = (n1 - 0.5) * 0.52 * y;
-
-        // Narrow upward flame tongue envelope
-        float distX = abs(x + sway);
-        float width = mix(0.88, 0.08, pow(y, 0.85));
-        float flame = 1.0 - smoothstep(width * 0.15, width + 0.18, distX + (n2 - 0.45) * 0.48);
-        flame *= smoothstep(0.0, 0.12, y) * smoothstep(1.0, 0.18, y);
-
-        // Secondary crisp inner tongues
-        float tongues = smoothstep(0.28, 0.78, n2 * (1.15 - y * 0.72));
-        float intensity = clamp(flame * (0.72 + tongues * 0.58) * (1.0 + uStoke * 0.42), 0.0, 1.35);
-        if (intensity < 0.015) discard;
-
-        // Color ramp: hot yellow-white inner core -> rich orange -> deep crimson fading tips
-        vec3 tipRed = vec3(0.75, 0.08, 0.01);
-        vec3 midOrange = vec3(1.95, 0.64, 0.08);
-        vec3 hotCore = vec3(2.85, 2.25, 1.25);
-
-        float coreMask = smoothstep(0.45, 0.96, intensity * (1.0 - y * 0.62));
-        vec3 col = mix(tipRed, midOrange, smoothstep(0.06, 0.52, intensity));
-        col = mix(col, hotCore, coreMask);
-
-        float alpha = smoothstep(0.04, 0.42, intensity) * 0.72;
-        gl_FragColor = vec4(col * alpha, alpha);
+        vec2 uv = gl_PointCoord - 0.5;
+        uv.y *= 0.80;
+        float d = length(uv) * 2.0;
+        float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
+        float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
+        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife);
+        float alpha = shape * env * (0.23 + uStoke * 0.12);
+        vec3 core = vec3(1.28, 0.64, 0.16);
+        vec3 mid = vec3(1.12, 0.30, 0.04);
+        vec3 tip = vec3(0.62, 0.08, 0.01);
+        vec3 col = mix(core, mid, smoothstep(0.08, 0.48, vLife));
+        col = mix(col, tip, smoothstep(0.44, 0.96, vLife));
+        // AdditiveBlending uses SRC_ALPHA * ONE -> do NOT pre-multiply col by alpha twice!
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
   disposableMaterials.push(fbFlameMat);
-  const fbFlameGroup = new Group();
-  fbFlameGroup.position.set(fbCenter.x + 0.02, fbCenter.y + 0.34, fbCenter.z);
-  const fbFlamePlanes: Mesh[] = [];
-  const planeConfigs: Array<[number, number, number, number, number]> = [
-    [0, 0, 0, Math.PI * 0.5, 1.0],
-    [0.04, 0.02, -0.06, Math.PI * 0.5 + 0.44, 0.88],
-    [-0.03, 0.01, 0.07, Math.PI * 0.5 - 0.48, 0.92],
-    [0.02, -0.01, 0.0, 0.14, 0.82],
-  ];
-  for (const [ox, oy, oz, ry, sc] of planeConfigs) {
-    const plane = new Mesh(fbFlamePlaneGeo, fbFlameMat);
-    plane.position.set(ox, oy, oz);
-    plane.rotation.y = ry;
-    plane.scale.set(sc, sc * (0.94 + Math.abs(oz) * 1.4), 1);
-    fbFlamePlanes.push(plane);
-    fbFlameGroup.add(plane);
-  }
-  group.add(fbFlameGroup);
+  const fbFlames = new Points(fbFlameGeo, fbFlameMat);
+  fbFlames.frustumCulled = false;
+  group.add(fbFlames);
 
-  // 26 warm glowing amber rising hearth ember motes catching selective bloom (zero squares!)
-  const fbSparkCount = 26;
+  // Delicate rising ember sparks ported from outdoor bonfire.ts (softGlow radial sprite)
+  const fbSparkCount = 20;
   const fbSparkPos = new Float32Array(fbSparkCount * 3);
   const fbSparkLife = new Float32Array(fbSparkCount);
   for (let i = 0; i < fbSparkCount; i++) fbSparkLife[i] = i / fbSparkCount;
@@ -1644,26 +1602,28 @@ export function buildInterior(
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
+    uniforms: {
+      uMap: { value: textures.softGlow },
+    },
     vertexShader: /* glsl */ `
       attribute float aLife;
       varying float vLife;
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(14.5 / max(1.0, -mv.z), 2.0, 5.2);
+        gl_PointSize = clamp(18.0 / max(1.0, -mv.z), 2.0, 5.8);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
+      uniform sampler2D uMap;
       varying float vLife;
       void main() {
-        float r = length(gl_PointCoord - 0.5) * 2.0;
-        if (r > 1.0) discard;
-        float glow = pow(1.0 - r, 2.2);
-        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.3, vLife);
-        vec3 col = mix(vec3(3.4, 1.85, 0.52), vec3(1.85, 0.48, 0.1), vLife);
-        gl_FragColor = vec4(col * glow * env, glow * env);
+        vec4 t = texture2D(uMap, gl_PointCoord);
+        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.28, vLife);
+        vec3 col = vec3(2.4, 1.05, 0.25);
+        gl_FragColor = vec4(col, t.a * env * 0.92);
       }
     `,
   });
@@ -2413,11 +2373,9 @@ export function buildInterior(
     allowVolumetrics = cfg.enableVolumetrics;
     isLiteTier = cfg.tier === 'lite';
     motePoints.visible = cfg.enableVolumetrics;
-    const fCount = cfg.tier === 'lite' ? 2 : cfg.tier === 'balanced' ? 3 : fbFlamePlanes.length;
+    const fCount = cfg.tier === 'lite' ? 14 : cfg.tier === 'balanced' ? 18 : fbFlameCount;
     const sCount = cfg.tier === 'lite' ? 6 : cfg.tier === 'balanced' ? 12 : fbSparkCount;
-    for (let i = 0; i < fbFlamePlanes.length; i++) {
-      fbFlamePlanes[i]!.visible = i < fCount;
-    }
+    fbFlameGeo.setDrawRange(0, fCount);
     fbSparkGeo.setDrawRange(0, sCount);
     for (const gm of windowGlassMeshes) {
       gm.material = isLiteTier ? glassLiteMat : glassPaneMat;
@@ -2492,7 +2450,7 @@ export function buildInterior(
       Math.max(0.54, Math.min(0.64, 0.56 + hShift)),
       Math.max(0.22, Math.min(0.32, 0.24 + hShift * 0.4))
     );
-    charLogMat.emissiveIntensity = (0.06 + flicker * 0.14) * (1.0 + stokeEnergy * 2.1);
+    charLogMat.emissiveIntensity = (0.012 + flicker * 0.022) * (1.0 + stokeEnergy * 1.4);
     fireboxEmberMat.uniforms.uTime!.value = time;
     fireboxEmberMat.uniforms.uStoke!.value = stokeEnergy;
     fbFlameMat.uniforms.uTime!.value = time;
@@ -2567,7 +2525,7 @@ export function buildInterior(
     steamMat.dispose();
     moteGeo.dispose();
     moteMat.dispose();
-    fbFlamePlaneGeo.dispose();
+    fbFlameGeo.dispose();
     fbFlameMat.dispose();
     fbSparkGeo.dispose();
     fbSparkMat.dispose();

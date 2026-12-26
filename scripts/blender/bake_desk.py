@@ -731,7 +731,7 @@ def configure_cycles_gpu(scene: bpy.types.Scene) -> dict:
         scene.cycles.device = "CPU"
         device_info["error"] = str(exc)
 
-    scene.cycles.samples = 128
+    scene.cycles.samples = 96
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.02
     scene.cycles.use_denoising = True
@@ -1123,6 +1123,18 @@ def main() -> None:
         color_rgb=hex_to_linear_rgb("#ff9a4a"),
         size_x=1.4,
         spread_deg=110.0,
+    )
+
+    # Soft low-energy warm room-bounce Area light slightly in front-left of the desk so standing
+    # & stacked leather book spines + gold bands read with rich dark-brown leather detail (never black!)
+    make_area_light(
+        "BookSpine_RoomBounce",
+        (2.65, 1.38, -0.75),
+        (3.82, 0.88, -0.26),
+        energy=16.0,
+        color_rgb=(1.0, 0.80, 0.58),
+        size_x=1.2,
+        spread_deg=100.0,
     )
 
     # ── 10. Camera Matching Three.js `04 Desk` (t=0.54, fov=56° vertical) ──
