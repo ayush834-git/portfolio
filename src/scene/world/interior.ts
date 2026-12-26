@@ -41,6 +41,7 @@ import {
   WebGLCubeRenderTarget,
   WebGLRenderer,
 } from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GALLERY_ITEMS, type GalleryItem } from '../../config/gallery.ts';
@@ -94,6 +95,9 @@ async function createMeshoptLoader(): Promise<GLTFLoader> {
   const { GLTFLoader: Loader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const loader = new Loader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('./draco/');
+  loader.setDRACOLoader(draco);
   return loader;
 }
 
@@ -317,6 +321,17 @@ function createResumePageTexture(ownerName: string): CanvasTexture {
         ctx.fillText(blk.lines[i]!, 36, blk.y + 24 + i * 21);
       }
     }
+
+    // Multiply subtle warm 2700K lamp falloff matching Cycles baked desk lighting (left edge closer to lamp)
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    const lampFalloff = ctx.createRadialGradient(-28, 120, 40, 120, 260, 460);
+    lampFalloff.addColorStop(0, '#fff0d6');
+    lampFalloff.addColorStop(0.45, '#e2bd96');
+    lampFalloff.addColorStop(1, '#987c65');
+    ctx.fillStyle = lampFalloff;
+    ctx.fillRect(0, 0, 384, 512);
+    ctx.restore();
   });
 }
 
@@ -407,6 +422,17 @@ function createJournalPageTexture(): CanvasTexture {
     for (let i = 0; i < rightLines.length; i++) {
       ctx.fillText(rightLines[i]!, lw / 2 + 44, 130 + i * 28);
     }
+
+    // Multiply soft warm 2700K lamp falloff matching Cycles baked desk pool (top-left bright -> lower-right warm shade)
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    const jFalloff = ctx.createRadialGradient(290, 95, 65, 360, 210, 560);
+    jFalloff.addColorStop(0, '#fff7e6');
+    jFalloff.addColorStop(0.55, '#eccba2');
+    jFalloff.addColorStop(1, '#c39c76');
+    ctx.fillStyle = jFalloff;
+    ctx.fillRect(0, 0, lw, lh);
+    ctx.restore();
   });
 }
 
@@ -458,56 +484,6 @@ function createBeveledPictureFrame(
   addRailSet(innerW + 0.028, innerH + 0.028, 0.024, 0.068, 0.046, walnutMat);
   addRailSet(innerW - 0.002, innerH - 0.002, 0.016, 0.072, 0.049, brassMat);
   return { group: frame, brassMat };
-}
-
-/** Builds a beveled leather-bound vintage book with curved spine, raised cords & gold-foil bands. */
-function createLeatherBook(
-  height: number,
-  depth: number,
-  thickness: number,
-  leatherMat: MeshStandardMaterial,
-  pageMat: MeshStandardMaterial,
-  brassMat: MeshStandardMaterial,
-  castShadow = true
-): Group {
-  const b = new Group();
-  const boardT = 0.0055;
-  // Back & front leather cover boards
-  const frontBoard = new Mesh(new BoxGeometry(depth, height, boardT), leatherMat);
-  frontBoard.position.set(0, 0, thickness / 2 - boardT / 2);
-  const backBoard = new Mesh(new BoxGeometry(depth, height, boardT), leatherMat);
-  backBoard.position.set(0, 0, -thickness / 2 + boardT / 2);
-  frontBoard.castShadow = castShadow;
-  backBoard.castShadow = castShadow;
-  b.add(frontBoard, backBoard);
-
-  // Recessed cream page block
-  const pages = new Mesh(new BoxGeometry(depth - 0.012, height - 0.014, thickness - boardT * 2 + 0.001), pageMat);
-  pages.position.set(0.005, 0, 0);
-  b.add(pages);
-
-  // Curved rounded leather spine on -X face
-  const spineGeo = new CylinderGeometry(thickness / 2, thickness / 2, height, 10, 1, false, Math.PI, Math.PI);
-  const spine = new Mesh(spineGeo, leatherMat);
-  spine.position.set(-depth / 2 + 0.004, 0, 0);
-  spine.castShadow = castShadow;
-  b.add(spine);
-
-  // Raised horizontal binding cords + gold-foil spine fillets
-  for (const frac of [-0.34, -0.14, 0.14, 0.34]) {
-    const bandGeo = new CylinderGeometry(thickness / 2 + 0.0018, thickness / 2 + 0.0018, 0.0055, 10, 1, false, Math.PI, Math.PI);
-    const band = new Mesh(bandGeo, Math.abs(frac) > 0.2 ? brassMat : leatherMat);
-    band.position.set(-depth / 2 + 0.004, height * frac, 0);
-    b.add(band);
-  }
-  const titlePlate = new Mesh(
-    new CylinderGeometry(thickness / 2 + 0.0012, thickness / 2 + 0.0012, height * 0.14, 10, 1, false, Math.PI * 1.15, Math.PI * 0.7),
-    brassMat
-  );
-  titlePlate.position.set(-depth / 2 + 0.004, height * 0.24, 0);
-  b.add(titlePlate);
-
-  return b;
 }
 
 /** Builds a curved open-book double-page mesh (natural raised arch on both sides of the spine) */
@@ -1290,9 +1266,11 @@ export function buildInterior(
   craftLightR.position.set(1.68, 2.65, -3.15);
   group.add(craftLightL, craftLightR);
 
-  // ── 6. Zone B: Study Desk Lamp, Soft Steam Wisps & Lamp-Cone Dust Motes ──
-  const deskLampLight = new PointLight(0xffb46c, 1.15, 3.2, 2.0);
-  deskLampLight.position.set(3.72, 1.18, -0.04);
+  // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps & Dust Motes ──
+  // Real-time desk PointLight disabled since 04 Desk shadows & warm 2700K pool are baked into desk_baked.glb
+  const deskLampLight = new PointLight(0xffb46c, 0, 3.2, 2.0);
+  deskLampLight.visible = false;
+  deskLampLight.castShadow = false;
   group.add(deskLampLight);
 
   // Very subtle slow-rising steam wisps above ceramic coffee mug
@@ -1858,14 +1836,14 @@ export function buildInterior(
   // Track high-res desk textures so setQuality preserves 16x anisotropy on High tier
   let jPageTexRef: CanvasTexture | null = null;
   let rPageTexRef: CanvasTexture | null = null;
+  let bakedDeskTexRef: Texture | null = null;
 
-  // ── 9. Async Stage-2 Load of Poly Haven Interior Props, Rug PBR, Leather PBR & Gallery Art ──
+  // ── 9. Async Stage-2 Load of Cycles-Baked Desk, Poly Haven Interior Props, Rug PBR & Gallery Art ──
   const loadInteriorProps = async () => {
     const loader = await createMeshoptLoader();
     const [
-      tableGlb,
-      deskLampGlb,
-      cupGlb,
+      deskBakedGlb,
+      bakedDeskTex,
       studyChairGlb,
       sconceGlb,
       chairGlb,
@@ -1879,13 +1857,9 @@ export function buildInterior(
       rugDiffTex,
       rugNorTex,
       rugArmTex,
-      leatherDiffTex,
-      leatherNorTex,
-      leatherArmTex,
     ] = await Promise.all([
-      loadProp('./models/wooden_table_02.glb', loader),
-      loadProp('./models/desk_lamp_arm_01.glb', loader),
-      loadProp('./models/ceramic_cup_01.glb', loader),
+      loadProp('./models/desk_baked.glb', loader),
+      loadTexAsync('./textures/baked_desk_2k.webp', true),
       loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/mid_century_lounge_chair.glb', loader),
@@ -1899,9 +1873,6 @@ export function buildInterior(
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
       loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
       loadTexAsync('./textures/hearth_rug/arm.webp', false),
-      loadTexAsync('./textures/book_leather/diffuse.webp', true),
-      loadTexAsync('./textures/book_leather/nor_gl.webp', false),
-      loadTexAsync('./textures/book_leather/arm.webp', false),
     ]);
 
     // Apply Stage-2 woven Persian/cabin rug PBR (diffuse + normal + roughness/AO)
@@ -1927,45 +1898,42 @@ export function buildInterior(
       group.add(wrap);
     }
 
-    // Study Desk (East Window Wall x = +3.72, z = +0.30) — measure exact WORLD Box3
-    let tBox = new Box3(new Vector3(3.26, 0, -0.68), new Vector3(4.18, 0.78, 1.28));
+    // Cycles-baked Study Desk (1 single draw call: desk table, 12 leather books, lamp, mug & coaster)
+    let tBox = new Box3(new Vector3(3.2723, 0, -0.5577), new Vector3(4.1677, 0.78, 1.1577));
     const deskCenterX = 3.72;
     const deskCenterZ = 0.3;
-    if (tableGlb) {
-      const wrap = new Group();
-      fitToHeight(tableGlb, 0.78, true);
-      tableGlb.traverse((c) => {
+    if (deskBakedGlb && bakedDeskTex) {
+      bakedDeskTex.colorSpace = SRGBColorSpace;
+      bakedDeskTex.flipY = false;
+      bakedDeskTex.anisotropy = Math.min(maxAnisotropy, 16);
+      bakedDeskTex.needsUpdate = true;
+      bakedDeskTexRef = bakedDeskTex;
+
+      // baked_desk_2k.webp already carries AgX - Medium High Contrast in sRGB -> disable double tone mapping
+      const bakedDeskMat = new MeshBasicMaterial({
+        map: bakedDeskTex,
+        toneMapped: false,
+      });
+      disposableMaterials.push(bakedDeskMat);
+      deskBakedGlb.name = 'study-desk-cycles-baked';
+      deskBakedGlb.traverse((c) => {
         const m = c as Mesh;
-        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          // Keep the wood roughness map intact, gently remapped into [0.58, 0.72] to stop white glare spots!
-          m.material.roughness = 1.0;
-          m.material.metalness = 0.0;
-          m.material.envMapIntensity = 0.24;
-          m.material.onBeforeCompile = (shader) => {
-            shader.fragmentShader = shader.fragmentShader.replace(
-              '#include <roughnessmap_fragment>',
-              `#include <roughnessmap_fragment>
-               roughnessFactor = mix(0.58, 0.72, clamp(roughnessFactor, 0.0, 1.0));`
-            );
-          };
-          m.material.customProgramCacheKey = () => 'desk-wood-matte-058-072';
-          m.material.needsUpdate = true;
+        if (m.isMesh) {
+          m.material = bakedDeskMat;
+          m.castShadow = false;
+          m.receiveShadow = false;
         }
       });
-      wrap.add(tableGlb);
-      wrap.position.set(deskCenterX, 0, deskCenterZ);
-      wrap.rotation.y = Math.PI / 2;
-      wrap.updateMatrixWorld(true);
-      const preBox = new Box3().setFromObject(wrap);
-      const preSize = preBox.getSize(new Vector3());
-      const scaleZ = preSize.z < 2.24 ? Math.min(1.55, 2.28 / Math.max(0.5, preSize.z)) : 1.0;
-      const scaleX = preSize.x < 0.94 ? Math.min(1.3, 1.0 / Math.max(0.4, preSize.x)) : 1.0;
-      tableGlb.scale.multiply(new Vector3(scaleZ, 1.0, scaleX));
-      wrap.updateMatrixWorld(true);
-      tBox = new Box3().setFromObject(wrap);
-      group.add(wrap);
+      group.add(deskBakedGlb);
+      deskBakedGlb.updateMatrixWorld(true);
+      // Measure table top Y from known Cycles bake bbox (lamp rises to 1.22m above table top 0.78m)
+      const fullBox = new Box3().setFromObject(deskBakedGlb);
+      tBox = new Box3(
+        new Vector3(fullBox.min.x, fullBox.min.y, fullBox.min.z),
+        new Vector3(fullBox.max.x, Math.min(0.78, fullBox.max.y), fullBox.max.z)
+      );
     } else {
-      addBox(0.92, 0.78, 1.96, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
+      addBox(0.92, 0.78, 1.72, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
     }
 
     // Real Poly Haven CC0 tufted leather study chair (dining_chair_02.glb) pulled back beside desk
@@ -2008,177 +1976,11 @@ export function buildInterior(
       group.add(gpWrap);
     }
 
-    const deskTopY = tBox.max.y;
+    const deskTopY = 0.78;
     const tCenter = tBox.getCenter(new Vector3());
-    const placeOnTable = (
-      obj: Group,
-      targetH: number,
-      desiredX: number,
-      desiredZ: number,
-      rotY: number,
-      embed = 0.004,
-      castShadow = false
-    ): Box3 => {
-      const wrap = new Group();
-      fitToHeight(obj, targetH, castShadow);
-      wrap.add(obj);
-      wrap.rotation.y = rotY;
-      wrap.position.set(desiredX, deskTopY - embed, desiredZ);
-      wrap.updateMatrixWorld(true);
-      const pb = new Box3().setFromObject(wrap);
-      const marginX = 0.045;
-      const marginZ = 0.06;
-      let dx = 0;
-      let dz = 0;
-      if (pb.min.x < tBox.min.x + marginX) dx += tBox.min.x + marginX - pb.min.x;
-      if (pb.max.x > tBox.max.x - marginX) dx -= pb.max.x - (tBox.max.x - marginX);
-      if (pb.min.z < tBox.min.z + marginZ) dz += tBox.min.z + marginZ - pb.min.z;
-      if (pb.max.z > tBox.max.z - marginZ) dz -= pb.max.z - (tBox.max.z - marginZ);
-      wrap.position.x += dx;
-      wrap.position.z += dz;
-      wrap.updateMatrixWorld(true);
-      group.add(wrap);
-      return new Box3().setFromObject(wrap);
-    };
+    moteAnchor.set(3.88, deskTopY + 0.02, 0.04);
 
-    // Always-visible feathered contact-shadow decals (0.002 above desk surface) grounding every tabletop prop
-    const deskShadowCanvas = document.createElement('canvas');
-    deskShadowCanvas.width = 128;
-    deskShadowCanvas.height = 128;
-    const dsCtx = deskShadowCanvas.getContext('2d')!;
-    const dsGrad = dsCtx.createRadialGradient(64, 64, 14, 64, 64, 62);
-    dsGrad.addColorStop(0, 'rgba(8, 4, 2, 0.72)');
-    dsGrad.addColorStop(0.52, 'rgba(10, 5, 2, 0.36)');
-    dsGrad.addColorStop(1, 'rgba(10, 5, 2, 0)');
-    dsCtx.fillStyle = dsGrad;
-    dsCtx.fillRect(0, 0, 128, 128);
-    const deskShadowTex = new CanvasTexture(deskShadowCanvas);
-    disposableTextures.push(deskShadowTex);
-    const deskShadowMat = new MeshBasicMaterial({
-      map: deskShadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.85,
-    });
-    disposableMaterials.push(deskShadowMat);
-    const deskContactGroup = new Group();
-    deskContactGroup.name = 'desk-contact-shadows';
-    const addDeskShadow = (x: number, z: number, sx: number, sz: number, rotY = 0) => {
-      const plane = new Mesh(contactGeo, deskShadowMat);
-      plane.position.set(x, deskTopY + 0.002, z);
-      plane.rotation.y = rotY;
-      plane.scale.set(sx, 1, sz);
-      deskContactGroup.add(plane);
-    };
-    group.add(deskContactGroup);
-
-    // Varied leather-bound beveled vintage books using real Poly Haven fabric_leather_02 PBR
-    const makeBookLeatherMat = (tint: string, rough = 0.72) => {
-      const m = new MeshStandardMaterial({
-        color: tint,
-        map: leatherDiffTex ?? undefined,
-        normalMap: leatherNorTex ?? undefined,
-        normalScale: new Vector2(0.55, 0.55),
-        roughnessMap: leatherArmTex ?? undefined,
-        roughness: leatherArmTex ? 1.0 : rough,
-        metalness: 0.04,
-      });
-      disposableMaterials.push(m);
-      return m;
-    };
-    const leatherPalette = [
-      makeBookLeatherMat('#6b2428'), // oxblood
-      makeBookLeatherMat('#224533'), // racing green
-      makeBookLeatherMat('#23344f'), // midnight navy
-      makeBookLeatherMat('#8d5e32'), // saddle cognac
-      makeBookLeatherMat('#4d2e22'), // dark espresso
-      makeBookLeatherMat('#6b4d29'), // aged ochre
-    ];
-    const bookRowSpecs: Array<{ h: number; d: number; t: number; idx: number; tilt?: number }> = [
-      { h: 0.215, d: 0.16, t: 0.036, idx: 0 },
-      { h: 0.238, d: 0.172, t: 0.044, idx: 1 },
-      { h: 0.205, d: 0.155, t: 0.03, idx: 3 },
-      { h: 0.232, d: 0.168, t: 0.04, idx: 2 },
-      { h: 0.218, d: 0.162, t: 0.034, idx: 4 },
-      { h: 0.244, d: 0.175, t: 0.042, idx: 5 },
-      { h: 0.212, d: 0.158, t: 0.032, idx: 0 },
-      { h: 0.228, d: 0.165, t: 0.038, idx: 1, tilt: -0.14 },
-    ];
-    const rowGroup = new Group();
-    let curZ = 0;
-    for (const bs of bookRowSpecs) {
-      const vol = createLeatherBook(
-        bs.h,
-        bs.d,
-        bs.t,
-        leatherPalette[bs.idx % leatherPalette.length]!,
-        creamPageMat,
-        brassMat,
-        true
-      );
-      curZ += bs.t / 2 + 0.002;
-      vol.position.set(0, bs.h / 2, curZ + (bs.tilt ? 0.018 : 0));
-      if (bs.tilt) vol.rotation.x = bs.tilt;
-      rowGroup.add(vol);
-      curZ += bs.t / 2 + 0.003;
-    }
-    rowGroup.position.set(tCenter.x + 0.22, deskTopY, tBox.min.z + 0.08);
-    rowGroup.rotation.y = 0.14;
-    group.add(rowGroup);
-    rowGroup.updateMatrixWorld(true);
-    const rowBox = new Box3().setFromObject(rowGroup);
-    const rowC = rowBox.getCenter(new Vector3());
-    const rowSz = rowBox.getSize(new Vector3());
-    addDeskShadow(rowC.x, rowC.z, rowSz.x + 0.12, rowSz.z + 0.14, 0.14);
-
-    // Horizontal stack of 4 varied leather-bound beveled vintage books beside the upright row
-    const clothSpecs: Array<{ w: number; h: number; d: number; idx: number; rot: number }> = [
-      { w: 0.23, h: 0.036, d: 0.175, idx: 0, rot: -0.06 },
-      { w: 0.215, h: 0.032, d: 0.16, idx: 1, rot: 0.08 },
-      { w: 0.195, h: 0.03, d: 0.15, idx: 2, rot: -0.03 },
-      { w: 0.18, h: 0.028, d: 0.138, idx: 3, rot: 0.12 },
-    ];
-    let stackY = deskTopY;
-    for (const bk of clothSpecs) {
-      const vol = createLeatherBook(
-        bk.d,
-        bk.w,
-        bk.h,
-        leatherPalette[bk.idx % leatherPalette.length]!,
-        creamPageMat,
-        brassMat,
-        true
-      );
-      vol.rotation.order = 'YXZ';
-      vol.rotation.x = Math.PI / 2;
-      vol.rotation.y = Math.PI / 2 + bk.rot;
-      vol.position.set(tCenter.x - 0.14, stackY + bk.h / 2, tBox.min.z + 0.34);
-      group.add(vol);
-      stackY += bk.h;
-    }
-    addDeskShadow(tCenter.x - 0.14, tBox.min.z + 0.34, 0.3, 0.34);
-
-    // Desk lamp repositioned off-center (back-left near books, angled warmly toward open journal)
-    if (deskLampGlb) {
-      deskLampGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          if (m.material.emissiveIntensity > 0.45) {
-            m.material.emissive.set('#ffcb88');
-            m.material.emissiveIntensity = 0.46;
-          }
-          m.material.roughness = Math.max(0.32, m.material.roughness);
-        }
-      });
-      const lb = placeOnTable(deskLampGlb, 0.44, tCenter.x + 0.22, tBox.min.z + 0.48, -Math.PI * 0.3);
-      const lc = lb.getCenter(new Vector3());
-      addDeskShadow(lc.x + 0.04, lc.z - 0.02, 0.26, 0.26);
-      deskLampLight.intensity = 0.7;
-      deskLampLight.position.set(lc.x - 0.16, lb.max.y - 0.04, lc.z + 0.24);
-      moteAnchor.set(lc.x - 0.12, deskTopY + 0.02, lc.z + 0.22);
-    }
-
-    // Open Leather Journal (gently arched 2048px pages + painted crease shadow) — clickable Blog!
+    // Open Leather Journal (gently arched 2048px pages + warm lamp falloff matching Cycles bake) — clickable Blog!
     const journalW = 0.42;
     const journalD = 0.29;
     const journalGroup = new Group();
@@ -2188,7 +1990,7 @@ export function buildInterior(
     const jRimMat = new MeshStandardMaterial({
       color: '#3a1e13',
       emissive: new Color('#ff9f43'),
-      emissiveIntensity: 0.05,
+      emissiveIntensity: 0.08,
       roughness: 0.78,
     });
     disposableMaterials.push(jRimMat);
@@ -2199,7 +2001,12 @@ export function buildInterior(
     jPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     jPageTexRef = jPageTex;
     disposableTextures.push(jPageTex);
-    const jPageMat = new MeshStandardMaterial({ color: '#d0bea0', map: jPageTex, roughness: 0.96, metalness: 0.0, side: DoubleSide });
+    const jPageMat = new MeshBasicMaterial({
+      color: '#fff1db',
+      map: jPageTex,
+      toneMapped: false,
+      side: DoubleSide,
+    });
     disposableMaterials.push(jPageMat);
     const jPageGeo = createCurvedOpenPagesGeometry(journalW, journalD, 0.025);
     const jPage = new Mesh(jPageGeo, jPageMat);
@@ -2214,23 +2021,22 @@ export function buildInterior(
     journalGroup.add(pen);
 
     group.add(journalGroup);
-    addDeskShadow(journalGroup.position.x, journalGroup.position.z, journalD + 0.12, journalW + 0.14, 0.06);
     interactables.push({
       mesh: jPage,
       payload: { kind: 'blog', label: 'Open Field Notes / Blog' },
       setHover: (h) => {
-        jRimMat.emissiveIntensity = h ? 0.9 : 0.05;
+        jRimMat.emissiveIntensity = h ? 0.95 : 0.08;
       },
     });
 
-    // Brass-Clipped Resume Folio — cleanly separated beside journal & well clear of the ceramic coffee mug
+    // Brass-Clipped Resume Folio — aligned 1:1 with Cycles baked shadow footprint beside journal
     const resumeGroup = new Group();
     resumeGroup.position.set(tCenter.x - 0.06, deskTopY + 0.008, tCenter.z + 0.34);
     resumeGroup.rotation.y = -Math.PI / 2 - 0.1;
     const rClipMat = new MeshStandardMaterial({
       color: '#cf9b52',
       emissive: new Color('#ff9f43'),
-      emissiveIntensity: 0.08,
+      emissiveIntensity: 0.12,
       roughness: 0.3,
       metalness: 0.88,
     });
@@ -2241,70 +2047,30 @@ export function buildInterior(
     rPageTex.anisotropy = Math.min(maxAnisotropy, 16);
     rPageTexRef = rPageTex;
     disposableTextures.push(rPageTex);
-    const rPageMat = new MeshStandardMaterial({ color: '#d6c8ae', map: rPageTex, roughness: 0.96, metalness: 0.0 });
+    const rPageMat = new MeshBasicMaterial({
+      color: '#f5e4cc',
+      map: rPageTex,
+      toneMapped: false,
+    });
     disposableMaterials.push(rPageMat);
     const rPage = new Mesh(new PlaneGeometry(0.21, 0.29), rPageMat);
     rPage.rotation.x = -Math.PI / 2;
     rPage.position.set(0, 0.009, 0.01);
     resumeGroup.add(rPage);
     group.add(resumeGroup);
-    addDeskShadow(resumeGroup.position.x, resumeGroup.position.z, 0.42, 0.34, -0.1);
     interactables.push({
       mesh: rPage,
       payload: { kind: 'resume', label: 'Resume Folio (PDF)' },
       setHover: (h) => {
-        rClipMat.emissiveIntensity = h ? 1.1 : 0.08;
+        rClipMat.emissiveIntensity = h ? 1.15 : 0.12;
       },
     });
 
-    // Single Poly Haven CC0 1k ceramic coffee cup on beveled walnut + leather coaster (top-right corner, clear of resume)
+    // Anchor gentle coffee steam right above the Cycles-baked ceramic cup
     const coasterX = tCenter.x + 0.16;
     const coasterZ = tBox.max.z - 0.28;
     const coasterH = 0.009;
-    const coasterGroup = new Group();
-    coasterGroup.position.set(coasterX, deskTopY, coasterZ);
-    const coasterRim = new Mesh(new CylinderGeometry(0.068, 0.065, coasterH, 28), walnutMat);
-    coasterRim.position.y = coasterH / 2;
-    coasterRim.castShadow = true;
-    coasterRim.receiveShadow = true;
-    const coasterInlayMat = new MeshStandardMaterial({
-      color: '#3c241b',
-      map: leatherDiffTex ?? undefined,
-      normalMap: leatherNorTex ?? undefined,
-      roughnessMap: leatherArmTex ?? undefined,
-      roughness: leatherArmTex ? 1.0 : 0.78,
-      metalness: 0.02,
-    });
-    disposableMaterials.push(coasterInlayMat);
-    const coasterInlay = new Mesh(new CylinderGeometry(0.056, 0.056, 0.002, 24), coasterInlayMat);
-    coasterInlay.position.y = coasterH + 0.001;
-    coasterGroup.add(coasterRim, coasterInlay);
-    group.add(coasterGroup);
-    addDeskShadow(coasterX, coasterZ, 0.21, 0.21);
-
-    if (cupGlb) {
-      cupGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          m.material.roughness = Math.max(0.28, m.material.roughness);
-          m.material.envMapIntensity = 0.45;
-        }
-      });
-      const cupWrap = new Group();
-      const cupFit = fitToHeight(cupGlb, 0.082, true);
-      cupWrap.add(cupGlb);
-      cupWrap.rotation.y = -0.68;
-      cupWrap.position.set(coasterX, deskTopY + coasterH + 0.002, coasterZ);
-      group.add(cupWrap);
-      // Warm dark coffee meniscus right inside the ceramic cup rim
-      const coffeeMat = new MeshStandardMaterial({ color: '#1b110b', roughness: 0.16, metalness: 0.05 });
-      disposableMaterials.push(coffeeMat);
-      const coffeeDisc = new Mesh(new CircleGeometry(0.036, 20), coffeeMat);
-      coffeeDisc.rotation.x = -Math.PI / 2;
-      coffeeDisc.position.set(coasterX, deskTopY + coasterH + cupFit.height * 0.78, coasterZ);
-      group.add(coffeeDisc);
-      steamAnchor.set(coasterX, deskTopY + coasterH + cupFit.height + 0.006, coasterZ);
-    }
+    steamAnchor.set(coasterX, deskTopY + coasterH + 0.088, coasterZ);
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
     if (sconceGlb) {
@@ -2568,7 +2334,7 @@ export function buildInterior(
         ct.needsUpdate = true;
       }
     }
-    for (const dt of [jPageTexRef, rPageTexRef]) {
+    for (const dt of [jPageTexRef, rPageTexRef, bakedDeskTexRef]) {
       if (dt && dt.anisotropy !== targetAniso) {
         dt.anisotropy = targetAniso;
         dt.needsUpdate = true;
@@ -2653,8 +2419,7 @@ export function buildInterior(
     fbSparkPosAttr.needsUpdate = true;
     fbSparkLifeAttr.needsUpdate = true;
     chandLight.intensity = 2.6 + Math.min(1.4, mood.lanternIntensity * 0.35);
-    // Keep desk lamp warm & cozy without blooming the open journal ink
-    deskLampLight.intensity = 0.72 + Math.min(0.14, mood.lanternIntensity * 0.04);
+    // Real-time deskLampLight stays disabled (Cycles bake owns 04 Desk lighting & shadows)
 
     if (candleFlameMeshes.length > 0) {
       for (let i = 0; i < candleFlameMeshes.length; i++) {

@@ -1,0 +1,67 @@
+{
+  "blender_version": "5.3.1",
+  "device": {
+    "mode": "GPU (ONEAPI)",
+    "selected": [
+      "Intel(R) Arc(TM) 130T GPU (16GB)"
+    ],
+    "all_devices": [
+      {
+        "name": "Intel Core Ultra 5 225H",
+        "type": "CPU",
+        "use": false
+      },
+      {
+        "name": "Intel(R) Arc(TM) 130T GPU (16GB)",
+        "type": "ONEAPI",
+        "use": true
+      }
+    ]
+  },
+  "exportable_meshes": 114,
+  "materials_baked": 15,
+  "desk_top_y_m": 0.78,
+  "desk_bbox_three": {
+    "min": [
+      3.2723,
+      0.0,
+      -0.5577
+    ],
+    "max": [
+      4.1677,
+      0.78,
+      1.1577
+    ]
+  },
+  "lamp_pos_three": [
+    3.9316,
+    1.0713,
+    -0.0805
+  ],
+  "camera_three": {
+    "pos": [
+      2.72,
+      1.82,
+      0.3
+    ],
+    "target": [
+      3.72,
+      0.78,
+      0.28
+    ],
+    "vertical_fov_deg": 56.0
+  },
+  "timings_sec": {
+    "bake": 47.88,
+    "preview_render": 16.07,
+    "total": 68.31
+  },
+  "outputs": {
+    "png_kb": 1914.5,
+    "webp_kb": 209.2,
+    "preview_kb": 1172.8,
+    "blend_kb": 1816.4,
+    "glb_kb": 116.0,
+    "webp_encoder": "ffmpeg"
+  }
+}
