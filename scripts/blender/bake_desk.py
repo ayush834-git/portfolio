@@ -925,7 +925,7 @@ def main() -> None:
         )
         for i, hx in enumerate(palette_hex)
     ]
-    cream_page_mat = make_simple_mat("cream_page", "#c4ae8a", roughness=0.88, metallic=0.0)
+    cream_page_mat = make_simple_mat("cream_page", "#b59760", roughness=0.88, metallic=0.0)
     brass_mat = make_simple_mat("aged_brass", "#cf9b52", roughness=0.30, metallic=0.88)
     lacquer_mat = make_simple_mat("pen_lacquer", "#261412", roughness=0.25, metallic=0.15)
     walnut_mat = make_simple_mat("walnut_trim", "#2c1e15", roughness=0.66, metallic=0.08)

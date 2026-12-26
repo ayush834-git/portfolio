@@ -1,13 +1,13 @@
-[11:43:51] Starting Blender Cycles bake_desk.py
-[11:43:51] Cycles configured: GPU (ONEAPI) selected=['Intel(R) Arc(TM) 130T GPU (16GB)']
-[11:43:52] Rotated desk lamp head 30.0 deg toward journal; new bulb=(4.002,1.111,-0.120)
-[11:43:52] Exportable meshes prepared: 114
-[11:43:55] UV packed across 114 meshes / 15 mats; building single BakeAtlasProxy
-[11:43:55] Starting single-pass 2048x2048 COMBINED bake (samples=64, device=GPU)
-[11:44:41] Bake complete in 45.96s
-[11:44:41] Saved baked_desk_2k.png
-[11:44:42] Saved baked_desk_2k.webp via ffmpeg and copied to public/textures/baked_desk_2k.webp
-[11:44:43] Exported Draco GLB -> desk_baked.glb (116.0 KB)
-[11:44:43] Saved desk_v2.blend
-[11:44:43] Starting 1440x900 Cycles preview render
-[11:44:57] Preview render complete in 13.90s
+[11:55:23] Starting Blender Cycles bake_desk.py
+[11:55:23] Cycles configured: GPU (ONEAPI) selected=['Intel(R) Arc(TM) 130T GPU (16GB)']
+[11:55:24] Rotated desk lamp head 30.0 deg toward journal; new bulb=(4.002,1.111,-0.120)
+[11:55:24] Exportable meshes prepared: 114
+[11:55:27] UV packed across 114 meshes / 15 mats; building single BakeAtlasProxy
+[11:55:27] Starting single-pass 2048x2048 COMBINED bake (samples=64, device=GPU)
+[11:56:12] Bake complete in 45.80s
+[11:56:13] Saved baked_desk_2k.png
+[11:56:14] Saved baked_desk_2k.webp via ffmpeg and copied to public/textures/baked_desk_2k.webp
+[11:56:15] Exported Draco GLB -> desk_baked.glb (116.0 KB)
+[11:56:15] Saved desk_v2.blend
+[11:56:15] Starting 1440x900 Cycles preview render
+[11:56:29] Preview render complete in 14.42s

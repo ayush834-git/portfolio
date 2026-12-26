@@ -619,49 +619,50 @@ function createNameplateTexture(owner: PortfolioConfig['owner'], maxAnisotropy =
   canvas.width = 1024;
   canvas.height = 640;
   const ctx = canvas.getContext('2d')!;
-  ctx.scale(1024 / 580, 640 / 360);
 
   // Dark walnut board
-  ctx.fillStyle = '#1e1611';
-  ctx.fillRect(0, 0, 580, 360);
+  ctx.fillStyle = '#1b130e';
+  ctx.fillRect(0, 0, 1024, 640);
 
   // Subtle horizontal wood grain streaks
-  ctx.fillStyle = 'rgba(255, 224, 180, 0.035)';
-  for (let y = 0; y < 360; y += 10) {
-    ctx.fillRect(0, y, 580, (y % 30 === 0 ? 3 : 1));
+  ctx.fillStyle = 'rgba(255, 224, 180, 0.032)';
+  for (let y = 0; y < 640; y += 18) {
+    ctx.fillRect(0, y, 1024, (y % 54 === 0 ? 5 : 2));
   }
 
-  // Brushed brass perimeter frame + corner rivets
-  ctx.strokeStyle = '#c8954e';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(18, 18, 544, 324);
-  ctx.fillStyle = '#e0b370';
-  for (const [rx, ry] of [[34, 34], [546, 34], [34, 326], [546, 326]]) {
+  // Crisp brushed brass perimeter frame + corner rivets
+  ctx.strokeStyle = '#d49d52';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(20, 20, 984, 600);
+  ctx.fillStyle = '#e8bd78';
+  for (const [rx, ry] of [[46, 46], [978, 46], [46, 594], [978, 594]]) {
     ctx.beginPath();
-    ctx.arc(rx!, ry!, 6, 0, Math.PI * 2);
+    ctx.arc(rx!, ry!, 10, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#c8954e';
-  ctx.font = '500 20px monospace';
-  ctx.fillText('02 · PORCH CONTACT', 290, 82);
+  ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = '#f4ede2';
-  ctx.font = '400 58px Georgia, serif';
-  ctx.fillText(owner.name, 290, 162);
+  ctx.fillStyle = '#e6b566';
+  ctx.font = '700 36px "Geist", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('02 · PORCH CONTACT', 512, 92, 910);
 
-  ctx.fillStyle = '#d4c3ac';
-  ctx.font = '400 22px sans-serif';
-  ctx.fillText(owner.location, 290, 214);
+  ctx.fillStyle = '#fff8ed';
+  ctx.font = '700 138px Georgia, serif';
+  ctx.fillText(owner.name, 512, 224, 910);
 
-  ctx.fillStyle = '#ebb15a';
-  ctx.font = '500 21px monospace';
-  ctx.fillText(owner.email, 290, 268);
+  ctx.fillStyle = '#f2e5d2';
+  ctx.font = '600 44px "Geist", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(owner.location, 512, 344, 910);
 
-  ctx.fillStyle = 'rgba(244, 237, 226, 0.65)';
-  ctx.font = '400 16px monospace';
-  ctx.fillText('CLICK PLAQUE TO CONNECT', 290, 312);
+  ctx.fillStyle = '#ffd074';
+  ctx.font = '700 49px "Geist", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(owner.email, 512, 438, 910);
+
+  ctx.fillStyle = '#f0e2cc';
+  ctx.font = '700 31px "Geist", "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('CLICK PLAQUE TO CONNECT', 512, 536, 910);
 
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
@@ -1161,14 +1162,17 @@ export function buildCabin(
   });
   const plaqueFaceMat = new MeshStandardMaterial({
     map: plaqueTex,
-    roughness: 0.48,
-    metalness: 0.22,
+    emissive: new Color('#ffffff'),
+    emissiveMap: plaqueTex,
+    emissiveIntensity: 0.14,
+    roughness: 0.85,
+    metalness: 0.02,
   });
   const plaqueGroup = new Group();
   plaqueGroup.name = 'porch-nameplate';
-  plaqueGroup.position.set(0.46, deckY + 1.18, frontWallZ + 0.06);
-  const plaqueBack = new Mesh(new BoxGeometry(0.62, 0.4, 0.04), plaqueRimMat);
-  const plaqueFace = new Mesh(new PlaneGeometry(0.58, 0.36), plaqueFaceMat);
+  plaqueGroup.position.set(0.44, deckY + 1.18, frontWallZ + 0.06);
+  const plaqueBack = new Mesh(new BoxGeometry(0.66, 0.42, 0.04), plaqueRimMat);
+  const plaqueFace = new Mesh(new PlaneGeometry(0.62, 0.39), plaqueFaceMat);
   plaqueFace.position.z = 0.022;
   plaqueGroup.add(plaqueBack, plaqueFace);
   anchorGroup.add(plaqueGroup);
