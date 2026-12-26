@@ -268,7 +268,8 @@ export function buildNightSky(): NightSkyRig {
     starPos[i * 3 + 2] = Math.sin(theta) * cosEl * rad;
 
     const [cr, cg, cb] = sampleBlackbodyRgb(rng());
-    const mag = 0.35 + Math.pow(rng(), 4.2) * 1.55;
+    // Keep star brightness safely below 1.0 bloom threshold so stars never trigger square halos
+    const mag = 0.28 + Math.pow(rng(), 4.2) * 0.62;
     starCol[i * 3] = cr * mag;
     starCol[i * 3 + 1] = cg * mag;
     starCol[i * 3 + 2] = cb * mag;
@@ -341,13 +342,13 @@ export function buildNightSky(): NightSkyRig {
       varying float vAlpha;
 
       void main() {
-        vec2 c = gl_PointCoord - 0.5;
-        float dist = length(c) * 2.0;
-        float core = smoothstep(1.0, 0.08, dist);
-        float glow = core * core;
-        float alpha = glow * vAlpha * uNightVis;
-        if (alpha < 0.01) discard;
-        gl_FragColor = vec4(vColor * glow * uNightVis, alpha);
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float alpha = smoothstep(0.5, 0.05, d);
+        float glow = alpha * alpha;
+        float finalAlpha = glow * vAlpha * uNightVis;
+        if (finalAlpha < 0.01) discard;
+        gl_FragColor = vec4(min(vColor, vec3(0.92)) * glow * uNightVis, finalAlpha);
       }
     `,
   });

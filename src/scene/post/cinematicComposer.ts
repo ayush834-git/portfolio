@@ -36,12 +36,11 @@ export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
   aoRadius: 1.5,
   distanceFalloff: 1.0,
   aoIntensity: 1.65,
-  // Cozy warm multi-mip bloom (UnrealBloomPass 5-mip separable Gaussian) for flames, sconces, brass & fireflies.
-  bloomThreshold: 0.85,
-  bloomStrength: 0.48,
-  bloomRadius: 0.52,
-  // Half-res bloom preserves soft golden halo at ~75% lower GPU cost.
-  bloomResolutionScale: 0.5,
+  // Clean full-res HDR bloom capped at 0.22 / threshold 1.0 so lights glow smoothly with zero square halos.
+  bloomThreshold: 1.0,
+  bloomStrength: 0.22,
+  bloomRadius: 0.65,
+  bloomResolutionScale: 1.0,
 };
 
 export interface CinematicComposerHandle {

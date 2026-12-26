@@ -150,10 +150,10 @@ export function createSceneRenderer(
       aoRadius: 1.5,
       distanceFalloff: 1.0,
       aoIntensity: 1.65,
-      bloomThreshold: 0.85,
-      bloomStrength: enableBloom ? 0.48 : 0.0,
-      bloomRadius: 0.52,
-      bloomResolutionScale: 0.5,
+      bloomThreshold: 1.0,
+      bloomStrength: enableBloom ? 0.22 : 0.0,
+      bloomRadius: 0.65,
+      bloomResolutionScale: 1.0,
     });
     return composerHandle;
   };
@@ -381,7 +381,7 @@ export function createSceneRenderer(
       renderer.toneMappingExposure =
         Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
       if (enableBloom && composerHandle && activeQuality.useBloom) {
-        composerHandle.bloomPass.strength = 0.46;
+        composerHandle.bloomPass.strength = 0.22;
       }
       return;
     }
@@ -407,7 +407,7 @@ export function createSceneRenderer(
 
     renderer.toneMappingExposure = Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
     if (enableBloom && composerHandle && activeQuality.useBloom) {
-      composerHandle.bloomPass.strength = 0.46 + Math.min(0.09, mood.lanternIntensity * 0.024);
+      composerHandle.bloomPass.strength = 0.22;
     }
 
     const sunKey = `${sx.toFixed(1)},${sy.toFixed(1)},${sz.toFixed(1)}`;

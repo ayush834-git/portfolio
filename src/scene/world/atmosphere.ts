@@ -320,16 +320,16 @@ export function buildAtmosphere(
   const pollenPoints = new Points(pollenGeo, pollenMat);
   group.add(pollenPoints);
 
-  // 6. Dusk / Night Glowing Golden Fireflies clustered near porch steps, lantern & clearing pines
-  const fireflyCount = 68;
+  // 6. Dusk / Night 16 small soft warm-gold fireflies drifting gently near the clearing/porch (no extra lights)
+  const fireflyCount = 16;
   const ffBase = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffPos = new Float32Array(fireflyCount * 3);
   for (let i = 0; i < fireflyCount; i++) {
-    const nearPorch = i < 26;
-    const x = nearPorch ? lanternWorld.x + (rng() - 0.5) * 9.5 : (rng() - 0.5) * 20;
-    const y = nearPorch ? 0.8 + rng() * 3.2 : 0.7 + rng() * 4.5;
-    const z = nearPorch ? lanternWorld.z + (rng() - 0.5) * 8.5 : 1 + rng() * 19;
+    const nearPorch = i < 9;
+    const x = nearPorch ? lanternWorld.x + (rng() - 0.5) * 8.5 : (rng() - 0.5) * 16;
+    const y = nearPorch ? 0.9 + rng() * 2.6 : 0.8 + rng() * 3.8;
+    const z = nearPorch ? lanternWorld.z + (rng() - 0.5) * 7.5 : 1.5 + rng() * 14;
     ffBase[i * 3] = x;
     ffBase[i * 3 + 1] = y;
     ffBase[i * 3 + 2] = z;
@@ -355,21 +355,22 @@ export function buildAtmosphere(
       uniform float uTime;
       varying float vPulse;
       void main() {
-        vPulse = 0.3 + 0.7 * pow(max(0.5 + 0.5 * sin(uTime * 1.9 + aPhase * 3.0), 0.0001), 2.0);
+        vPulse = 0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(uTime * 1.65 + aPhase * 3.0), 0.0001), 2.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp((54.0 + 36.0 * vPulse) / max(1.0, -mv.z), 3.5, 18.0);
+        gl_PointSize = clamp((34.0 + 18.0 * vPulse) / max(1.0, -mv.z), 2.5, 9.5);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform sampler2D uMap;
       uniform float uOpacity;
       varying float vPulse;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        vec3 col = vec3(2.8, 1.85, 0.56); // vibrant HDR golden firefly glow catching warm bloom
-        gl_FragColor = vec4(col, tex.a * vPulse * uOpacity * 1.15);
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float alpha = smoothstep(0.5, 0.05, d);
+        vec3 col = vec3(1.45, 1.05, 0.42);
+        gl_FragColor = vec4(col * alpha, alpha * vPulse * uOpacity * 0.88);
       }
     `,
   });
@@ -381,7 +382,7 @@ export function buildAtmosphere(
     for (const s of shafts) s.visible = cfg.enableVolumetrics;
     pollenPoints.visible = cfg.enableVolumetrics;
     smokeGeo.setDrawRange(0, Math.max(4, Math.round(smokeCount * cfg.particleRatio)));
-    ffGeo.setDrawRange(0, Math.max(10, Math.round(fireflyCount * cfg.particleRatio)));
+    ffGeo.setDrawRange(0, Math.max(8, Math.round(fireflyCount * cfg.particleRatio)));
     for (let i = 0; i < mistCards.length; i++) {
       mistCards[i]!.mesh.visible = cfg.tier === 'lite' ? i < 2 : true;
     }
