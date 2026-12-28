@@ -26,6 +26,7 @@ import {
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PortfolioConfig } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
@@ -385,9 +386,23 @@ async function loadMeshoptProp(url: string, loader: GLTFLoader): Promise<Group |
     const root = gltf.scene;
     ensureAoUvOnObject(root);
     root.traverse((child) => {
-      if ((child as Mesh).isMesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
+      const mesh = child as Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        // Strip hidden glTF KHR_materials_transmission (e.g. Lantern_01 glass) so Three.js never
+        // triggers a full extra 340k-tri renderTransmissionPass every frame on 01 Approach!
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const pm = m as Material & { transmission?: number };
+          if (typeof pm.transmission === 'number' && pm.transmission > 0) {
+            pm.transmission = 0;
+            pm.transparent = true;
+            pm.opacity = 0.28;
+            pm.depthWrite = false;
+            pm.needsUpdate = true;
+          }
+        }
       }
     });
     return root;
@@ -431,6 +446,7 @@ function applyFoliageWindSway(
   const mat = material as MeshStandardMaterial;
   if (enforceAlphaCutout) {
     mat.alphaTest = 0.5;
+    mat.alphaToCoverage = true;
     mat.transparent = false;
     mat.depthWrite = true;
     mat.side = DoubleSide;
@@ -523,6 +539,7 @@ function buildInstancedGlb(
       if (options?.enforceAlphaCutout) {
         const sm = rawMat as MeshStandardMaterial;
         sm.alphaTest = 0.5;
+        sm.alphaToCoverage = true;
         sm.transparent = false;
         sm.depthWrite = true;
         sm.side = DoubleSide;
@@ -1656,6 +1673,93 @@ export function buildCabin(
 
   // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
   ensureAoUvOnObject(anchorGroup);
+
+  // Merge all static non-interactive exterior cabin/porch meshes sharing a material into 1 draw call each.
+  // Excludes clickable/animated doorPivot, plaqueGroup, lanternPivot, dynamic window panes, stool/mug, and InstancedMeshes.
+  {
+    const excludeSet = new Set<Object3D>([
+      doorPivot,
+      plaqueGroup,
+      lanternPivot,
+      stool,
+      mug,
+      doorWarmBack,
+      doorWedge,
+      doorLight,
+    ]);
+    for (const w of exteriorWindows) {
+      excludeSet.add(w.roomMesh);
+      excludeSet.add(w.glassMesh);
+    }
+    const isExcluded = (obj: Object3D): boolean => {
+      let cur: Object3D | null = obj;
+      while (cur && cur !== anchorGroup) {
+        if (excludeSet.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    anchorGroup.updateMatrixWorld(true);
+    const invRoot = new Matrix4().copy(anchorGroup.matrixWorld).invert();
+    const relMat = new Matrix4();
+    const buckets = new Map<
+      Material,
+      { geos: BufferGeometry[]; srcMeshes: Mesh[]; castShadow: boolean; receiveShadow: boolean }
+    >();
+
+    anchorGroup.traverse((obj) => {
+      if (!(obj as Mesh).isMesh || (obj as InstancedMesh).isInstancedMesh) return;
+      if (isExcluded(obj)) return;
+      const mesh = obj as Mesh;
+      if (Array.isArray(mesh.material)) return;
+      const mat = mesh.material;
+      let bucket = buckets.get(mat);
+      if (!bucket) {
+        bucket = { geos: [], srcMeshes: [], castShadow: false, receiveShadow: false };
+        buckets.set(mat, bucket);
+      }
+
+      const raw = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      relMat.multiplyMatrices(invRoot, mesh.matrixWorld);
+      raw.applyMatrix4(relMat);
+      if (!raw.getAttribute('normal')) raw.computeVertexNormals();
+      if (raw.getAttribute('uv') && !raw.getAttribute('uv1')) {
+        raw.setAttribute('uv1', raw.getAttribute('uv')!.clone());
+      }
+      // Keep strictly matching common attribute set so mergeGeometries never returns null
+      for (const attrName of Object.keys(raw.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv' && attrName !== 'uv1') {
+          raw.deleteAttribute(attrName);
+        }
+      }
+      bucket.geos.push(raw);
+      bucket.srcMeshes.push(mesh);
+      if (mesh.castShadow) bucket.castShadow = true;
+      if (mesh.receiveShadow) bucket.receiveShadow = true;
+    });
+
+    const mergedGroup = new Group();
+    mergedGroup.name = 'cabin-static-merged';
+    for (const [mat, bucket] of buckets.entries()) {
+      if (bucket.geos.length < 2) {
+        for (const g of bucket.geos) g.dispose();
+        continue;
+      }
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      for (const sm of bucket.srcMeshes) {
+        sm.parent?.remove(sm);
+        sm.geometry.dispose();
+      }
+      const mergedMesh = new Mesh(merged, mat);
+      mergedMesh.castShadow = bucket.castShadow;
+      mergedMesh.receiveShadow = bucket.receiveShadow;
+      mergedGroup.add(mergedMesh);
+    }
+    anchorGroup.add(mergedGroup);
+  }
 
   // Baked radial-gradient contact shadows (Lite tier fallback when shadow maps are disabled)
   const contactCanvas = document.createElement('canvas');

@@ -36,11 +36,11 @@ export const DEFAULT_CINEMATIC_CONFIG: CinematicComposerConfig = {
   aoRadius: 1.5,
   distanceFalloff: 1.0,
   aoIntensity: 1.65,
-  // Clean full-res HDR bloom capped at 0.22 / threshold 1.0 so lights glow smoothly with zero square halos.
+  // Clean half-res HDR bloom capped at 0.22 / threshold 1.0 (tested against square halos on Approach & Sky).
   bloomThreshold: 1.0,
   bloomStrength: 0.22,
   bloomRadius: 0.65,
-  bloomResolutionScale: 1.0,
+  bloomResolutionScale: 0.5,
 };
 
 export interface CinematicComposerHandle {

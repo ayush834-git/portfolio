@@ -14,6 +14,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2310161c'/%3E%3Cpath d='M6 17L16 8l10 9v9H6z' fill='none' stroke='%23ebb15a' stroke-width='2'/%3E%3Crect x='13.5' y='19' width='5' height='7' fill='%23ebb15a'/%3E%3C/svg%3E"
     />
 
+    <link rel="preload" as="image" href="/poster-approach.webp" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
@@ -40,21 +41,22 @@
     <div class="blend-veil" id="blend-veil" aria-hidden="true"></div>
     <div class="cut-veil" id="cut-veil" aria-hidden="true"></div>
 
-    <!-- Preloader Curtain -->
+    <!-- Preloader Curtain (instant 0.4s first paint with poster + CSS ember pulse) -->
     <div id="preloader" class="preloader" role="status" aria-live="polite" aria-label="Loading portfolio scene">
+      <img class="preloader-poster" src="/poster-approach.webp" alt="" decoding="async" fetchpriority="high" aria-hidden="true" />
+      <div class="preloader-scrim" aria-hidden="true"></div>
+      <div class="preloader-ember" aria-hidden="true"></div>
       <div class="preloader-inner">
         <div class="preloader-meta">
-          <span class="mono-label" id="preloader-brand">AYUSH</span>
           <span class="mono-label">TIMBER &amp; CODE · 01</span>
+          <span class="mono-label"><span id="preloader-count">00</span>%</span>
         </div>
-        <div class="preloader-count-wrap">
-          <span class="preloader-count" id="preloader-count">00</span>
-          <span class="preloader-unit">%</span>
-        </div>
+        <div class="preloader-title" id="preloader-brand">Ayush Singh</div>
+        <div class="preloader-subtitle">Loading the forest clearing &amp; cabin</div>
         <div class="preloader-track">
           <div class="preloader-bar" id="preloader-bar"></div>
         </div>
-        <div class="preloader-log mono-label" id="preloader-log">INIT · HDRI, SCANNED PBR &amp; MESHOPT PROPS</div>
+        <div class="preloader-log mono-label" id="preloader-log">INIT · PREPARING CABIN</div>
       </div>
     </div>
 

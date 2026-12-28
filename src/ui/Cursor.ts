@@ -9,6 +9,7 @@ export class CabinCursor {
   private readonly labelEl: HTMLSpanElement;
   private readonly enabled: boolean;
   private readonly reducedMotion: boolean;
+  private activated = false;
 
   private rafId = 0;
   private targetX = -100;
@@ -49,8 +50,12 @@ export class CabinCursor {
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.enabled = finePointer;
+  }
 
-    if (!this.enabled) return;
+  /** Enables the custom JS cursor strictly after the loading curtain fades out (keeps native OS cursor during boot). */
+  public activate(): void {
+    if (!this.enabled || this.activated) return;
+    this.activated = true;
 
     document.body.classList.add('has-custom-cursor');
     document.body.appendChild(this.root);
@@ -97,7 +102,7 @@ export class CabinCursor {
   }
 
   private syncState(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.activated) return;
     const activeLabel = this.exploring ? null : (this.propHoverLabel ?? this.domHoverLabel);
     this.root.classList.toggle('is-visible', this.visible);
     this.root.classList.toggle('is-hovering', Boolean(activeLabel));
@@ -160,7 +165,8 @@ export class CabinCursor {
   };
 
   public destroy(): void {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.activated) return;
+    this.activated = false;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);

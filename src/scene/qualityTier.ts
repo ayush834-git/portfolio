@@ -112,7 +112,7 @@ export function getQualityTierConfig(
   return {
     tier: 'high',
     useComposer: true,
-    useN8ao: true,
+    useN8ao: false,
     useBloom: true,
     maxDpr: 1.25,
     shadowMapEnabled: true,

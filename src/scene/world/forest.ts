@@ -122,6 +122,71 @@ export function buildDroopingConiferFoliageGeometry(): BufferGeometry {
   return geo;
 }
 
+/**
+ * Lightweight distant conifer LOD (radius > 24m): 8 spiraled whorls of fuller single-quad
+ * drooping boughs + crossed crown spire (~140 tris vs ~276 tris on hero/near trees, keeping lush pine silhouettes).
+ */
+function buildDistantConiferFoliageGeometry(): BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  let vOffset = 0;
+
+  const tiers = 8;
+  const startY = 3.2;
+  const endY = 14.8;
+
+  for (let i = 0; i < tiers; i++) {
+    const h = i / (tiers - 1);
+    const y = startY + h * (endY - startY);
+    const cardLen = (1 - h * 0.72) * 3.15 + 0.55;
+    const cardW = (1 - h * 0.65) * 2.1 + 0.5;
+    const droop = (1 - h * 0.55) * 0.85 + 0.14;
+    const count = Math.max(3, Math.round(5 - h * 2.0));
+
+    for (let b = 0; b < count; b++) {
+      const ang = (b / count) * Math.PI * 2 + i * 0.78;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const perpX = -sin;
+      const perpZ = cos;
+      const w0 = cardW * 0.36;
+      const w1 = cardW * 0.56;
+      const roll = ((b % 2 === 0 ? 1 : -1) * 0.24) * cardW * 0.35;
+
+      positions.push(
+        cos * 0.08 - perpX * w0, y + roll * 0.35, sin * 0.08 - perpZ * w0,
+        cos * 0.08 + perpX * w0, y - roll * 0.35, sin * 0.08 + perpZ * w0,
+        cos * cardLen - perpX * w1, y - droop + roll * 0.85, sin * cardLen - perpZ * w1,
+        cos * cardLen + perpX * w1, y - droop - roll * 0.85, sin * cardLen + perpZ * w1
+      );
+      uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+      indices.push(vOffset, vOffset + 1, vOffset + 2, vOffset + 1, vOffset + 3, vOffset + 2);
+      vOffset += 4;
+    }
+  }
+
+  for (let c = 0; c < 2; c++) {
+    const a = c * (Math.PI / 2);
+    const dx = Math.cos(a) * 0.48;
+    const dz = Math.sin(a) * 0.48;
+    positions.push(
+      -dx, endY - 0.5, -dz, dx, endY - 0.5, dz,
+      -dx * 0.45, endY + 1.85, -dz * 0.45, dx * 0.45, endY + 1.85, dz * 0.45
+    );
+    uvs.push(0, 0, 1, 0, 0, 1, 1, 1);
+    indices.push(vOffset, vOffset + 1, vOffset + 2, vOffset + 1, vOffset + 3, vOffset + 2);
+    vOffset += 4;
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Curving sword fern rosette made from 9 arched alpha-cutout fronds */
 function buildFernClumpGeometry(): BufferGeometry {
   const positions: number[] = [];
@@ -255,6 +320,10 @@ export function buildForest(
   trunkGeo.translate(0, 7.25, 0);
   ensureAoUv(trunkGeo);
 
+  const farTrunkGeo = new CylinderGeometry(0.11, 0.3, 14.5, 5);
+  farTrunkGeo.translate(0, 7.25, 0);
+  ensureAoUv(farTrunkGeo);
+
   const barkPbr = createPbrMaterial({
     slug: 'knotted_pine_bark',
     basePath: './textures',
@@ -269,9 +338,11 @@ export function buildForest(
   const trunkMat = barkPbr.material;
 
   const foliageGeo = buildDroopingConiferFoliageGeometry();
+  const farFoliageGeo = buildDistantConiferFoliageGeometry();
   const foliageMat = new MeshStandardMaterial({
     map: textures.pineBough,
     alphaTest: 0.42,
+    alphaToCoverage: true,
     side: DoubleSide,
     roughness: 0.86,
     metalness: 0.0,
@@ -294,45 +365,67 @@ export function buildForest(
       );
   };
 
-  // Sort non-hero trees by distance ascending so lowering instance .count trims distant backdrop first
-  // and always preserves the clearing perimeter & hero framing trunks!
+  // Sort non-hero trees by distance ascending, then split into Near (hero + <= 24m) and Far LOD (> 24m)
   const heroCount = heroTrunks.length;
   const fillTrees = trees.slice(heroCount).sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   trees.splice(heroCount, fillTrees.length, ...fillTrees);
 
-  const trunkMesh = new InstancedMesh(trunkGeo, trunkMat, trees.length);
+  const LOD_DIST = 24.0;
+  const nearTrees = trees.filter((t, idx) => idx < heroCount || Math.hypot(t.x, t.z) <= LOD_DIST);
+  const farTrees = trees.filter((t, idx) => idx >= heroCount && Math.hypot(t.x, t.z) > LOD_DIST);
+
+  const trunkMesh = new InstancedMesh(trunkGeo, trunkMat, nearTrees.length);
   trunkMesh.castShadow = true;
   trunkMesh.receiveShadow = true;
 
-  const foliageMesh = new InstancedMesh(foliageGeo, foliageMat, trees.length);
+  const foliageMesh = new InstancedMesh(foliageGeo, foliageMat, nearTrees.length);
   foliageMesh.castShadow = true;
   foliageMesh.receiveShadow = true;
 
+  const farTrunkMesh = new InstancedMesh(farTrunkGeo, trunkMat, Math.max(1, farTrees.length));
+  farTrunkMesh.castShadow = false;
+  farTrunkMesh.receiveShadow = true;
+  farTrunkMesh.count = farTrees.length;
+
+  const farFoliageMesh = new InstancedMesh(farFoliageGeo, foliageMat, Math.max(1, farTrees.length));
+  farFoliageMesh.castShadow = false;
+  farFoliageMesh.receiveShadow = false;
+  farFoliageMesh.count = farTrees.length;
+
   const dummy = new Object3D();
   const color = new Color();
-  for (let i = 0; i < trees.length; i++) {
-    const t = trees[i]!;
-    const y = getGroundHeight(t.x, t.z) - 0.18;
-    dummy.position.set(t.x, y, t.z);
-    dummy.rotation.set((rng() - 0.5) * 0.03, t.rotY, (rng() - 0.5) * 0.03);
-    dummy.scale.set(t.scale * (0.94 + rng() * 0.14), t.scale, t.scale * (0.94 + rng() * 0.14));
-    dummy.updateMatrix();
-    trunkMesh.setMatrixAt(i, dummy.matrix);
-    foliageMesh.setMatrixAt(i, dummy.matrix);
+  const fillTreeMesh = (
+    list: typeof trees,
+    tMesh: InstancedMesh,
+    fMesh: InstancedMesh
+  ) => {
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i]!;
+      const y = getGroundHeight(t.x, t.z) - 0.18;
+      dummy.position.set(t.x, y, t.z);
+      dummy.rotation.set((rng() - 0.5) * 0.03, t.rotY, (rng() - 0.5) * 0.03);
+      dummy.scale.set(t.scale * (0.94 + rng() * 0.14), t.scale, t.scale * (0.94 + rng() * 0.14));
+      dummy.updateMatrix();
+      tMesh.setMatrixAt(i, dummy.matrix);
+      fMesh.setMatrixAt(i, dummy.matrix);
 
-    color.setRGB(0.84 * t.tint, 0.96 * t.tint, 0.86 * t.tint);
-    foliageMesh.setColorAt(i, color);
-  }
-  trunkMesh.instanceMatrix.needsUpdate = true;
-  foliageMesh.instanceMatrix.needsUpdate = true;
-  if (foliageMesh.instanceColor) foliageMesh.instanceColor.needsUpdate = true;
-  group.add(trunkMesh, foliageMesh);
+      color.setRGB(0.84 * t.tint, 0.96 * t.tint, 0.86 * t.tint);
+      fMesh.setColorAt(i, color);
+    }
+    tMesh.instanceMatrix.needsUpdate = true;
+    fMesh.instanceMatrix.needsUpdate = true;
+    if (fMesh.instanceColor) fMesh.instanceColor.needsUpdate = true;
+  };
+  fillTreeMesh(nearTrees, trunkMesh, foliageMesh);
+  fillTreeMesh(farTrees, farTrunkMesh, farFoliageMesh);
+  group.add(trunkMesh, foliageMesh, farTrunkMesh, farFoliageMesh);
 
   // Sword ferns clustering along trail edges & cabin plinth
   const fernGeo = buildFernClumpGeometry();
   const fernMat = new MeshStandardMaterial({
     map: textures.fernFrond,
     alphaTest: 0.42,
+    alphaToCoverage: true,
     side: DoubleSide,
     roughness: 0.82,
     metalness: 0.0,
@@ -452,9 +545,13 @@ export function buildForest(
   const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => undefined);
 
   const setQuality = (cfg: QualityTierConfig) => {
-    const keepTrees = Math.max(heroCount + 18, Math.round(trees.length * cfg.treeRatio));
-    trunkMesh.count = Math.min(trees.length, keepTrees);
-    foliageMesh.count = Math.min(trees.length, keepTrees);
+    const keepTotal = Math.max(heroCount + 18, Math.round(trees.length * cfg.treeRatio));
+    const keepNear = Math.min(nearTrees.length, keepTotal);
+    const keepFar = Math.max(0, Math.min(farTrees.length, keepTotal - keepNear));
+    trunkMesh.count = keepNear;
+    foliageMesh.count = keepNear;
+    farTrunkMesh.count = keepFar;
+    farFoliageMesh.count = keepFar;
     const keepFerns = Math.max(24, Math.round(fernPositions.length * cfg.treeRatio));
     ferns.count = Math.min(fernPositions.length, keepFerns);
     trunkMesh.castShadow = cfg.shadowMapEnabled;
@@ -468,8 +565,10 @@ export function buildForest(
 
   const dispose = () => {
     trunkGeo.dispose();
+    farTrunkGeo.dispose();
     barkPbr.dispose();
     foliageGeo.dispose();
+    farFoliageGeo.dispose();
     foliageMat.dispose();
     fernGeo.dispose();
     fernMat.dispose();

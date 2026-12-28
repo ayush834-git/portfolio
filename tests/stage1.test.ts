@@ -66,7 +66,7 @@ describe('cinematicComposer defaults', () => {
     expect(DEFAULT_CINEMATIC_CONFIG.halfRes).toBe(true);
     expect(DEFAULT_CINEMATIC_CONFIG.transparencyAware).toBe(false);
     expect(DEFAULT_CINEMATIC_CONFIG.gammaCorrection).toBe(false);
-    expect(DEFAULT_CINEMATIC_CONFIG.bloomResolutionScale).toBe(1.0);
+    expect(DEFAULT_CINEMATIC_CONFIG.bloomResolutionScale).toBeCloseTo(0.5, 2);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomThreshold).toBeCloseTo(1.0, 2);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomStrength).toBeCloseTo(0.22, 2);
     expect(DEFAULT_CINEMATIC_CONFIG.bloomRadius).toBeCloseTo(0.65, 2);
@@ -353,7 +353,7 @@ describe('qualityTier engine & portrait camera framing', () => {
       viewportWidth: 390,
       devicePixelRatio: 3,
     });
-    expect(high.useN8ao).toBe(true);
+    expect(high.useN8ao).toBe(false);
     expect(high.shadowMapSize).toBe(2048);
     expect(high.starCount).toBe(5500);
     expect(bal.useN8ao).toBe(false);

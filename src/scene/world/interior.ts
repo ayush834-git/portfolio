@@ -1065,8 +1065,8 @@ export function buildInterior(
   const liteGlassTex = createLiteGlassFallbackTexture();
   disposableTextures.push(frostSmudgeTex, liteGlassTex);
 
-  // Static 256x256 CubeCamera reflection probe (captured ONCE on first interior frame; 0 per-frame cost!)
-  const probeRT = new WebGLCubeRenderTarget(256, {
+  // Static 128x128 CubeCamera reflection probe (blurred interior reflection on frosted night glass; 0 per-frame cost!)
+  const probeRT = new WebGLCubeRenderTarget(128, {
     type: HalfFloatType,
     generateMipmaps: true,
     minFilter: LinearMipmapLinearFilter,

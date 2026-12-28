@@ -1,7 +1,7 @@
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
-import { Cache, Group, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
+import { Cache, Group, Object3D, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
 import {
   DESK_CUT_T,
   FINALE_SWAP_T,
@@ -281,30 +281,47 @@ export function createCabinExperience(
   const yieldRaf = (): Promise<void> =>
     new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
+  /** Forces one hidden draw with frustumCulled=false so off-screen meshes never hitch on the first scroll. */
+  const warmUp = (root: Object3D, draw: () => void) => {
+    const saved: Array<{ obj: Object3D; culled: boolean }> = [];
+    root.traverse((obj) => {
+      if (obj.frustumCulled) {
+        saved.push({ obj, culled: true });
+        obj.frustumCulled = false;
+      }
+    });
+    try {
+      draw();
+    } finally {
+      for (const entry of saved) {
+        entry.obj.frustumCulled = entry.culled;
+      }
+    }
+  };
+
   const finalizeStage2Warmup = async () => {
     if (destroyed || stage2Ready || stage2Warming) return;
     stage2Warming = true;
     try {
-      // Pre-warm interior materials against scene lights/env WITHOUT hiding exterior or leaking
-      // uncompiled interior meshes into live render() frames (eliminates 11s doorway GPU stall!).
       interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
-      if (!isCoarseTouch) {
-        await yieldRaf();
-        if (destroyed) return;
-        stage2CompileActive = true;
-        exteriorGroup.visible = false;
-        interiorGroup.visible = true;
+      // 1) Precompile strictly against matching HalfFloat MSAA target (when composer is active)
+      //    while exterior stays live -> zero doorway hitch and zero 1-frame flash.
+      await sceneRenderer.precompile(interiorGroup, scene, activeQualityConfig.useComposer, 'interior');
+      if (destroyed) return;
+
+      // 2) Strictly AFTER precompile finishes: capture CubeCamera reflection probe (desktop High only)
+      //    and run 1-frame hidden warmUp draw in the same tick before showing interiorGroup.
+      await yieldRaf();
+      if (destroyed) return;
+      stage2CompileActive = true;
+      exteriorGroup.visible = false;
+      interiorGroup.visible = true;
+      sceneRenderer.setZone('interior', false);
+      sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+      if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
         interior.captureReflectionProbe(renderer, scene);
-        exteriorGroup.visible = currentZone === 'exterior';
-        interiorGroup.visible = currentZone === 'interior';
-        stage2CompileActive = false;
       }
-      // Three.js r175 3-arg compileAsync compiles interiorGroup even while invisible using scene lights/env
-      try {
-        await renderer.compileAsync(interiorGroup, camera, scene);
-      } catch {
-        // Never fall back to blocking synchronous compile() on mobile
-      }
+      warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(128, 128));
       stage2Ready = true;
     } finally {
       stage2CompileActive = false;
@@ -1063,7 +1080,8 @@ export function createCabinExperience(
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
 
-    // Upload exterior textures & parallel-compile Stage 1 shaders cleanly behind the loading overlay
+    // Upload exterior textures & precompile Stage 1 shaders against matching HalfFloat target
+    // strictly behind the poster preloader curtain, then run 1-frame frustum-un-culled warmUp draw.
     interiorGroup.visible = false;
     exteriorGroup.visible = true;
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
@@ -1073,14 +1091,11 @@ export function createCabinExperience(
       const tex = textureWarmupQueue.shift();
       if (tex) renderer.initTexture(tex as never);
     }
-    try {
-      await renderer.compileAsync(scene, camera);
-    } catch {
-      renderer.compile(scene, camera);
-    }
+    await sceneRenderer.precompile(exteriorGroup, scene, activeQualityConfig.useComposer);
+    await sceneRenderer.precompile(atmosphere.skyGroup, scene, activeQualityConfig.useComposer);
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
-    sceneRenderer.render(0.016);
+    warmUp(exteriorGroup, () => sceneRenderer.render(0.016));
 
     lastTime = performance.now() / 1000;
     assetsBooted = true;

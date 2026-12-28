@@ -97,7 +97,7 @@ function boot(): void {
     document.querySelector('.film-grain')?.remove();
   }
 
-  const preloader = new Preloader(PORTFOLIO.owner.name);
+  const preloader = new Preloader('Ayush Singh');
   const cursor = new CabinCursor();
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
   const scrollTrack = document.getElementById('scroll-track');
@@ -221,7 +221,7 @@ function boot(): void {
     const fallback = document.getElementById('webgl-fallback');
     if (fallback) fallback.hidden = false;
     document.body.dataset.themeMode = 'dark';
-    preloader.hide();
+    preloader.hide(() => cursor.activate());
     window.addEventListener(
       'scroll',
       () => {
@@ -250,7 +250,7 @@ function boot(): void {
           frame.stats.triangles
         );
       },
-      () => preloader.hide(),
+      () => preloader.hide(() => cursor.activate()),
       (pct, message) => preloader.setProgress(pct, message),
       {
         onInteract: (payload) => {
@@ -313,7 +313,7 @@ function boot(): void {
     const fallback = document.getElementById('webgl-fallback');
     if (fallback) fallback.hidden = false;
     document.body.dataset.themeMode = 'dark';
-    preloader.hide();
+    preloader.hide(() => cursor.activate());
   }
 }
 

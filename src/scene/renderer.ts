@@ -3,7 +3,9 @@ import {
   DirectionalLight,
   EquirectangularReflectionMapping,
   FogExp2,
+  HalfFloatType,
   HemisphereLight,
+  Object3D,
   PCFSoftShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
@@ -46,6 +48,8 @@ export interface SceneRenderer {
   bakeZoneShadows: (zone: 'exterior' | 'interior') => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
+  precompile: (root: Object3D, targetScene?: Scene, usesComposer?: boolean, zoneOverride?: 'exterior' | 'interior') => Promise<void>;
+  renderOffscreen: (width?: number, height?: number) => void;
   resize: (width: number, height: number) => void;
   render: (dt?: number) => void;
   getStats: () => RenderStats;
@@ -153,7 +157,7 @@ export function createSceneRenderer(
       bloomThreshold: 1.0,
       bloomStrength: enableBloom ? 0.22 : 0.0,
       bloomRadius: 0.65,
-      bloomResolutionScale: 1.0,
+      bloomResolutionScale: 0.5,
     });
     return composerHandle;
   };
@@ -308,11 +312,11 @@ export function createSceneRenderer(
     sunLight.visible = zone === 'exterior';
     interiorSunLight.visible = zone === 'interior';
     interiorSunLight.castShadow = false;
-    // Interior relies on Cycles-baked GI lightmap + desk bake (no real-time shadow map rebuild needed).
+    // Mark shadow map dirty for the matching composer/warmUp pass instead of rendering to null framebuffer
+    // (avoids compiling a duplicate non-MSAA/non-HalfFloat shader variant on boot!).
     if (zone === 'exterior' && activeQuality.shadowMapEnabled) {
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
-      origRender(scene, camera);
     }
   };
 
@@ -429,7 +433,7 @@ export function createSceneRenderer(
   let frameMaxCalls = 0;
   let frameMaxTriangles = 0;
 
-  // Track peak draw calls & triangles across N8AOPass scene renders (ignoring transparency/fullscreen passes).
+  // Track peak draw calls & triangles across scene renders (ignoring fullscreen post passes).
   const origRender = renderer.render.bind(renderer);
   renderer.render = ((s, c) => {
     origRender(s, c);
@@ -454,6 +458,68 @@ export function createSceneRenderer(
     if (frameMaxTriangles > 0) {
       lastSceneDrawCalls = frameMaxCalls;
       lastSceneTriangles = frameMaxTriangles;
+    }
+  };
+
+  const precompile = async (
+    root: Object3D,
+    targetScene: Scene = scene,
+    usesComposer = activeQuality.useComposer,
+    zoneOverride?: 'exterior' | 'interior'
+  ): Promise<void> => {
+    let scratchRt: WebGLRenderTarget | null = null;
+    const prevRt = renderer.getRenderTarget();
+    const prevSunVis = sunLight.visible;
+    const prevIntVis = interiorSunLight.visible;
+    const prevZone = activeZone;
+    try {
+      if (zoneOverride) {
+        // Match exact light configuration synchronously while compile() builds program keys,
+        // then restore immediately before awaiting polling -> ZERO flash & ZERO recompile in probe/entry!
+        sunLight.visible = zoneOverride === 'exterior';
+        interiorSunLight.visible = zoneOverride === 'interior';
+        interiorSunLight.castShadow = false;
+      }
+      if (usesComposer) {
+        scratchRt = new WebGLRenderTarget(1, 1, {
+          type: HalfFloatType,
+          samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+        });
+        renderer.setRenderTarget(scratchRt);
+      }
+      const compilePromise = renderer.compileAsync(root, camera, targetScene);
+      renderer.setRenderTarget(prevRt ?? null);
+      if (zoneOverride) {
+        sunLight.visible = prevSunVis;
+        interiorSunLight.visible = prevIntVis;
+        activeZone = prevZone;
+      }
+      await compilePromise;
+    } catch {
+      renderer.setRenderTarget(prevRt ?? null);
+      if (zoneOverride) {
+        sunLight.visible = prevSunVis;
+        interiorSunLight.visible = prevIntVis;
+        activeZone = prevZone;
+      }
+    } finally {
+      scratchRt?.dispose();
+    }
+  };
+
+  /** Single off-screen pass used by warmUp() so newly shown groups upload VBOs/textures with zero flash. */
+  const renderOffscreen = (w = 128, h = 128) => {
+    const rt = new WebGLRenderTarget(Math.max(1, w), Math.max(1, h), {
+      type: HalfFloatType,
+      samples: activeQuality.useComposer && renderer.capabilities.isWebGL2 ? 4 : 0,
+    });
+    const prevRt = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(rt);
+      origRender(scene, camera);
+    } finally {
+      renderer.setRenderTarget(prevRt ?? null);
+      rt.dispose();
     }
   };
 
@@ -485,6 +551,8 @@ export function createSceneRenderer(
     bakeZoneShadows,
     requestShadowUpdate,
     applyMood,
+    precompile,
+    renderOffscreen,
     resize,
     render,
     getStats,
