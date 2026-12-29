@@ -1388,6 +1388,76 @@ export function buildInterior(
   craftLightR.position.set(1.44, 2.72, -3.15);
   group.add(craftLightL, craftLightR);
 
+  // Foreground Weathered Timber Studio Credenza / Bench centered beneath Craft Wall frames ([0, 0, -3.52])
+  const credenza = new Group();
+  credenza.name = 'craft-wall-credenza';
+  credenza.position.set(0, 0, -3.52);
+  const credW = 4.2;
+  const credH = 0.62;
+  const credD = 0.44;
+  // Thick plank top + lower open shelf + dark iron apron + 4 pairs of sturdy legs
+  addBox(credW, 0.055, credD, 0, credH - 0.0275, 0, walnutMat, credenza);
+  addBox(credW - 0.24, 0.036, credD - 0.08, 0, 0.18, 0, walnutMat, credenza);
+  for (const lx of [-1.96, -0.68, 0.68, 1.96]) {
+    for (const lz of [-0.16, 0.16]) {
+      addBox(0.062, credH - 0.04, 0.062, lx, (credH - 0.04) * 0.5, lz, darkTrimMat, credenza);
+    }
+    addBox(0.05, 0.045, credD - 0.1, lx, 0.18, 0, ironMat, credenza);
+  }
+  // Grounded stacked architectural books on left & center-right of credenza top
+  const bookClothColors = ['#3c221b', '#23352f', '#3d3024', '#4a3520', '#242b36'];
+  const bookPaperMat = new MeshStandardMaterial({ color: '#d5c3a3', roughness: 0.9 });
+  disposableMaterials.push(bookPaperMat);
+  const addCredBookStack = (sx: number, sz: number, rotBase: number, count: number) => {
+    let by = credH;
+    for (let i = 0; i < count; i++) {
+      const bm = new MeshStandardMaterial({ color: bookClothColors[(i + (sx > 0 ? 2 : 0)) % bookClothColors.length], roughness: 0.84 });
+      disposableMaterials.push(bm);
+      const bw = 0.34 - i * 0.025;
+      const bd = 0.25 - i * 0.015;
+      const bh = 0.038 + (i % 2) * 0.01;
+      const blk = new Group();
+      blk.position.set(sx + (i % 2 === 0 ? 0.01 : -0.01), by + bh * 0.5, sz);
+      blk.rotation.y = rotBase + (i - 1) * 0.12;
+      addBox(bw, bh, bd, 0, 0, 0, bm, blk);
+      addBox(bw - 0.02, bh - 0.012, bd - 0.012, 0.008, 0, 0.006, bookPaperMat, blk);
+      credenza.add(blk);
+      by += bh;
+    }
+  };
+  addCredBookStack(-1.42, 0.02, 0.14, 3);
+  addCredBookStack(0.88, -0.01, -0.22, 2);
+
+  // Small warm amber architectural table lamp on left-center of credenza (+ subtle warm bounce up dark wainscot)
+  const credLamp = new Group();
+  credLamp.position.set(1.62, credH, 0.02);
+  const cLampBase = new Mesh(new CylinderGeometry(0.085, 0.095, 0.04, 16), brassMat);
+  cLampBase.position.y = 0.02;
+  const cLampStem = new Mesh(new CylinderGeometry(0.014, 0.018, 0.24, 10), brassMat);
+  cLampStem.position.y = 0.15;
+  const cShadeMat = new MeshStandardMaterial({
+    color: '#ffe4bc',
+    emissive: new Color('#ffab56'),
+    emissiveIntensity: 1.05,
+    roughness: 0.72,
+    side: DoubleSide,
+  });
+  disposableMaterials.push(cShadeMat);
+  const cLampShade = new Mesh(new CylinderGeometry(0.09, 0.15, 0.16, 18, 1, true), cShadeMat);
+  cLampShade.position.y = 0.29;
+  credLamp.add(cLampBase, cLampStem, cLampShade);
+  credenza.add(credLamp);
+
+  const credenzaBounceLight = new PointLight(0xffa452, 1.05, 3.4, 1.7);
+  credenzaBounceLight.position.set(1.62, credH + 0.3, 0.28);
+  credenzaBounceLight.castShadow = false;
+  const credenzaLeftFill = new PointLight(0xffb878, 0.45, 2.8, 1.7);
+  credenzaLeftFill.position.set(-1.42, credH + 0.35, 0.28);
+  credenzaLeftFill.castShadow = false;
+  credenza.add(credenzaBounceLight, credenzaLeftFill);
+
+  group.add(credenza);
+
   // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps, Curtains, Skills Corkboard & Dust Motes ──
   // Soft warm wall bounce behind desk so left East wall, Skills Corkboard & radio catch practical light
   const deskWallBounce = new PointLight(0xffaa52, 0.95, 3.2, 1.5);

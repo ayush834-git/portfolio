@@ -162,6 +162,111 @@ export function buildExteriorVolumetrics(
     group.add(conesMesh);
   }
 
+  // 1b. Cool Cyan-Blue Moonlight Volumetric God-Rays (1 merged draw call, Alan Wake 2 contrast)
+  const moonShaftSpecs: VolumetricConeSpec[] = [
+    {
+      origin: new Vector3(7.4, 12.2, 6.4),
+      dir: new Vector3(-0.46, -0.84, 0.28).normalize(),
+      topRadius: 1.0,
+      bottomRadius: 3.3,
+      length: 15.2,
+    },
+    {
+      origin: new Vector3(11.6, 13.0, 4.2),
+      dir: new Vector3(-0.5, -0.82, 0.26).normalize(),
+      topRadius: 1.15,
+      bottomRadius: 3.6,
+      length: 16.4,
+    },
+    {
+      origin: new Vector3(4.8, 12.8, 0.6),
+      dir: new Vector3(-0.44, -0.86, 0.24).normalize(),
+      topRadius: 0.9,
+      bottomRadius: 3.0,
+      length: 15.6,
+    },
+  ];
+  const moonGeos: BufferGeometry[] = [];
+  for (const s of moonShaftSpecs) {
+    const raw = new CylinderGeometry(s.topRadius, s.bottomRadius, s.length, 20, 1, true);
+    raw.translate(0, -s.length * 0.5, 0);
+    const nonIdx = raw.toNonIndexed();
+    raw.dispose();
+    const posAttr = nonIdx.getAttribute('position') as BufferAttribute;
+    const distArr = new Float32Array(posAttr.count);
+    const lenArr = new Float32Array(posAttr.count);
+    for (let i = 0; i < posAttr.count; i++) {
+      distArr[i] = Math.max(0, -posAttr.getY(i));
+      lenArr[i] = s.length;
+    }
+    nonIdx.setAttribute('aDist', new BufferAttribute(distArr, 1));
+    nonIdx.setAttribute('aLength', new BufferAttribute(lenArr, 1));
+    nonIdx.deleteAttribute('uv');
+    quat.setFromUnitVectors(downVec, s.dir);
+    mat4.compose(s.origin, quat, new Vector3(1, 1, 1));
+    nonIdx.applyMatrix4(mat4);
+    nonIdx.computeVertexNormals();
+    moonGeos.push(nonIdx);
+  }
+  const mergedMoonGeo = mergeGeometries(moonGeos, false);
+  for (const g of moonGeos) g.dispose();
+
+  const moonShaftMat = new ShaderMaterial({
+    precision: 'highp',
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uColor: { value: new Color('#6ba3e8') },
+      uIntensity: { value: 0.05 },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aDist;
+      attribute float aLength;
+      varying float vDist;
+      varying float vLength;
+      varying vec3 vNormalView;
+      varying vec3 vViewPosition;
+      void main() {
+        vDist = aDist;
+        vLength = aLength;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPosition = -mvPos.xyz;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      uniform float uTime;
+      varying float vDist;
+      varying float vLength;
+      varying vec3 vNormalView;
+      varying vec3 vViewPosition;
+      void main() {
+        vec3 N = normalize(vNormalView);
+        vec3 V = normalize(vViewPosition);
+        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 1.8);
+        float normDist = clamp(vDist / max(0.001, vLength), 0.0, 1.0);
+        float fadeY = smoothstep(0.0, 0.18, normDist) * smoothstep(1.0, 0.12, normDist);
+        float shimmer = 0.88 + 0.12 * sin(normDist * 9.0 - uTime * 0.18);
+        float alpha = clamp(fresnel * fadeY * shimmer * uIntensity, 0.0, 0.13);
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+  const moonShaftsMesh = mergedMoonGeo ? new Mesh(mergedMoonGeo, moonShaftMat) : null;
+  if (moonShaftsMesh) {
+    moonShaftsMesh.name = 'moonlight-god-rays';
+    moonShaftsMesh.renderOrder = 3;
+    group.add(moonShaftsMesh);
+  }
+
   // 2. Confined Warm Dust Motes strictly inside the 3 light cones (1 draw call, pure GPU drift)
   const moteCount = 120;
   const motePositions = new Float32Array(moteCount * 3);
@@ -252,6 +357,8 @@ export function buildExteriorVolumetrics(
     // Strongest at night (lanternIntensity ~3.65), soft at dusk, off at dawn
     const nightStrength = Math.max(0, Math.min(1, (mood.lanternIntensity - 0.5) / 2.8));
     coneMat.uniforms.uIntensity!.value = nightStrength * 0.135;
+    moonShaftMat.uniforms.uIntensity!.value = nightStrength * 0.092;
+    moonShaftMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uOpacity!.value = nightStrength * 0.48;
   };
@@ -259,6 +366,8 @@ export function buildExteriorVolumetrics(
   const dispose = () => {
     mergedConesGeo?.dispose();
     coneMat.dispose();
+    mergedMoonGeo?.dispose();
+    moonShaftMat.dispose();
     moteGeo.dispose();
     moteMat.dispose();
   };

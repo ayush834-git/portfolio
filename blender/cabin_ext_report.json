@@ -6,8 +6,8 @@
       "Intel(R) Arc(TM) 130T GPU (16GB)"
     ]
   },
-  "bake_sec": 17.53,
-  "raw_glb_kb": 795.4,
-  "lightmap_webp_kb": 252.6,
-  "polys": 4947
+  "bake_sec": 14.44,
+  "raw_glb_kb": 1082.4,
+  "lightmap_webp_kb": 254.8,
+  "polys": 6612
 }

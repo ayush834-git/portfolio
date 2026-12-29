@@ -23,7 +23,7 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.22, fov: 46 },
   { t: 0.3, fov: 44 },
   { t: 0.38, fov: 44 },
-  { t: 0.435, fov: 48 }, // Brief Craft Wall view inside early Act 3
+  { t: 0.435, fov: 45 }, // Angled 3/4 Studio Gallery Craft Wall inside early Act 3
   { t: 0.54, fov: 34 }, // Intimate Maker's Desk macro linger
   { t: 0.64, fov: 34 },
   { t: 0.72, fov: 38 }, // Hearth Lounge linger

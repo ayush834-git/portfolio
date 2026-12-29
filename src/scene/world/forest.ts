@@ -299,6 +299,11 @@ export function buildForest(
     if (x > 2.5 && x < 18.5 && z > -2.5 && z < 11.5) continue;
     // Keep misty mountain vista valley corridor open behind cabin left!
     if (z < -10 && x < 2.2 && x > -22 && radius < 42) continue;
+    // Keep Fire Lookout Tower sightline clear on upper-right ridge (20.5, -28.0) from Approach cam (-3.0, 15.2)
+    if (z < -1 && z > -32 && x > 4.5 && x < 26) {
+      const rayX = -3.0 + ((15.2 - z) / 43.2) * 23.5;
+      if (Math.abs(x - rayX) < 4.2) continue;
+    }
     // Keep camera spline rail clear
     if (isTooCloseToCamera(x, z, 3.6)) continue;
 
@@ -455,9 +460,9 @@ export function buildForest(
     overhangGeo.computeVertexNormals();
   }
   const overhangSpots: Array<{ pos: [number, number, number]; rot: [number, number, number]; s: number }> = [
-    { pos: [-4.55, 3.22, 11.7], rot: [0.22, -0.22, -0.24], s: 1.05 },
-    { pos: [1.65, 3.28, 10.6], rot: [0.24, Math.PI + 0.34, -0.22], s: 1.18 },
-    { pos: [2.25, 3.52, 11.1], rot: [0.18, Math.PI + 0.25, -0.18], s: 0.96 },
+    { pos: [-4.55, 3.12, 11.7], rot: [0.58, -0.35, -0.34], s: 1.05 },
+    { pos: [1.85, 3.32, 10.6], rot: [0.54, Math.PI + 0.34, -0.28], s: 1.14 },
+    { pos: [2.42, 3.55, 11.1], rot: [0.46, Math.PI + 0.25, -0.22], s: 0.94 },
   ];
   const overhangMesh = new InstancedMesh(overhangGeo, foliageMat, overhangSpots.length);
   for (let i = 0; i < overhangSpots.length; i++) {
@@ -557,6 +562,9 @@ export function buildForest(
     [2.9, 11.4, 1.05, 0.58, 0.84],
     [-3.1, 13.8, 0.78, 0.42, 0.7],
     [5.6, -2.5, 1.25, 0.65, 1.05],
+    // Two dark mossy foreground framing boulders anchored at lower-left & lower-right of 01 Approach
+    [-4.85, 11.55, 1.48, 0.82, 1.15],
+    [1.82, 11.15, 1.38, 0.76, 1.12],
   ];
   for (const [x, z, sx, sy, sz] of fixedRocks) {
     const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.3, rng() * Math.PI * 2, rng() * 0.3));

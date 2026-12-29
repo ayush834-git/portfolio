@@ -116,22 +116,22 @@ interface StopSegment {
  *  - Gallery Wall (inside late Act 4):  0.80 -> 0.86
  */
 const INTERIOR_SEGMENTS: readonly StopSegment[] = [
-  // 03 Craft Wall settle + linger
+  // 03 Craft Wall subtle 3/4 architectural studio gallery angle (keeps all 4 frames + plaques crisp & NE window peeking right!)
   {
     t0: 0.38,
     t1: 0.425,
-    pos0: [0.0, 1.72, 1.48],
-    pos1: [0.0, 1.75, 0.88],
-    look0: [0.0, 1.88, -3.84],
-    look1: [0.0, 1.88, -3.84],
+    pos0: [-1.15, 1.68, 1.56],
+    pos1: [-0.95, 1.68, 1.15],
+    look0: [0.16, 1.86, -3.84],
+    look1: [0.18, 1.84, -3.84],
   },
   {
     t0: 0.425,
     t1: 0.49,
-    pos0: [0.0, 1.75, 0.88],
-    pos1: [0.0, 1.75, 0.78],
-    look0: [0.0, 1.88, -3.84],
-    look1: [0.0, 1.88, -3.84],
+    pos0: [-0.95, 1.68, 1.15],
+    pos1: [-0.92, 1.67, 1.08],
+    look0: [0.18, 1.84, -3.84],
+    look1: [0.2, 1.84, -3.84],
   },
   // 04 Maker's Desk intimate 3/4 seated hero angle (34° FOV, frames Skills Corkboard + desk + radio + curtains cleanly)
   {

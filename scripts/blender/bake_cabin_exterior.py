@@ -388,10 +388,61 @@ def build_cabin_exterior() -> tuple[list[bpy.types.Object], list[bpy.types.Objec
     for px in (-3.15, -1.05, 1.05, 3.15):
         export_objs.append(add_box(f"porch_pier_{px:.2f}", (0.46, plinth_h + 0.25, 0.46), (px, plinth_h * 0.5 - 0.14, porch_z_c + porch_d * 0.5 - 0.28), mat_stone, bevel=0.01, uv_scale=(0.75, 0.75)))
 
-    chimney_h = wall_h + ridge_extra + 1.35
-    export_objs.append(add_box("chimney_breast", (0.95, chimney_h, 1.05), (body_w * 0.5 - 0.15, deck_y + (wall_h + ridge_extra + 0.5) * 0.5, body_z - 0.9), mat_stone, bevel=0.015, uv_scale=(0.45, 0.45)))
-    export_objs.append(add_box("chimney_cap", (1.16, 0.16, 1.24), (body_w * 0.5 - 0.15, deck_y + wall_h + ridge_extra + 0.94, body_z - 0.9), mat_stone, bevel=0.01, uv_scale=(0.6, 0.6)))
-    export_objs.append(add_cyl("chimney_flue", 0.22, 0.18, 0.36, 12, (body_w * 0.5 - 0.15, deck_y + wall_h + ridge_extra + 1.16, body_z - 0.9), mat_iron))
+    chimney_h = wall_h + ridge_extra + 2.10
+    export_objs.append(add_box("chimney_breast", (1.02, chimney_h, 1.12), (body_w * 0.5 - 0.15, deck_y + (wall_h + ridge_extra + 1.25) * 0.5, body_z - 0.9), mat_stone, bevel=0.015, uv_scale=(0.45, 0.45)))
+    export_objs.append(add_box("chimney_shoulder", (1.16, 2.25, 1.28), (body_w * 0.5 - 0.15, deck_y + 1.10, body_z - 0.9), mat_stone, bevel=0.015, uv_scale=(0.45, 0.45)))
+    export_objs.append(add_box("chimney_cap", (1.22, 0.18, 1.32), (body_w * 0.5 - 0.15, deck_y + wall_h + ridge_extra + 1.66, body_z - 0.9), mat_stone, bevel=0.01, uv_scale=(0.6, 0.6)))
+    export_objs.append(add_cyl("chimney_flue", 0.24, 0.20, 0.42, 12, (body_w * 0.5 - 0.15, deck_y + wall_h + ridge_extra + 1.92, body_z - 0.9), mat_iron))
+    # Weathered dark-metal rain cap above flue on 4 iron corner struts
+    cap_x, cap_z = body_w * 0.5 - 0.15, body_z - 0.9
+    cap_y = deck_y + wall_h + ridge_extra + 2.28
+    for sx in (-0.22, 0.22):
+        for sz in (-0.22, 0.22):
+            export_objs.append(add_box(f"chimney_strut_{sx:.2f}_{sz:.2f}", (0.032, 0.28, 0.032), (cap_x + sx, cap_y - 0.12, cap_z + sz), mat_iron))
+    export_objs.append(add_cyl("chimney_rain_cap", 0.46, 0.06, 0.16, 4, (cap_x, cap_y + 0.08, cap_z), mat_iron, rot_t=(0, math.pi * 0.25, 0)))
+
+    # 1b. Left-side Asymmetric Lean-To Woodshed Wing (X in [-5.15, -3.30], Z in [-2.80, +0.90])
+    shed_x0, shed_x1 = -5.15, -3.30
+    shed_z0, shed_z1 = -2.80, 0.90
+    shed_w = shed_x1 - shed_x0          # 1.85m
+    shed_d = shed_z1 - shed_z0          # 3.70m
+    shed_zc = (shed_z0 + shed_z1) * 0.5 # -0.95
+    shed_y_hi, shed_y_lo = 3.15, 2.15
+    shed_slope = math.atan2(shed_y_hi - shed_y_lo, shed_w)
+    shed_len = (shed_w + 0.34) / math.cos(shed_slope)
+    shed_mid_x = (shed_x0 + shed_x1) * 0.5 - 0.11
+    shed_mid_y = (shed_y_hi + shed_y_lo) * 0.5 + 0.02
+
+    # Base skids & floor planks
+    export_objs.append(add_box("shed_floor", (shed_w, 0.10, shed_d), ((shed_x0 + shed_x1) * 0.5, 0.24, shed_zc), mat_deck, bevel=0.008, uv_scale=(0.6, 0.6)))
+    for sz in (shed_z0 + 0.16, shed_zc, shed_z1 - 0.16):
+        export_objs.append(add_box(f"shed_pier_{sz:.2f}", (0.34, 0.44, 0.34), (shed_x0 + 0.14, 0.02, sz), mat_stone, bevel=0.01))
+        export_objs.append(add_box(f"shed_post_{sz:.2f}", (0.18, 2.02, 0.18), (shed_x0 + 0.14, 1.24, sz), mat_trim, bevel=0.01))
+        # Knee braces from outer posts to beam & rafter
+        export_objs.append(add_box(f"shed_brace_x_{sz:.2f}", (0.10, 0.68, 0.12), (shed_x0 + 0.38, 1.98, sz), mat_trim, rot_t=(0, 0, -0.78), bevel=0.005))
+        if sz < shed_zc + 0.5:
+            export_objs.append(add_box(f"shed_brace_zr_{sz:.2f}", (0.12, 0.64, 0.10), (shed_x0 + 0.14, 1.92, sz + 0.26), mat_trim, rot_t=(0.76, 0, 0), bevel=0.005))
+        if sz > shed_zc - 0.5:
+            export_objs.append(add_box(f"shed_brace_zl_{sz:.2f}", (0.12, 0.64, 0.10), (shed_x0 + 0.14, 1.92, sz - 0.26), mat_trim, rot_t=(-0.76, 0, 0), bevel=0.005))
+        # Sloped roof rafters
+        export_objs.append(add_box(f"shed_rafter_{sz:.2f}", (shed_len - 0.06, 0.12, 0.10), (shed_mid_x, shed_mid_y - 0.08, sz), mat_trim, rot_t=(0, 0, shed_slope)))
+
+    # Outer header beam, rear slatted wind-break wall, and overhanging shingle lean-to roof
+    export_objs.append(add_box("shed_beam", (0.18, 0.18, shed_d + 0.12), (shed_x0 + 0.14, shed_y_lo + 0.02, shed_zc), mat_trim, bevel=0.008))
+    for i in range(9):
+        py = 0.42 + i * 0.24
+        export_objs.append(add_box(f"shed_rear_slat_{i}", (shed_w - 0.04, 0.19, 0.045), ((shed_x0 + shed_x1) * 0.5, py, shed_z0 + 0.06), mat_clap, bevel=0.004))
+    export_objs.append(add_box("shed_roof_slab", (shed_len, 0.11, shed_d + 0.44), (shed_mid_x, shed_mid_y + 0.04, shed_zc), mat_roof, rot_t=(0, 0, shed_slope), uv_scale=(0.55, 0.55)))
+    export_objs.append(add_box("shed_roof_fascia", (0.09, 0.20, shed_d + 0.46), (shed_x0 - 0.26, shed_y_lo - 0.08, shed_zc), mat_trim, bevel=0.006))
+
+    # Stacked split firewood tucked tightly underneath lean-to wing
+    mat_firewood = make_mat("ext_deck_planks_fw", "#876342", rough=0.88)
+    for row in range(6):
+        cnt = 13 - (row % 2)
+        for j in range(cnt):
+            lz = shed_z0 + 0.34 + j * 0.25 + (row % 2) * 0.11
+            ly = 0.39 + row * 0.19
+            export_objs.append(add_cyl(f"shed_log_{row}_{j}", 0.088 + (j % 3) * 0.008, 0.082, 0.62, 7, (-4.12 + ((row + j) % 3 - 1) * 0.05, ly, lz), mat_deck, rot_t=(0, 0, math.pi * 0.5)))
 
     # 2. Clapboard exterior walls with TRUE cutouts on front door & windows
     front_openings = [
@@ -436,9 +487,14 @@ def build_cabin_exterior() -> tuple[list[bpy.types.Object], list[bpy.types.Objec
     export_objs.append(add_box("deck_subframe", (body_w + 0.44, 0.11, deck_d - 0.04), (0, deck_y - 0.035, porch_z_c), mat_trim))
     export_objs.append(add_box("porch_rim_fascia", (body_w + 0.50, 0.16, deck_d + 0.02), (0, deck_y - 0.13, porch_z_c), mat_trim, bevel=0.006))
 
-    # 3 bevelled front steps
+    # 3 bevelled front steps + rustic stone masonry cheek-walls flanking both sides
     for s in range(3):
         export_objs.append(add_box(f"step_{s}", (2.25 + s * 0.10, 0.16, 0.38), (-0.55, deck_y - 0.15 - s * 0.19, 4.48 + s * 0.34), mat_deck, bevel=0.008, uv_scale=(0.65, 0.65)))
+    for side_name, cx in (("l", -1.86), ("r", 0.76)):
+        export_objs.append(add_box(f"cheek_wall_hi_{side_name}", (0.34, 0.98, 0.64), (cx, 0.34, 4.54), mat_stone, bevel=0.014, uv_scale=(0.65, 0.65)))
+        export_objs.append(add_box(f"cheek_cap_hi_{side_name}", (0.42, 0.11, 0.72), (cx, 0.86, 4.54), mat_stone, bevel=0.012, uv_scale=(0.65, 0.65)))
+        export_objs.append(add_box(f"cheek_wall_lo_{side_name}", (0.36, 0.66, 0.62), (cx, 0.18, 5.14), mat_stone, bevel=0.014, uv_scale=(0.65, 0.65)))
+        export_objs.append(add_box(f"cheek_cap_lo_{side_name}", (0.44, 0.10, 0.70), (cx, 0.53, 5.14), mat_stone, bevel=0.012, uv_scale=(0.65, 0.65)))
 
     # Porch ceiling soffit, king-post truss, chamfered posts, knee braces & railings
     export_objs.append(add_box("porch_soffit", (body_w + 0.22, 0.14, porch_d + 0.20), (0, deck_y + wall_h - 0.04, porch_z_c - 0.08), mat_trim))
@@ -448,11 +504,14 @@ def build_cabin_exterior() -> tuple[list[bpy.types.Object], list[bpy.types.Objec
         export_objs.append(add_box(f"truss_strut_{side}", (0.16, 1.58, 0.18), (side * 0.72, deck_y + wall_h + 0.65, truss_z), mat_trim, rot_t=(0, 0, -side * 0.82), bevel=0.006))
 
     for px in (-3.15, 0.65, 3.15):
-        export_objs.append(add_box(f"porch_post_{px:.2f}", (0.22, wall_h + 0.08, 0.22), (px, deck_y + wall_h * 0.5 + 0.02, truss_z), mat_trim, bevel=0.012))
+        export_objs.append(add_box(f"porch_post_{px:.2f}", (0.24, wall_h + 0.08, 0.24), (px, deck_y + wall_h * 0.5 + 0.02, truss_z), mat_trim, bevel=0.014))
+        # Bolder angled timber knee-braces at all porch posts (front + side return!)
         if px < 2.5:
-            export_objs.append(add_box(f"brace_r_{px:.2f}", (0.11, 0.82, 0.12), (px + 0.28, deck_y + wall_h - 0.24, truss_z), mat_trim, rot_t=(0, 0, -math.pi * 0.25), bevel=0.005))
+            export_objs.append(add_box(f"brace_r_{px:.2f}", (0.14, 0.98, 0.16), (px + 0.34, deck_y + wall_h - 0.28, truss_z), mat_trim, rot_t=(0, 0, -math.pi * 0.25), bevel=0.008))
         if px > -2.5:
-            export_objs.append(add_box(f"brace_l_{px:.2f}", (0.11, 0.82, 0.12), (px - 0.28, deck_y + wall_h - 0.24, truss_z), mat_trim, rot_t=(0, 0, math.pi * 0.25), bevel=0.005))
+            export_objs.append(add_box(f"brace_l_{px:.2f}", (0.14, 0.98, 0.16), (px - 0.34, deck_y + wall_h - 0.28, truss_z), mat_trim, rot_t=(0, 0, math.pi * 0.25), bevel=0.008))
+        if abs(px) > 2.5:
+            export_objs.append(add_box(f"brace_side_{px:.2f}", (0.16, 0.94, 0.14), (px, deck_y + wall_h - 0.28, truss_z - 0.34), mat_trim, rot_t=(-math.pi * 0.25, 0, 0), bevel=0.008))
 
     def add_railing(rn: str, x1: float, z1: float, x2: float, z2: float) -> None:
         dx, dz = x2 - x1, z2 - z1

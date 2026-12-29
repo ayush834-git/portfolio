@@ -1642,9 +1642,10 @@ export function buildCabin(
         [1.48, 4.48, 0.54, 2.3],
         [2.28, 4.38, 0.48, 4.2],
         [3.18, 4.32, 0.52, 5.1],
-        // Side foundation plinth seam
+        // Side foundation plinth seam (cleared outside left lean-to woodshed X in [-5.15, -3.30], Z in [-2.80, +0.90])
         [-3.52, 1.65, 0.5, 1.1],
-        [-3.48, -0.45, 0.54, 2.8],
+        [-5.45, -0.45, 0.54, 2.8],
+        [-5.35, -2.15, 0.52, 1.9],
         [3.5, 0.85, 0.5, 0.7],
         [3.58, -1.25, 0.56, 3.9],
         // Existing clearing clusters
@@ -1694,7 +1695,7 @@ export function buildCabin(
         [-4.6, 4.2, 0.68, 0.5],
         [4.7, 3.6, 0.74, 2.1],
         [4.55, -2.2, 0.82, 3.6],
-        [-5.2, -1.6, 0.72, 1.4],
+        [-5.95, -1.85, 0.72, 1.4],
         [1.9, 7.6, 0.48, 0.9],
         [-3.45, 7.6, 0.52, 4.4],
       ];
@@ -1868,6 +1869,57 @@ export function buildCabin(
     stackGrp.add(sideLogsInst);
     anchorGroup.add(stackGrp);
   }
+
+  // Weathered trail signpost ("AYUSH · ELEV. 1,420M") angled near lower-left footpath edge
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 192;
+  const sCtx = signCanvas.getContext('2d')!;
+  sCtx.fillStyle = '#332419';
+  sCtx.fillRect(0, 0, 512, 192);
+  for (let y = 0; y < 192; y += 9) {
+    sCtx.fillStyle = y % 2 === 0 ? 'rgba(20, 12, 6, 0.25)' : 'rgba(210, 170, 120, 0.06)';
+    sCtx.fillRect(0, y, 512, 3);
+  }
+  sCtx.strokeStyle = '#6c5138';
+  sCtx.lineWidth = 8;
+  sCtx.strokeRect(10, 10, 492, 172);
+  sCtx.textAlign = 'center';
+  sCtx.textBaseline = 'middle';
+  sCtx.fillStyle = '#f2dfc0';
+  sCtx.font = '700 44px "Geist", "Segoe UI", system-ui, sans-serif';
+  sCtx.fillText('AYUSH', 256, 70);
+  sCtx.fillStyle = '#d4a362';
+  sCtx.font = '600 26px monospace';
+  sCtx.fillText('ELEV. 1,420M  →', 256, 128);
+  const signTex = new CanvasTexture(signCanvas);
+  signTex.colorSpace = SRGBColorSpace;
+  signTex.anisotropy = Math.min(maxAnisotropy, 16);
+  const signFaceMat = new MeshStandardMaterial({
+    map: signTex,
+    roughness: 0.86,
+    metalness: 0.04,
+  });
+  const signGroup = new Group();
+  signGroup.name = 'trail-signpost';
+  const signX = -3.65;
+  const signZ = 7.2;
+  signGroup.position.set(signX, getGroundHeight(signX, signZ) - groundY - 0.08, signZ);
+  signGroup.rotation.y = 0.42;
+  const signPost = new Mesh(new BoxGeometry(0.11, 1.48, 0.11), beamMat);
+  signPost.position.y = 0.74;
+  signPost.castShadow = true;
+  signPost.receiveShadow = true;
+  const signCap = new Mesh(new BoxGeometry(0.15, 0.05, 0.15), ironMat);
+  signCap.position.y = 1.49;
+  const signBoard = new Mesh(new BoxGeometry(0.92, 0.34, 0.048), beamMat);
+  signBoard.position.set(0.12, 1.18, 0.072);
+  signBoard.castShadow = true;
+  const signFace = new Mesh(new PlaneGeometry(0.86, 0.3), signFaceMat);
+  signFace.position.set(0.12, 1.18, 0.098);
+  signGroup.add(signPost, signCap, signBoard, signFace);
+  anchorGroup.add(signGroup);
+  clonedTextures.push(signTex);
 
   // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
   ensureAoUvOnObject(anchorGroup);
@@ -2089,6 +2141,7 @@ export function buildCabin(
       winLiteLeft, winLiteRight,
       wedgeMat, glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
+      signFaceMat,
       ...extShellMaterials,
     ]) {
       mat.dispose();
