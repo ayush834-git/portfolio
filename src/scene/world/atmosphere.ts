@@ -384,7 +384,7 @@ export function buildAtmosphere(
     smokeGeo.setDrawRange(0, Math.max(4, Math.round(smokeCount * cfg.particleRatio)));
     ffGeo.setDrawRange(0, Math.max(8, Math.round(fireflyCount * cfg.particleRatio)));
     for (let i = 0; i < mistCards.length; i++) {
-      mistCards[i]!.mesh.visible = cfg.tier === 'lite' ? i < 2 : true;
+      mistCards[i]!.mesh.visible = cfg.tier === 'low' ? i < 2 : true;
     }
   };
 

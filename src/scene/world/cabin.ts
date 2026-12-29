@@ -1203,6 +1203,7 @@ export function buildCabin(
 
   // Hinged door slab cracked open ~19.5° by default, pivoting smoothly to 82° at doorway threshold
   const doorPivot = new Group();
+  doorPivot.name = 'doorPivot';
   doorPivot.position.set(-0.55 - doorW / 2 + 0.02, deckY + 0.06, frontWallZ + 0.05);
   doorPivot.rotation.y = -0.34;
   const setDoorOpenFactor = (factor: number) => {
@@ -1267,6 +1268,7 @@ export function buildCabin(
 
   // 9. Swinging Wrought-Iron Hanging Porch Lantern + HDR Filament + Warm Bounce Light
   const lanternPivot = new Group();
+  lanternPivot.name = 'lanternPivot';
   lanternPivot.position.set(0.18, deckY + wallH - 0.04, frontWallZ + 1.15);
 
   const chain = new Mesh(new CylinderGeometry(0.018, 0.018, 0.48, 6), ironMat);
@@ -1800,10 +1802,10 @@ export function buildCabin(
 
   const setQuality = (cfg: QualityTierConfig) => {
     contactShadowGroup.visible = cfg.useContactShadows;
-    const isLite = cfg.tier === 'lite';
+    const isLow = cfg.tier === 'low';
     for (const w of exteriorWindows) {
-      w.roomMesh.material = isLite ? w.roomLite : w.roomShader;
-      w.glassMesh.visible = !isLite;
+      w.roomMesh.material = isLow ? w.roomLite : w.roomShader;
+      w.glassMesh.visible = !isLow;
     }
   };
 
@@ -1854,12 +1856,24 @@ export function buildCabin(
     winLiteRight.color.copy(preset.tint).lerp(new Color('#ffffff'), 0.45);
   };
 
+  const disposeTextureSafe = (tex: Texture) => {
+    const bmp = (tex.source as { data?: unknown } | undefined)?.data as { close?: () => void } | undefined;
+    if (bmp && typeof bmp.close === 'function') {
+      try {
+        bmp.close();
+      } catch {
+        // Ignore already-closed ImageBitmap
+      }
+    }
+    tex.dispose();
+  };
+
   const dispose = () => {
     group.traverse((obj) => {
       const m = obj as Mesh;
       if (m.geometry) m.geometry.dispose();
     });
-    for (const tex of clonedTextures) tex.dispose();
+    for (const tex of clonedTextures) disposeTextureSafe(tex);
     planksPbr.dispose();
     stonePbr.dispose();
     for (const mat of [
@@ -1872,10 +1886,10 @@ export function buildCabin(
     ]) {
       mat.dispose();
     }
-    liteWinTexL.dispose();
-    liteWinTexR.dispose();
-    plaqueTex.dispose();
-    contactTex.dispose();
+    disposeTextureSafe(liteWinTexL);
+    disposeTextureSafe(liteWinTexR);
+    disposeTextureSafe(plaqueTex);
+    disposeTextureSafe(contactTex);
     contactMat.dispose();
     contactGeo.dispose();
     lanternHitMat.dispose();

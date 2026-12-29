@@ -46,10 +46,10 @@ describe('portfolio config & chapters', () => {
   it('resolves active chapter and boundary opacities cleanly', () => {
     expect(getActiveChapter(0).id).toBe('approach');
     expect(getActiveChapter(0.22).id).toBe('threshold');
-    expect(getActiveChapter(0.37).id).toBe('craft');
+    expect(getActiveChapter(0.38).id).toBe('craft');
     expect(getActiveChapter(0.55).id).toBe('desk');
-    expect(getActiveChapter(0.67).id).toBe('hearth');
-    expect(getActiveChapter(0.855).id).toBe('gallery');
+    expect(getActiveChapter(0.68).id).toBe('hearth');
+    expect(getActiveChapter(0.83).id).toBe('gallery');
     expect(getActiveChapter(0.96).id).toBe('finale');
     expect(getChapterOpacity(0, CHAPTERS[0]!)).toBe(1);
     expect(getChapterOpacity(1, CHAPTERS[CHAPTERS.length - 1]!)).toBe(1);
@@ -112,13 +112,13 @@ describe('camera rail math', () => {
     }
   });
 
-  it('uses quaternion slerp and widens FOV 46->72 (<=75) during the Stop 07 Night Sky finale', () => {
-    const start = sampleRailPose(0.88, 16 / 9);
-    const eave = sampleRailPose(0.88 + 0.12 * 0.3, 16 / 9);
+  it('uses quaternion slerp and widens FOV 48->60 (<=62) during the Act 5 Night Sky finale', () => {
+    const start = sampleRailPose(0.86, 16 / 9);
+    const eave = sampleRailPose(0.86 + 0.14 * 0.3, 16 / 9);
     const end = sampleRailPose(1.0, 16 / 9);
-    expect(start.fov).toBeCloseTo(46, 1);
-    expect(eave.fov).toBeCloseTo(46, 1);
-    expect(end.fov).toBeCloseTo(72, 1);
+    expect(start.fov).toBeCloseTo(48, 1);
+    expect(eave.fov).toBeGreaterThanOrEqual(48);
+    expect(end.fov).toBeCloseTo(60, 1);
     expect(start.quaternion).toBeDefined();
     expect(end.quaternion).toBeDefined();
     const qLen = Math.hypot(end.quaternion!.x, end.quaternion!.y, end.quaternion!.z, end.quaternion!.w);
@@ -148,15 +148,15 @@ describe('camera rail math', () => {
   });
 
   it('pulses bloom at window push-in, cuts cleanly, and returns to exterior for the porch finale', () => {
-    expect(computeBlendPulse(0.29)).toBeGreaterThan(computeBlendPulse(0.15));
-    expect(computeCutPulse(0.6)).toBeGreaterThan(computeCutPulse(0.55));
-    expect(computeCutPulse(0.74)).toBeGreaterThan(computeCutPulse(0.67));
+    expect(computeBlendPulse(0.38)).toBeGreaterThan(computeBlendPulse(0.2));
+    expect(computeCutPulse(0.68)).toBeGreaterThan(computeCutPulse(0.6));
+    expect(computeCutPulse(0.8)).toBeGreaterThan(computeCutPulse(0.74));
     expect(getZoneForProgress(0.1)).toBe('exterior');
-    expect(getZoneForProgress(0.37)).toBe('interior');
+    expect(getZoneForProgress(0.38)).toBe('interior');
     expect(getZoneForProgress(0.855)).toBe('interior');
     expect(getZoneForProgress(0.96)).toBe('exterior');
-    const telemetry = computeAxisReadout(0.67);
-    expect(telemetry.axisCode).toBe('WEST');
+    const telemetry = computeAxisReadout(0.74);
+    expect(telemetry.axisCode).toBe('ACT 4');
     expect(telemetry.elevationM).toBeGreaterThan(1.4);
     expect(dampScalar(0, 10, 10, 0.016)).toBeGreaterThan(0);
     expect(dampScalar(0, 10, 10, 0.016)).toBeLessThan(10);

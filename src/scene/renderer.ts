@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  AgXToneMapping,
   DirectionalLight,
   EquirectangularReflectionMapping,
   FogExp2,
@@ -86,8 +87,9 @@ export function createSceneRenderer(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12 * activeQuality.exposureBoost;
+  renderer.toneMapping = activeQuality.useComposer ? ACESFilmicToneMapping : AgXToneMapping;
+  renderer.toneMappingExposure =
+    (activeQuality.useComposer ? 1.12 : 1.04) * activeQuality.exposureBoost;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
@@ -254,20 +256,8 @@ export function createSceneRenderer(
 
   const syncAoConfigForZone = () => {
     if (!composerHandle) return;
-    if (activeZone === 'interior') {
-      // Interior uses Cycles-baked 2K GI + desk contact shadows -> bypass N8AO for pure lighting & huge FPS win!
-      composerHandle.setN8aoEnabled(false);
-    } else {
-      // Restore wider outdoor clearing AO (stable denoised)
-      composerHandle.setN8aoEnabled(activeQuality.useN8ao);
-      composerHandle.n8aoPass.configuration.aoRadius = 1.5;
-      composerHandle.n8aoPass.configuration.distanceFalloff = 1.0;
-      composerHandle.n8aoPass.configuration.intensity = 1.65;
-      composerHandle.n8aoPass.configuration.halfRes = true;
-      composerHandle.n8aoPass.configuration.aoSamples = 16;
-      composerHandle.n8aoPass.configuration.denoiseSamples = 8;
-      composerHandle.n8aoPass.configuration.denoiseRadius = 12;
-    }
+    // Keep N8AO disabled across ALL tiers and zones for crisp, zero-shimmer 60-120 FPS performance.
+    composerHandle.setN8aoEnabled(false);
   };
 
   const applyTextureAnisotropy = (maxAniso: number) => {
@@ -325,10 +315,11 @@ export function createSceneRenderer(
     const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
     renderer.setPixelRatio(dpr);
     renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), false);
+    renderer.toneMapping = cfg.useComposer ? ACESFilmicToneMapping : AgXToneMapping;
 
     if (cfg.useComposer) {
       const ch = ensureComposer();
-      ch.setN8aoEnabled(activeZone === 'exterior' && cfg.useN8ao);
+      ch.setN8aoEnabled(false);
       ch.setBloomEnabled(enableBloom && cfg.useBloom);
       syncAoConfigForZone();
       ch.resize(window.innerWidth, window.innerHeight);
@@ -383,7 +374,11 @@ export function createSceneRenderer(
         scene.environmentIntensity = Math.min(0.32, MOOD_PRESETS[activeEnvId].envIntensity * 0.4) * envIntensityScale;
       }
       renderer.toneMappingExposure =
-        Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
+        (activeQuality.useComposer
+          ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
+          : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
+        exposureScale *
+        activeQuality.exposureBoost;
       if (enableBloom && composerHandle && activeQuality.useBloom) {
         composerHandle.bloomPass.strength = 0.22;
       }
@@ -409,7 +404,12 @@ export function createSceneRenderer(
       scene.environmentIntensity = MOOD_PRESETS[activeEnvId].envIntensity * envIntensityScale;
     }
 
-    renderer.toneMappingExposure = Math.max(1.08, Math.min(1.15, mood.exposure * 1.06)) * exposureScale * activeQuality.exposureBoost;
+    renderer.toneMappingExposure =
+      (activeQuality.useComposer
+        ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
+        : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
+      exposureScale *
+      activeQuality.exposureBoost;
     if (enableBloom && composerHandle && activeQuality.useBloom) {
       composerHandle.bloomPass.strength = 0.22;
     }

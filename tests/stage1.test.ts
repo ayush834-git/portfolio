@@ -288,7 +288,7 @@ import {
 import { computeWallFocusPose, sampleRailPose } from '../src/scene/cameraMath.ts';
 
 describe('qualityTier engine & portrait camera framing', () => {
-  it('classifies weak GPUs, low memory, software WebGL, and reduced motion as lite', () => {
+  it('classifies weak GPUs, low memory, software WebGL, and reduced motion as low', () => {
     expect(
       detectInitialQualityTier({
         prefersReducedMotion: true,
@@ -299,7 +299,7 @@ describe('qualityTier engine & portrait camera framing', () => {
         devicePixelRatio: 1,
         viewportWidth: 1920,
       })
-    ).toBe('lite');
+    ).toBe('low');
     expect(
       detectInitialQualityTier({
         prefersReducedMotion: false,
@@ -310,7 +310,7 @@ describe('qualityTier engine & portrait camera framing', () => {
         devicePixelRatio: 1,
         viewportWidth: 1440,
       })
-    ).toBe('lite');
+    ).toBe('low');
     expect(
       detectInitialQualityTier({
         prefersReducedMotion: false,
@@ -321,7 +321,7 @@ describe('qualityTier engine & portrait camera framing', () => {
         devicePixelRatio: 1,
         viewportWidth: 1440,
       })
-    ).toBe('lite');
+    ).toBe('low');
     expect(
       detectInitialQualityTier({
         prefersReducedMotion: false,
@@ -342,13 +342,13 @@ describe('qualityTier engine & portrait camera framing', () => {
         devicePixelRatio: 3,
         viewportWidth: 390,
       })
-    ).toBe('balanced');
+    ).toBe('medium');
   });
 
-  it('enforces per-tier budgets and caps lite mobile dpr at 0.9 when physical width > 1080', () => {
+  it('enforces per-tier budgets and caps low mobile dpr at 0.9 when physical width > 1080', () => {
     const high = getQualityTierConfig('high');
-    const bal = getQualityTierConfig('balanced', { isCoarsePointer: false });
-    const liteMobile = getQualityTierConfig('lite', {
+    const med = getQualityTierConfig('medium', { isCoarsePointer: false });
+    const lowMobile = getQualityTierConfig('low', {
       isCoarsePointer: true,
       viewportWidth: 390,
       devicePixelRatio: 3,
@@ -356,50 +356,64 @@ describe('qualityTier engine & portrait camera framing', () => {
     expect(high.useN8ao).toBe(false);
     expect(high.shadowMapSize).toBe(2048);
     expect(high.starCount).toBe(5500);
-    expect(bal.useN8ao).toBe(false);
-    expect(bal.shadowMapSize).toBe(1024);
-    expect(bal.starCount).toBe(3000);
-    expect(liteMobile.useComposer).toBe(false);
-    expect(liteMobile.shadowMapEnabled).toBe(false);
-    expect(liteMobile.useContactShadows).toBe(true);
-    expect(liteMobile.maxDpr).toBe(0.9);
-    expect(liteMobile.starCount).toBe(1500);
-    expect(liteMobile.maxAnisotropy).toBe(1);
-    expect(stepDownTier('high')).toBe('balanced');
-    expect(stepDownTier('balanced')).toBe('lite');
-    expect(stepDownTier('lite')).toBeNull();
-    expect(parseQualityParam('LITE')).toBe('lite');
+    expect(med.useComposer).toBe(false);
+    expect(med.useN8ao).toBe(false);
+    expect(med.useBloom).toBe(false);
+    expect(med.maxDpr).toBe(1.0);
+    expect(med.shadowMapSize).toBe(1024);
+    expect(med.starCount).toBe(3000);
+    expect(lowMobile.useComposer).toBe(false);
+    expect(lowMobile.useN8ao).toBe(false);
+    expect(lowMobile.shadowMapEnabled).toBe(false);
+    expect(lowMobile.useContactShadows).toBe(true);
+    expect(lowMobile.maxDpr).toBe(0.9);
+    expect(lowMobile.starCount).toBe(1500);
+    expect(lowMobile.maxAnisotropy).toBe(1);
+    expect(stepDownTier('high')).toBe('medium');
+    expect(stepDownTier('medium')).toBe('low');
+    expect(stepDownTier('low')).toBeNull();
+    expect(parseQualityParam('LITE')).toBe('low');
+    expect(parseQualityParam('BALANCED')).toBe('medium');
+    expect(parseQualityParam('medium')).toBe('medium');
     expect(parseQualityParam('invalid')).toBeNull();
   });
 
-  it('steps down only after warmup + 2 consecutive 2s windows below 32 FPS', () => {
-    const wd = new QualityWatchdog({ warmupSec: 2.5, windowSec: 2.0, thresholdFps: 32, requiredWindows: 2 });
-    // Warmup frames at low FPS should not trigger
-    for (let i = 0; i < 60; i++) expect(wd.tick(0.05, true)).toBe(false);
-    // Window 1 low (~20 fps) -> not yet (only 1 consecutive window)
-    let triggered = false;
-    for (let i = 0; i < 42; i++) {
-      if (wd.tick(0.05, true)) triggered = true;
-    }
-    expect(triggered).toBe(false);
+  it('steps down only after 6s cooldown + rolling 60 frames below 30 FPS and suggests 2D once below 26 FPS for 4s', () => {
+    const wd = new QualityWatchdog({
+      sampleSize: 60,
+      cooldownSec: 6.0,
+      downgradeFps: 30,
+      suggest2dFps: 26,
+      suggest2dHoldSec: 4.0,
+    });
+    // Cooldown frames at 20 FPS must NOT downgrade immediately
+    for (let i = 0; i < 60; i++) expect(wd.tick(0.05, true, 'high')).toBeNull();
     // Hidden tab frames ignored
-    expect(wd.tick(0.1, false)).toBe(false);
+    expect(wd.tick(0.1, false, 'high')).toBeNull();
     // Tab-switch spike ignored
-    expect(wd.tick(1.5, true)).toBe(false);
-    // Window 2 low (~20 fps) -> triggers downgrade
-    for (let i = 0; i < 42; i++) {
-      if (wd.tick(0.05, true)) triggered = true;
+    expect(wd.tick(1.5, true, 'high')).toBeNull();
+    // Finish remaining 3s cooldown at 20 FPS -> triggers downgrade (high -> medium)
+    let downgraded = false;
+    for (let i = 0; i < 65; i++) {
+      if (wd.tick(0.05, true, 'high') === 'downgrade') downgraded = true;
     }
-    expect(triggered).toBe(true);
+    expect(downgraded).toBe(true);
+
+    // On medium, sustained ~20 FPS for >4s suggests Fast 2D View exactly once
+    let suggestCount = 0;
+    for (let i = 0; i < 110; i++) {
+      if (wd.tick(0.05, true, 'medium') === 'suggest-2d') suggestCount += 1;
+    }
+    expect(suggestCount).toBe(1);
   });
 
-  it('frames portrait mobile stops wider with <= 78 FOV finale and wall focus poses', () => {
+  it('frames portrait mobile stops wider with <= 72 FOV finale and wall focus poses', () => {
     const d01 = sampleRailPose(0.05, 16 / 9);
     const m01 = sampleRailPose(0.05, 390 / 844);
     expect(m01.fov).toBeGreaterThanOrEqual(d01.fov + 9);
     expect(m01.target.y).toBeLessThan(d01.target.y);
     const mSky = sampleRailPose(1.0, 390 / 844);
-    expect(mSky.fov).toBeLessThanOrEqual(78);
+    expect(mSky.fov).toBeLessThanOrEqual(72);
     const craft0 = computeWallFocusPose('craft', 0, 390 / 844);
     const craft3 = computeWallFocusPose('craft', 3, 390 / 844);
     expect(craft0.target.x).toBeLessThan(craft3.target.x);
@@ -502,8 +516,8 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
 });
 
 describe('Porch clearance & calm pacing', () => {
-  it('routes II Porch through the open doorway clear of the right porch post (x=+0.54) and door jambs', () => {
-    for (let t = 0.14; t < 0.29; t += 0.005) {
+  it('routes II Porch (0.22..0.38) through the open doorway clear of the right porch post (x=+0.54) and door jambs', () => {
+    for (let t = 0.22; t < 0.38; t += 0.005) {
       const p = sampleRailPose(t, 16 / 9).position;
       // Right porch post face is x=+0.54 at z∈[3.87,4.09]; maintain >= 0.35m horizontal clearance
       expect(p.x).toBeLessThan(0.19);

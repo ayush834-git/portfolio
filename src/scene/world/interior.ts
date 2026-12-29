@@ -91,7 +91,7 @@ export interface InteriorRig {
   dispose: () => void;
 }
 
-async function createMeshoptLoader(): Promise<GLTFLoader> {
+async function createMeshoptLoader(): Promise<{ loader: GLTFLoader; draco: DRACOLoader }> {
   const { GLTFLoader: Loader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const loader = new Loader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -100,7 +100,7 @@ async function createMeshoptLoader(): Promise<GLTFLoader> {
   draco.setDecoderConfig({ type: 'wasm' });
   draco.setWorkerLimit(2);
   loader.setDRACOLoader(draco);
-  return loader;
+  return { loader, draco };
 }
 
 async function loadProp(url: string, loader: GLTFLoader, retries = 1): Promise<Group | null> {
@@ -1735,6 +1735,7 @@ export function buildInterior(
   disposableMaterials.push(candleFlameMat);
   const candleFlameMeshes: Mesh[] = [];
   const candleFlamesGroup = new Group();
+  candleFlamesGroup.name = 'candleFlamesGroup';
   candleFlamesGroup.visible = false;
   group.add(candleFlamesGroup);
 
@@ -1827,7 +1828,8 @@ export function buildInterior(
 
   // ── 9. Async Stage-2 Load of Cycles-Baked Desk, UV1 Lightmapped Room Shell, Props & Gallery Art ──
   const loadInteriorProps = async () => {
-    const loader = await createMeshoptLoader();
+    const { loader, draco } = await createMeshoptLoader();
+    try {
     const [
       deskBakedGlb,
       bakedDeskTex,
@@ -2267,6 +2269,7 @@ export function buildInterior(
     }
 
     // Articulated procedural vintage brass-horn gramophone (~3k tris) — hero interactive music prop!
+    phonograph.group.name = 'phonographGroup';
     phonograph.group.position.set(-4.04, cabinetTopY - 0.015, 1.68);
     phonograph.group.rotation.y = Math.PI * 0.42;
     group.add(phonograph.group);
@@ -2357,6 +2360,10 @@ export function buildInterior(
       });
     }
     await Promise.all(galleryLoads);
+    } finally {
+      // Terminate Draco WASM worker pool immediately once all Stage-2 GLBs finish parsing.
+      draco.dispose();
+    }
   };
 
   // Stage 1: only shared PBR cache (zero blocking interior GLB downloads during trailhead boot!)
@@ -2382,7 +2389,7 @@ export function buildInterior(
   const steamLifeAttr = steamGeo.attributes.aLife as BufferAttribute;
   const motePosAttr = moteGeo.attributes.position as BufferAttribute;
   let allowVolumetrics = true;
-  let isLiteTier = false;
+  let isLowTier = false;
   let isHighTier = true;
   const isCoarseMobile =
     typeof window !== 'undefined' &&
@@ -2391,15 +2398,15 @@ export function buildInterior(
   const setQuality = (cfg: QualityTierConfig) => {
     contactShadowGroup.visible = cfg.useContactShadows;
     allowVolumetrics = cfg.enableVolumetrics;
-    isLiteTier = cfg.tier === 'lite';
+    isLowTier = cfg.tier === 'low';
     isHighTier = cfg.tier === 'high';
     motePoints.visible = cfg.enableVolumetrics;
-    const fCount = cfg.tier === 'lite' ? 14 : cfg.tier === 'balanced' ? 18 : fbFlameCount;
-    const sCount = cfg.tier === 'lite' ? 6 : cfg.tier === 'balanced' ? 12 : fbSparkCount;
+    const fCount = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 18 : fbFlameCount;
+    const sCount = cfg.tier === 'low' ? 6 : cfg.tier === 'medium' ? 12 : fbSparkCount;
     fbFlameGeo.setDrawRange(0, fCount);
     fbSparkGeo.setDrawRange(0, sCount);
     for (const gm of windowGlassMeshes) {
-      gm.material = isLiteTier ? glassLiteMat : glassPaneMat;
+      gm.material = isLowTier ? glassLiteMat : glassPaneMat;
     }
     const targetAniso = Math.min(cfg.maxAnisotropy, 16);
     for (const ct of [...craftTextures, ...rugTextures]) {
@@ -2531,12 +2538,24 @@ export function buildInterior(
     }
   };
 
+  const disposeTextureSafe = (t: Texture) => {
+    const bmp = (t.source as { data?: unknown } | undefined)?.data as { close?: () => void } | undefined;
+    if (bmp && typeof bmp.close === 'function') {
+      try {
+        bmp.close();
+      } catch {
+        // Ignore already-closed ImageBitmap
+      }
+    }
+    t.dispose();
+  };
+
   const dispose = () => {
     group.traverse((obj) => {
       const m = obj as Mesh;
       if (m.geometry) m.geometry.dispose();
     });
-    for (const t of disposableTextures) t.dispose();
+    for (const t of disposableTextures) disposeTextureSafe(t);
     for (const m of disposableMaterials) m.dispose();
     floorPbr.dispose();
     wallPbr.dispose();

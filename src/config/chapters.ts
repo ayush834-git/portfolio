@@ -17,21 +17,27 @@ export interface ChapterDefinition {
   axisCode: string;
   axisLabel: string;
   zone: ChapterZone;
-  /** Scroll range in [0, 1], contiguous across all 7 stops */
+  /** Scroll range in [0, 1], aligned with the 5-Act weighted camera choreography */
   range: readonly [number, number];
   /** Target scroll stop for nav dot clicks */
   anchor: number;
   align: 'left' | 'right' | 'center';
 }
 
-export const DOOR_THRESHOLD_OPEN_START = 0.22;
-export const WINDOW_SWAP_T = 0.29;
+// 5-Act Weighted Scroll Allocation:
+//   Act 1 — Clearing Approach:   0.00 -> 0.22 (22%)
+//   Act 2 — Porch Threshold:     0.22 -> 0.38 (16%, brisk doorway arc)
+//   Act 3 — Maker's Desk (Work + Desk): 0.38 -> 0.68 (30%, generous linger)
+//   Act 4 — Hearth (+ Gallery):  0.68 -> 0.86 (18%)
+//   Act 5 — Night Sky Crane-Up:  0.86 -> 1.00 (14%)
+export const DOOR_THRESHOLD_OPEN_START = 0.24;
+export const WINDOW_SWAP_T = 0.38;
 export const DOOR_SWAP_T = WINDOW_SWAP_T;
-export const DOOR_THRESHOLD_OPEN_END = 0.29;
-export const DESK_CUT_T = 0.485;
-export const HEARTH_CUT_T = 0.6;
-export const GALLERY_CUT_T = 0.74;
-export const FINALE_SWAP_T = 0.88;
+export const DOOR_THRESHOLD_OPEN_END = 0.38;
+export const DESK_CUT_T = 0.49;
+export const HEARTH_CUT_T = 0.68;
+export const GALLERY_CUT_T = 0.8;
+export const FINALE_SWAP_T = 0.86;
 
 export const CHAPTERS: readonly ChapterDefinition[] = [
   {
@@ -39,10 +45,10 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'I',
     title: 'Approach',
     navLabel: 'Home',
-    axisCode: 'Z-AXIS',
-    axisLabel: 'EXT · TRAIL APPROACH',
+    axisCode: 'ACT 1',
+    axisLabel: 'EXT · CLEARING APPROACH',
     zone: 'exterior',
-    range: [0.0, 0.14],
+    range: [0.0, 0.22],
     anchor: 0.0,
     align: 'left',
   },
@@ -51,11 +57,11 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'II',
     title: 'Porch',
     navLabel: 'Contact',
-    axisCode: 'PORCH',
-    axisLabel: 'EXT · NAMEPLATE & WINDOW',
+    axisCode: 'ACT 2',
+    axisLabel: 'EXT · PORCH THRESHOLD',
     zone: 'exterior',
-    range: [0.14, 0.29],
-    anchor: 0.22,
+    range: [0.22, 0.38],
+    anchor: 0.29,
     align: 'left',
   },
   {
@@ -63,11 +69,11 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'III',
     title: 'Work',
     navLabel: 'Work',
-    axisCode: 'NORTH',
+    axisCode: 'ACT 3',
     axisLabel: 'INT · CRAFT WALL',
     zone: 'interior',
-    range: [0.29, 0.44],
-    anchor: 0.37,
+    range: [0.38, 0.49],
+    anchor: 0.435,
     align: 'left',
   },
   {
@@ -75,11 +81,11 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'IV',
     title: 'Desk',
     navLabel: 'Desk',
-    axisCode: 'EAST',
-    axisLabel: 'INT · MACRO STUDY DESK',
+    axisCode: 'ACT 3',
+    axisLabel: 'INT · MAKERS DESK',
     zone: 'interior',
-    range: [0.44, 0.6],
-    anchor: 0.55,
+    range: [0.49, 0.68],
+    anchor: 0.585,
     align: 'left',
   },
   {
@@ -87,11 +93,11 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'V',
     title: 'Process',
     navLabel: 'Process',
-    axisCode: 'WEST',
+    axisCode: 'ACT 4',
     axisLabel: 'INT · HEARTH LOUNGE',
     zone: 'interior',
-    range: [0.6, 0.74],
-    anchor: 0.67,
+    range: [0.68, 0.8],
+    anchor: 0.74,
     align: 'right',
   },
   {
@@ -99,11 +105,11 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'VI',
     title: 'Gallery',
     navLabel: 'Gallery',
-    axisCode: 'SOUTH',
+    axisCode: 'ACT 4',
     axisLabel: 'INT · GALLERY WALL',
     zone: 'interior',
-    range: [0.74, 0.88],
-    anchor: 0.855,
+    range: [0.8, 0.86],
+    anchor: 0.83,
     align: 'right',
   },
   {
@@ -111,10 +117,10 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     roman: 'VII',
     title: 'Night Sky',
     navLabel: 'Sky',
-    axisCode: 'PORCH',
-    axisLabel: 'EXT · PORCH CHAIR FINALE',
+    axisCode: 'ACT 5',
+    axisLabel: 'EXT · NIGHT SKY FINALE',
     zone: 'exterior',
-    range: [0.88, 1.0],
+    range: [0.86, 1.0],
     anchor: 0.96,
     align: 'left',
   },
@@ -133,7 +139,7 @@ export function getActiveChapter(progress: number): ChapterDefinition {
 }
 
 /** Smooth 0->1->0 visibility envelope for a chapter's DOM panel */
-export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.026): number {
+export function getChapterOpacity(progress: number, chapter: ChapterDefinition, feather = 0.024): number {
   const [start, end] = chapter.range;
   const t = Math.max(0, Math.min(1, progress));
 

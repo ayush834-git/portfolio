@@ -20,6 +20,7 @@ import {
   type AxisTelemetry,
   type CameraPose,
 } from './cameraMath.ts';
+import { getExpDampAlpha } from './cameraRig.ts';
 import { ExploreController, type CameraMode, type ExploreZone } from './controls/exploreController.ts';
 import {
   DEFAULT_MOOD_PRESET_ID,
@@ -78,16 +79,19 @@ export interface ExperienceController {
   toggleZone: () => void;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
+  setPaused: (paused: boolean) => void;
   destroy: () => void;
 }
 
 export interface ExperienceCallbacks {
+  initialTier?: QualityTier;
   onInteract?: (payload: InteractablePayload) => void;
   onHoverProp?: (microLabel: string | null) => void;
   onZoneChange?: (zone: ExploreZone) => void;
   onExploreModeChange?: (exploring: boolean) => void;
   onExploreDragChange?: (dragging: boolean) => void;
   onQualityDowngrade?: (tier: QualityTier) => void;
+  onSuggest2D?: () => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
   getPlaybackState?: () => PhonographPlaybackState;
@@ -114,7 +118,7 @@ export function createCabinExperience(
   Cache.enabled = true;
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const qualityController = new QualityController();
+  const qualityController = new QualityController(cb.initialTier);
   let activeQualityConfig: QualityTierConfig = qualityController.getConfig();
 
   onLoadProgress(10, 'INIT · WEBGL2 & ACES FILMIC PIPELINE');
@@ -281,6 +285,24 @@ export function createCabinExperience(
   const yieldRaf = (): Promise<void> =>
     new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
+  const DYNAMIC_NAME_RE = /pivot|flame|spark|smoke|steam|mote|firefly|cloud|star|meteor|phonograph|door|lantern|candle|moon|sun|hit/i;
+
+  const freezeStaticMatrices = (root: Object3D, skipDynamic = false) => {
+    if (skipDynamic || root === camera) return;
+    const isDynamicNode =
+      DYNAMIC_NAME_RE.test(root.name) ||
+      Boolean((root as { isPoints?: boolean }).isPoints) ||
+      Boolean((root as { isSprite?: boolean }).isSprite);
+    const nextSkip = isDynamicNode;
+    if (!nextSkip) {
+      root.updateMatrix();
+      root.matrixAutoUpdate = false;
+    }
+    for (const child of root.children) {
+      freezeStaticMatrices(child, nextSkip);
+    }
+  };
+
   /** Forces one hidden draw with frustumCulled=false so off-screen meshes never hitch on the first scroll. */
   const warmUp = (root: Object3D, draw: () => void) => {
     const saved: Array<{ obj: Object3D; culled: boolean }> = [];
@@ -321,6 +343,7 @@ export function createCabinExperience(
       if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
         interior.captureReflectionProbe(renderer, scene);
       }
+      freezeStaticMatrices(interiorGroup);
       warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(128, 128));
       stage2Ready = true;
     } finally {
@@ -456,7 +479,7 @@ export function createCabinExperience(
     if (exploreController.isExploring()) {
       applyZone(currentZone === 'exterior' ? 'interior' : 'exterior', true);
     } else {
-      scrollToProgress(currentZone === 'exterior' ? 0.37 : 0.0);
+      scrollToProgress(currentZone === 'exterior' ? 0.435 : 0.0);
     }
   };
 
@@ -684,6 +707,7 @@ export function createCabinExperience(
   let elapsed = 0;
   let lastTime = performance.now() / 1000;
   let manualOverride = false;
+  let paused = false;
   let destroyed = false;
   let tickerAttached = false;
   let lastBlendVeil = '';
@@ -715,7 +739,7 @@ export function createCabinExperience(
   };
 
   const tickerFn = (timeSec: number) => {
-    if (destroyed) return;
+    if (destroyed || paused || document.hidden) return;
     const dt = Math.min(0.05, Math.max(0.001, timeSec - lastTime));
     lastTime = timeSec;
     elapsed += dt;
@@ -723,7 +747,10 @@ export function createCabinExperience(
     const instFps = 1 / dt;
     smoothedFps = smoothedFps * 0.92 + instFps * 0.08;
     if (assetsBooted) {
-      qualityController.recordFrame(dt);
+      const qAction = qualityController.recordFrame(dt);
+      if (qAction === 'suggest-2d') {
+        cb.onSuggest2D?.();
+      }
     }
 
     // Stage 2 trickle GPU upload: 1 texture every 2 frames (or 1/frame near doorway so mobile never freezes!)
@@ -776,19 +803,22 @@ export function createCabinExperience(
       };
     } else {
       lenis?.raf(timeSec * 1000);
-      const dampFactor = prefersReducedMotion ? 16 : 7.5;
+      const dampAlpha12 = getExpDampAlpha(dt, prefersReducedMotion ? 18 : 12);
+      const dampFactor = prefersReducedMotion ? 16 : 12;
       if (!manualOverride) {
         currentProgress = snapDamp(currentProgress, targetProgress, dampFactor, dt, 1e-4);
       }
-      smoothMouseX = snapDamp(smoothMouseX, prefersReducedMotion ? 0 : mouseX, 4.0, dt, 1e-4);
-      smoothMouseY = snapDamp(smoothMouseY, prefersReducedMotion ? 0 : mouseY, 4.0, dt, 1e-4);
+      const clampedMouseX = Math.max(-1, Math.min(1, prefersReducedMotion ? 0 : mouseX));
+      const clampedMouseY = Math.max(-1, Math.min(1, prefersReducedMotion ? 0 : mouseY));
+      smoothMouseX = Math.abs(clampedMouseX - smoothMouseX) < 1e-4 ? clampedMouseX : smoothMouseX + (clampedMouseX - smoothMouseX) * dampAlpha12;
+      smoothMouseY = Math.abs(clampedMouseY - smoothMouseY) < 1e-4 ? clampedMouseY : smoothMouseY + (clampedMouseY - smoothMouseY) * dampAlpha12;
       scrollVelocity = snapDamp(scrollVelocity, 0, 8.0, dt, 1e-4);
 
       // Clear wall-frame mobile focus automatically if scrolled off that chapter
       if (focusedWall) {
         const expectedZone: ExploreZone = 'interior';
         const onWall =
-          (focusedWall.wall === 'craft' && currentProgress >= WINDOW_SWAP_T && currentProgress < 0.44) ||
+          (focusedWall.wall === 'craft' && currentProgress >= WINDOW_SWAP_T && currentProgress < DESK_CUT_T) ||
           (focusedWall.wall === 'gallery' && currentProgress >= GALLERY_CUT_T && currentProgress < FINALE_SWAP_T);
         if (!onWall || currentZone !== expectedZone) {
           focusedWall = null;
@@ -801,9 +831,9 @@ export function createCabinExperience(
         scheduleStage2Warmup();
       }
 
-      // Physical exterior door swing & seamless zone swap at doorway (0.29) and finale (0.88).
+      // Physical exterior door swing & seamless zone swap at doorway (0.38) and finale (0.86).
       // Hold exterior smoothly at doorway threshold while Stage 2 finishes trickling + compileAsync
-      // so mobile never renders uncompiled interior meshes synchronously (zero 11s doorway freeze!).
+      // so mobile never renders uncompiled interior meshes synchronously (zero doorway freeze!).
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
       const desiredZone: ExploreZone = getZoneForProgress(currentProgress);
       const holdingAtDoorway = desiredZone === 'interior' && !stage2Ready;
@@ -812,7 +842,7 @@ export function createCabinExperience(
         if (currentZone !== 'exterior') {
           applyZone('exterior', false);
         }
-        pose = sampleRailPose(0.289, aspect);
+        pose = sampleRailPose(WINDOW_SWAP_T - 0.002, aspect);
       } else if (desiredZone !== currentZone) {
         applyZone(desiredZone, false);
       }
@@ -904,12 +934,16 @@ export function createCabinExperience(
               ? 0.03
               : 0.07
             : 0.12;
-        // Zero idle sine-wave breathing sway in Scroll Mode so borders & edges stay rock-solid.
+        const isDeskMacro = isMacroOrFinale && currentProgress < HEARTH_CUT_T;
+        const breathAmp = prefersReducedMotion ? 0 : isDeskMacro ? 0.004 : 0.012;
+        const breathX = breathAmp * Math.sin(elapsed * 0.55);
+        const breathY = breathAmp * Math.sin(elapsed * 0.41 + 1.2);
+        // Apply clamped [-1, 1] cursor parallax & gentle breathing strictly to lookTarget before lookAt()
         const px = pose.position.x + smoothMouseX * microX;
         const py = pose.position.y - smoothMouseY * microY;
         const pz = pose.position.z;
-        const tx = pose.target.x + smoothMouseX * (microX * 0.6);
-        const ty = pose.target.y - smoothMouseY * (microY * 0.6);
+        const tx = pose.target.x + smoothMouseX * (microX * 0.6) + breathX;
+        const ty = pose.target.y - smoothMouseY * (microY * 0.6) + breathY;
         const tz = pose.target.z;
         const roll = !prefersReducedMotion && Math.abs(pose.rollDeg) > 0.01 ? pose.rollDeg : 0;
         const changed =
@@ -945,13 +979,11 @@ export function createCabinExperience(
 
       const velocityKick =
         prefersReducedMotion || pose.isFinale ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
-      const maxFov = pose.isFinale && aspect < 0.85 ? 78 : 75;
+      const maxFov = pose.isFinale && aspect < 0.85 ? 72 : 75;
       const nextFov = Math.min(maxFov, pose.fov + velocityKick);
-      if (Math.abs(camera.fov - nextFov) > 0.001) {
-        camera.fov = snapDamp(camera.fov, nextFov, pose.isFinale ? 10.0 : 9.0, dt, 1e-3);
+      if (Math.abs(nextFov - camera.fov) > 0.01) {
+        camera.fov = snapDamp(camera.fov, nextFov, pose.isFinale ? 10.0 : 12.0, dt, 1e-2);
         camera.updateProjectionMatrix();
-      } else if (camera.fov !== nextFov) {
-        camera.fov = nextFov;
       }
     }
 
@@ -1095,6 +1127,8 @@ export function createCabinExperience(
     await sceneRenderer.precompile(atmosphere.skyGroup, scene, activeQualityConfig.useComposer);
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
+    freezeStaticMatrices(exteriorGroup);
+    freezeStaticMatrices(atmosphere.skyGroup);
     warmUp(exteriorGroup, () => sceneRenderer.render(0.016));
 
     lastTime = performance.now() / 1000;
@@ -1202,7 +1236,7 @@ export function createCabinExperience(
     } else {
       camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
     }
-    camera.fov = Math.min(aspect < 0.85 && pose.isFinale ? 78 : 75, pose.fov);
+    camera.fov = Math.min(aspect < 0.85 && pose.isFinale ? 72 : 75, pose.fov);
     camera.updateProjectionMatrix();
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
@@ -1281,6 +1315,15 @@ export function createCabinExperience(
     toggleZone,
     toggleExploreMode: () => exploreController.toggleMode(),
     getExploreMode: () => exploreController.getMode(),
+    setPaused: (nextPaused: boolean) => {
+      paused = nextPaused;
+      if (nextPaused) {
+        lenis?.stop();
+      } else {
+        lastTime = performance.now() / 1000;
+        if (!exploreController.isExploring()) lenis?.start();
+      }
+    },
     destroy,
   };
 }

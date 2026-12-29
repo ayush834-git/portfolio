@@ -448,9 +448,9 @@ export function buildBonfire(
   let smokeDrawCount = SMOKE_COUNT;
 
   const setQuality = (cfg: QualityTierConfig) => {
-    const fCount = cfg.tier === 'lite' ? 14 : cfg.tier === 'balanced' ? 16 : FLAME_COUNT;
-    const sCount = cfg.tier === 'lite' ? 8 : Math.max(8, Math.round(SPARK_COUNT * cfg.particleRatio));
-    smokeDrawCount = cfg.tier === 'lite' ? 0 : Math.max(4, Math.round(SMOKE_COUNT * cfg.particleRatio));
+    const fCount = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 16 : FLAME_COUNT;
+    const sCount = cfg.tier === 'low' ? 8 : Math.max(8, Math.round(SPARK_COUNT * cfg.particleRatio));
+    smokeDrawCount = cfg.tier === 'low' ? 0 : Math.max(4, Math.round(SMOKE_COUNT * cfg.particleRatio));
     flameGeo.setDrawRange(0, fCount);
     sparkGeo.setDrawRange(0, sCount);
     smokeGeo.setDrawRange(0, smokeDrawCount);

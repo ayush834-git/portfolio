@@ -82,7 +82,7 @@ export function createCinematicComposer(
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(width, height);
 
-  // Fallback plain RenderPass used cleanly when N8AOPass is bypassed in Balanced tier.
+  // Fallback plain RenderPass used cleanly when N8AOPass is bypassed in Medium tier.
   const renderPass = new RenderPass(scene, camera);
   renderPass.enabled = false;
   composer.addPass(renderPass);

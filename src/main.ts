@@ -1,14 +1,16 @@
 import './styles/main.css';
 import { inject } from '@vercel/analytics';
 import { CabinAmbience } from './audio/cabinAmbience.ts';
+import { detectBootMode, saveViewMode } from './boot/gpuGate.ts';
 import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
-import { createCabinExperience, type ExperienceController } from './scene/experience.ts';
-import { isWebGLAvailable } from './scene/renderer.ts';
+import type { ExperienceController } from './scene/experience.ts';
+import type { QualityTier } from './scene/qualityTier.ts';
 import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
 import { CabinCursor } from './ui/Cursor.ts';
+import { FastView } from './ui/FastView.ts';
 import { Hud } from './ui/Hud.ts';
 import { PhonographPlayer } from './ui/PhonographPlayer.ts';
 import { Preloader } from './ui/Preloader.ts';
@@ -45,6 +47,15 @@ function handleResumeClick(): void {
     window.open(PORTFOLIO.owner.resumeUrl, '_blank', 'noreferrer');
   } else {
     showToast('Drop public/resume.pdf and set owner.resumeUrl to enable download');
+  }
+}
+
+function isWebGLSupportedInline(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch {
+    return false;
   }
 }
 
@@ -86,6 +97,8 @@ function setupDebugPanel(
 }
 
 function boot(): void {
+  // Synchronous < 5 ms GPU & preference gate BEFORE any Three.js / GLB import or download.
+  const decision = detectBootMode();
   const configErrors = validatePortfolioConfig(PORTFOLIO);
   if (configErrors.length > 0) {
     console.error('[portfolio] Invalid config:', configErrors);
@@ -97,13 +110,24 @@ function boot(): void {
     document.querySelector('.film-grain')?.remove();
   }
 
-  const preloader = new Preloader('Ayush Singh');
   const cursor = new CabinCursor();
   const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
   const scrollTrack = document.getElementById('scroll-track');
+  const slowFpsToast = document.getElementById('slow-fps-toast');
+  const slowFpsSwitchBtn = document.getElementById('slow-fps-switch-btn');
+  const slowFpsDismissBtn = document.getElementById('slow-fps-dismiss-btn');
 
   let experience: ExperienceController | null = null;
+  let booting3D = false;
+  let activeView: '2d' | '3d' = decision.mode;
   let updateDebug: ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null = null;
+  let hudRef: Hud | null = null;
+  let hudMounted = false;
+  let overlayRef: ChaptersOverlay | null = null;
+
+  const hideSlowToast = () => {
+    if (slowFpsToast) slowFpsToast.hidden = true;
+  };
 
   const drawer = new ProjectDrawer((locked) => {
     experience?.setScrollLocked(locked);
@@ -112,20 +136,8 @@ function boot(): void {
     experience?.setScrollLocked(locked);
   });
 
-  const navigate = (progress: number) => {
-    if (experience) {
-      experience.scrollToProgress(progress);
-    } else if (scrollTrack) {
-      const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
-      window.scrollTo({ top: progress * maxScroll, behavior: 'smooth' });
-    }
-  };
-
-  let hudRef: Hud | null = null;
   const ambience = new CabinAmbience();
   const curiosities = new Set<string>();
-
-  // Quietly check whether an optional owner-supplied /audio/cabin-ambient.mp3 exists
   void ambience.probe();
 
   const phonographPlayer = new PhonographPlayer((playing) => {
@@ -156,7 +168,6 @@ function boot(): void {
       syncSoundHud();
       return;
     }
-    // Availability still resolving: check before choosing MP3 vs YouTube sleeve
     void ambience.probe().then((exists) => {
       if (exists && ambience.playIfAvailable()) {
         syncSoundHud();
@@ -168,153 +179,232 @@ function boot(): void {
     });
   };
 
-  // Keep HUD borders rock-steady: static CSS specular border without per-mousemove style mutation
+  const navigate = (progress: number) => {
+    if (experience) {
+      experience.scrollToProgress(progress);
+    } else if (scrollTrack) {
+      const maxScroll = Math.max(1, scrollTrack.offsetHeight - window.innerHeight);
+      window.scrollTo({ top: progress * maxScroll, behavior: 'smooth' });
+    }
+  };
 
-  const hud = new Hud(PORTFOLIO, {
-    onNavigate: navigate,
-    onToggleExplore: () => experience?.toggleExploreMode(),
-    onSelectMood: (moodId) => experience?.setMoodPreset(moodId),
-    onSelectQuality: (pref) => {
-      experience?.setQualityPreference(pref);
-      const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
-      showToast(`Quality: ${label}`, 2000);
-    },
-    onToggleSound: () => {
-      if (phonographPlayer.isPlayingNow() || phonographPlayer.isOpenNow() || ambience.isActive()) {
-        ambience.pauseAndMute();
-        phonographPlayer.closeAndPause();
-        syncSoundHud();
-        showToast('Audio muted', 1800);
+  const fastView = new FastView({
+    onEnter3D: () => {
+      saveViewMode('3d');
+      fastView.hide();
+      hideSlowToast();
+      activeView = '3d';
+      if (experience) {
+        experience.setPaused(false);
+        cursor.activate();
       } else {
+        void start3D(decision.tier === 'low' ? 'medium' : decision.tier);
+      }
+    },
+    onCopyEmail: (email) => copyEmail(email),
+  });
+
+  const switchTo2D = () => {
+    activeView = '2d';
+    saveViewMode('2d');
+    hideSlowToast();
+    experience?.setPaused(true);
+    ambience.pauseAndMute();
+    phonographPlayer.closeAndPause();
+    syncSoundHud();
+    preloader.hideImmediate();
+    fastView.show();
+  };
+
+  const preloader = new Preloader('Ayush Singh', {
+    onEnter: (audioPreferred) => {
+      if (audioPreferred) {
         playRealSound();
       }
     },
-    onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
-    onOpenProject: (project) => {
-      const dummyBtn = document.createElement('button');
-      drawer.open(project, dummyBtn);
-    },
-    onOpenGallery: (item) => modal.openGallery(item, GALLERY_ITEMS),
-    onTouchMove: (dir, active) => experience?.setTouchMoveInput(dir, active),
-    onLockScroll: (locked) => experience?.setScrollLocked(locked),
+    onFast2D: () => switchTo2D(),
   });
-  hudRef = hud;
+
+  slowFpsSwitchBtn?.addEventListener('click', () => switchTo2D());
+  slowFpsDismissBtn?.addEventListener('click', () => hideSlowToast());
+
+  const ensure3DShellMounted = () => {
+    if (hudMounted) return;
+    hudMounted = true;
+    const hud = new Hud(PORTFOLIO, {
+      onNavigate: navigate,
+      onToggleExplore: () => experience?.toggleExploreMode(),
+      onSelectMood: (moodId) => experience?.setMoodPreset(moodId),
+      onSelectQuality: (pref) => {
+        experience?.setQualityPreference(pref);
+        const label = pref === 'auto' ? `Auto (${experience?.getQualityTier() ?? 'high'})` : pref;
+        showToast(`Quality: ${label}`, 2000);
+      },
+      onToggleSound: () => {
+        if (phonographPlayer.isPlayingNow() || phonographPlayer.isOpenNow() || ambience.isActive()) {
+          ambience.pauseAndMute();
+          phonographPlayer.closeAndPause();
+          syncSoundHud();
+          showToast('Audio muted', 1800);
+        } else {
+          playRealSound();
+        }
+      },
+      onSwitchTo2D: () => switchTo2D(),
+      onFocusWallFrame: (wall, index) => experience?.focusWallFrame(wall, index),
+      onOpenProject: (project) => {
+        const dummyBtn = document.createElement('button');
+        drawer.open(project, dummyBtn);
+      },
+      onOpenGallery: (item) => modal.openGallery(item, GALLERY_ITEMS),
+      onTouchMove: (dir, active) => experience?.setTouchMoveInput(dir, active),
+      onLockScroll: (locked) => experience?.setScrollLocked(locked),
+    });
+    hudRef = hud;
+
+    const overlay = new ChaptersOverlay(PORTFOLIO, {
+      onScrollTo: navigate,
+      onEnterWithSound: () => playRealSound(),
+      onOpenProject: (project, trigger) => drawer.open(project, trigger),
+      onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
+      onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
+      onOpenProcess: () => modal.openProcess(PORTFOLIO),
+      onOpenPhonograph: () => phonographPlayer.openAndPlay(),
+      onResumeClick: handleResumeClick,
+      onCopyEmail: () => copyEmail(PORTFOLIO.owner.email),
+    });
+    overlay.update(0);
+    overlayRef = overlay;
+  };
 
   const ctxOverlay = document.getElementById('context-lost-overlay');
   document.getElementById('context-lost-reload')?.addEventListener('click', () => {
     window.location.reload();
   });
-  const overlay = new ChaptersOverlay(PORTFOLIO, {
-    onScrollTo: navigate,
-    onEnterWithSound: () => playRealSound(),
-    onOpenProject: (project, trigger) => drawer.open(project, trigger),
-    onOpenContact: () => modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email)),
-    onOpenBlog: () => modal.openBlog(BLOG_ENTRIES),
-    onOpenProcess: () => modal.openProcess(PORTFOLIO),
-    onOpenPhonograph: () => phonographPlayer.openAndPlay(),
-    onResumeClick: handleResumeClick,
-    onCopyEmail: () => copyEmail(PORTFOLIO.owner.email),
-  });
-  overlay.update(0);
 
-  if (!canvas || !scrollTrack || !isWebGLAvailable()) {
-    const fallback = document.getElementById('webgl-fallback');
-    if (fallback) fallback.hidden = false;
-    document.body.dataset.themeMode = 'dark';
-    preloader.hide(() => cursor.activate());
-    window.addEventListener(
-      'scroll',
-      () => {
-        const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-        const p = Math.max(0, Math.min(1, window.scrollY / max));
-        overlay.update(p);
-      },
-      { passive: true }
-    );
+  const start3D = async (initialTier: QualityTier) => {
+    if (experience || booting3D) return;
+    booting3D = true;
+    ensure3DShellMounted();
+    preloader.show();
+
+    if (!canvas || !scrollTrack || !isWebGLSupportedInline()) {
+      booting3D = false;
+      preloader.hideImmediate();
+      const fallback = document.getElementById('webgl-fallback');
+      if (fallback) fallback.hidden = false;
+      document.body.dataset.themeMode = 'dark';
+      return;
+    }
+
+    try {
+      // Dynamic import keeps Three.js + GLTFLoader + GSAP 3D code strictly out of Fast 2D loads.
+      const { createCabinExperience } = await import('./scene/experience.ts');
+      if (activeView === '2d') {
+        booting3D = false;
+        preloader.hideImmediate();
+        return;
+      }
+
+      experience = createCabinExperience(
+        canvas,
+        scrollTrack,
+        PORTFOLIO,
+        (frame) => {
+          hudRef?.update(frame);
+          overlayRef?.update(frame.progress);
+          updateDebug?.(
+            frame.progress,
+            `${frame.zone === 'interior' ? 'INT' : 'EXT'} · ${frame.mode === 'explore' ? 'Explore' : frame.moodId}`,
+            frame.fps,
+            frame.stats.drawCalls,
+            frame.stats.triangles
+          );
+        },
+        () => {
+          if (activeView !== '3d') return;
+          preloader.markReady(() => {
+            if (activeView === '3d') cursor.activate();
+          });
+        },
+        (pct, message) => preloader.setProgress(pct, message),
+        {
+          initialTier,
+          onInteract: (payload) => {
+            if (payload.kind === 'project') {
+              const dummyBtn = document.createElement('button');
+              drawer.open(payload.project, dummyBtn);
+            } else if (payload.kind === 'blog') {
+              modal.openBlog(BLOG_ENTRIES);
+            } else if (payload.kind === 'resume') {
+              handleResumeClick();
+            } else if (payload.kind === 'gallery') {
+              modal.openGallery(payload.item, GALLERY_ITEMS);
+            } else if (payload.kind === 'contact') {
+              modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
+            } else if (payload.kind === 'phonograph') {
+              phonographPlayer.openAndPlay();
+            } else if (payload.kind === 'lantern') {
+              const bright = experience?.toggleLanternBoost() ?? false;
+              recordCuriosity('lantern', bright ? 'Porch Lantern Brightened' : 'Porch Lantern Softened');
+            } else if (payload.kind === 'fireplace') {
+              experience?.stokeFireplace();
+              recordCuriosity('fireplace', 'Stoked Hearth');
+            } else if (payload.kind === 'moon') {
+              experience?.triggerWishMeteor();
+              recordCuriosity('moon', 'Shooting Star');
+            }
+          },
+          getPlaybackState: () => phonographPlayer.getPlaybackState(),
+          onHoverProp: (label) => cursor.setPropHoverLabel(label),
+          onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
+          onExploreDragChange: (dragging) => cursor.setDragging(dragging),
+          onQualityDowngrade: (tier) => {
+            const msg =
+              tier === 'low'
+                ? 'Switched to Low mode for smoother motion'
+                : 'Switched to Medium mode for smoother motion';
+            showToast(msg, 3500);
+          },
+          onSuggest2D: () => {
+            if (activeView === '3d' && slowFpsToast) {
+              slowFpsToast.hidden = false;
+            }
+          },
+          onContextLost: () => {
+            if (ctxOverlay) ctxOverlay.hidden = false;
+          },
+          onContextRestored: () => {
+            if (ctxOverlay) ctxOverlay.hidden = true;
+            showToast('3D cabin restored', 2200);
+          },
+        }
+      );
+      updateDebug = setupDebugPanel(experience);
+    } catch (err) {
+      console.error('[scene] Failed to boot WebGL experience; switching to Fast 2D View.', err);
+      switchTo2D();
+    } finally {
+      booting3D = false;
+    }
+  };
+
+  window.addEventListener('beforeunload', () => {
+    cursor.destroy();
+    drawer.destroy();
+    modal.destroy();
+    phonographPlayer.dispose();
+    ambience.dispose();
+    experience?.destroy();
+  });
+
+  if (decision.mode === '2d') {
+    preloader.hideImmediate();
+    fastView.show();
     return;
   }
 
-  try {
-    experience = createCabinExperience(
-      canvas,
-      scrollTrack,
-      PORTFOLIO,
-      (frame) => {
-        hud.update(frame);
-        overlay.update(frame.progress);
-        updateDebug?.(
-          frame.progress,
-          `${frame.zone === 'interior' ? 'INT' : 'EXT'} · ${frame.mode === 'explore' ? 'Explore' : frame.moodId}`,
-          frame.fps,
-          frame.stats.drawCalls,
-          frame.stats.triangles
-        );
-      },
-      () => preloader.hide(() => cursor.activate()),
-      (pct, message) => preloader.setProgress(pct, message),
-      {
-        onInteract: (payload) => {
-          if (payload.kind === 'project') {
-            const dummyBtn = document.createElement('button');
-            drawer.open(payload.project, dummyBtn);
-          } else if (payload.kind === 'blog') {
-            modal.openBlog(BLOG_ENTRIES);
-          } else if (payload.kind === 'resume') {
-            handleResumeClick();
-          } else if (payload.kind === 'gallery') {
-            modal.openGallery(payload.item, GALLERY_ITEMS);
-          } else if (payload.kind === 'contact') {
-            modal.openContact(PORTFOLIO, () => copyEmail(PORTFOLIO.owner.email));
-          } else if (payload.kind === 'phonograph') {
-            phonographPlayer.openAndPlay();
-          } else if (payload.kind === 'lantern') {
-            const bright = experience?.toggleLanternBoost() ?? false;
-            recordCuriosity('lantern', bright ? 'Porch Lantern Brightened' : 'Porch Lantern Softened');
-          } else if (payload.kind === 'fireplace') {
-            experience?.stokeFireplace();
-            recordCuriosity('fireplace', 'Stoked Hearth');
-          } else if (payload.kind === 'moon') {
-            experience?.triggerWishMeteor();
-            recordCuriosity('moon', 'Shooting Star');
-          }
-        },
-        getPlaybackState: () => phonographPlayer.getPlaybackState(),
-        onHoverProp: (label) => cursor.setPropHoverLabel(label),
-        onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
-        onExploreDragChange: (dragging) => cursor.setDragging(dragging),
-        onQualityDowngrade: (tier) => {
-          const msg =
-            tier === 'lite'
-              ? 'Switched to Lite mode for smoother motion'
-              : 'Switched to Balanced mode for smoother motion';
-          showToast(msg, 3500);
-        },
-        onContextLost: () => {
-          if (ctxOverlay) ctxOverlay.hidden = false;
-        },
-        onContextRestored: () => {
-          if (ctxOverlay) ctxOverlay.hidden = true;
-          showToast('3D cabin restored', 2200);
-        },
-      }
-    );
-    updateDebug = setupDebugPanel(experience);
-
-    window.addEventListener('beforeunload', () => {
-      cursor.destroy();
-      drawer.destroy();
-      modal.destroy();
-      phonographPlayer.dispose();
-      ambience.dispose();
-      experience?.destroy();
-    });
-  } catch (err) {
-    console.error('[scene] Failed to boot WebGL experience; activating fallback.', err);
-    const fallback = document.getElementById('webgl-fallback');
-    if (fallback) fallback.hidden = false;
-    document.body.dataset.themeMode = 'dark';
-    preloader.hide(() => cursor.activate());
-  }
+  void start3D(decision.tier);
 }
 
 boot();

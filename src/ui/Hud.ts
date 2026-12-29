@@ -26,6 +26,7 @@ export interface HudCallbacks {
   onSelectMood: (id: MoodPresetId) => void;
   onSelectQuality: (pref: QualityPreference) => void;
   onToggleSound: () => void;
+  onSwitchTo2D?: () => void;
   onFocusWallFrame: (wall: 'craft' | 'gallery', index: number) => void;
   onOpenProject: (project: ProjectItem) => void;
   onOpenGallery: (item: GalleryItem) => void;
@@ -108,6 +109,9 @@ export class Hud {
             </span>
             <span class="sound-label">Sound Off</span>
           </button>
+          <button type="button" class="hud-sound-pill hud-mode-2d-pill liquid-glass-pill" data-switch-2d="true" aria-label="Switch to Fast 2D View">
+            Fast 2D View
+          </button>
         </div>
         <nav class="hud-nav hud-nav--desktop liquid-glass-pill" aria-label="Primary sections">
           ${navButtonsHtml}
@@ -126,6 +130,10 @@ export class Hud {
       `;
       this.registerSoundButtons(topbar);
 
+      topbar.querySelector('[data-switch-2d]')?.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        cb.onSwitchTo2D?.();
+      });
       topbar.querySelector('[data-home]')?.addEventListener('click', () => {
         this.setMenuOpen(false);
         cb.onNavigate(0);
@@ -193,7 +201,8 @@ export class Hud {
       const qualOpts: Array<{ pref: QualityPreference; label: string }> = [
         { pref: 'auto', label: 'Auto' },
         { pref: 'high', label: 'High' },
-        { pref: 'lite', label: 'Lite' },
+        { pref: 'medium', label: 'Med' },
+        { pref: 'low', label: 'Low' },
       ];
       const qualHtml = qualOpts
         .map(
@@ -234,7 +243,7 @@ export class Hud {
   }
 
   private registerQualityButtons(scope: ParentNode): void {
-    for (const pref of ['auto', 'high', 'balanced', 'lite'] as QualityPreference[]) {
+    for (const pref of ['auto', 'high', 'medium', 'low'] as QualityPreference[]) {
       const btn = scope.querySelector<HTMLButtonElement>(`[data-quality-btn="${pref}"]`);
       if (!btn) continue;
       btn.addEventListener('click', () => {
@@ -289,8 +298,8 @@ export class Hud {
       [
         { pref: 'auto', label: 'Auto' },
         { pref: 'high', label: 'High' },
-        { pref: 'balanced', label: 'Bal' },
-        { pref: 'lite', label: 'Lite' },
+        { pref: 'medium', label: 'Med' },
+        { pref: 'low', label: 'Low' },
       ] as Array<{ pref: QualityPreference; label: string }>
     )
       .map(
@@ -319,6 +328,7 @@ export class Hud {
             <span class="mono-label">Phonograph Audio</span>
             <div class="sheet-row">
               <button type="button" class="quality-btn" data-sound-toggle="true" aria-pressed="false">Sound Off</button>
+              <button type="button" class="quality-btn" data-switch-2d="true">Fast 2D View</button>
             </div>
           </div>
         </div>
@@ -343,6 +353,12 @@ export class Hud {
       });
     });
 
+    this.mobileMenuSheet.querySelectorAll('[data-switch-2d="true"]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.setMenuOpen(false);
+        this.cb.onSwitchTo2D?.();
+      });
+    });
     this.registerMoodButtons(this.mobileMenuSheet);
     this.registerQualityButtons(this.mobileMenuSheet);
     this.registerSoundButtons(this.mobileMenuSheet);
