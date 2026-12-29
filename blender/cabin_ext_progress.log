@@ -1,0 +1,8 @@
+[00:00:21] Starting headless Blender Cycles cabin exterior bake
+[00:00:21] Cycles device: {'mode': 'GPU (ONEAPI)', 'selected': ['Intel(R) Arc(TM) 130T GPU (16GB)']}
+[00:00:21] Unwrapping non-overlapping BakeUV across 4947 polygons (island_margin=0.008)
+[00:00:21] Baking 2048x2048 DIFFUSE pure lightmap (samples=128, device=GPU)
+[00:00:38] Bake finished in 17.53s
+[00:00:40] Encoded baked_cabin_ext_2k.webp (252.6 KB)
+[00:00:43] Exported cabin_shell_raw.glb (795.4 KB) and cabin_ext_v1.blend
+[00:00:43] Done.

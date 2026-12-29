@@ -1,0 +1,13 @@
+{
+  "blender_version": "5.3.1",
+  "device": {
+    "mode": "GPU (ONEAPI)",
+    "selected": [
+      "Intel(R) Arc(TM) 130T GPU (16GB)"
+    ]
+  },
+  "bake_sec": 17.53,
+  "raw_glb_kb": 795.4,
+  "lightmap_webp_kb": 252.6,
+  "polys": 4947
+}

@@ -253,19 +253,26 @@ function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): C
   });
 }
 
-function createCaptionPlateTexture(index: string, title: string): CanvasTexture {
-  return makeCanvasTexture(768, 144, (ctx, w, h) => {
-    ctx.fillStyle = '#181412';
+function createCaptionPlateTexture(index: string, title: string, caption: string): CanvasTexture {
+  return makeCanvasTexture(1024, 208, (ctx, w, h) => {
+    ctx.fillStyle = '#141210';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#c99354';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 4;
     ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.fillStyle = '#e7c18d';
-    ctx.font = '500 36px monospace';
-    ctx.fillText(index, 44, 86);
-    ctx.fillStyle = '#f4ede2';
-    ctx.font = '400 56px Georgia, serif';
-    ctx.fillText(title, 144, 90);
+    ctx.strokeStyle = 'rgba(201, 147, 84, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f5eee3';
+    ctx.font = '700 40px "Geist", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5, 76, w - 64);
+
+    ctx.fillStyle = '#d8b786';
+    ctx.font = '500 24px "Geist", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(caption, w * 0.5, 140, w - 64);
   });
 }
 
@@ -954,6 +961,45 @@ export function buildInterior(
   firFoliageInst.instanceMatrix.needsUpdate = true;
   group.add(firTrunkInst, firFoliageInst);
 
+  // Indoor-only deep midnight-slate sky backdrop behind window Douglas-firs
+  // (keeps 04 Desk window moody slate #08111f -> #13233b without touching outdoor 07 Night Sky!)
+  const deskSkyMat = new ShaderMaterial({
+    precision: 'highp',
+    fog: false,
+    depthWrite: true,
+    side: FrontSide,
+    uniforms: {
+      uHorizon: { value: new Color('#13233b') },
+      uZenith: { value: new Color('#08111f') },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uHorizon;
+      uniform vec3 uZenith;
+      varying vec2 vUv;
+      void main() {
+        float h = smoothstep(0.05, 0.92, vUv.y);
+        vec3 col = mix(uHorizon, uZenith, h);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  disposableMaterials.push(deskSkyMat);
+  const deskSkyGeo = new PlaneGeometry(26, 18);
+  const eastSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
+  eastSkyBackdrop.position.set(26.5, 2.8, 0.3);
+  eastSkyBackdrop.rotation.y = -Math.PI / 2;
+  const neSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
+  neSkyBackdrop.position.set(4.6, 2.8, -22.5);
+  group.add(eastSkyBackdrop, neSkyBackdrop);
+
   /** Builds one merged 2x2 bay glass mesh so vPaneUv spans [0,1] per mullion bay in 1 draw call. */
   const createBayGlassGeometry = (w: number, h: number): BufferGeometry => {
     const hw = w * 0.5;
@@ -1186,14 +1232,34 @@ export function buildInterior(
   addWindowTrim(4.56, 1.775, 0.3, 2.3, 1.85, -Math.PI / 2);
   addWindowTrim(3.7, 1.725, -3.86, 1.1, 1.65, 0);
 
-  // ── 5. Interactive Zone A: Craft Wall (03 · WORK, North Wall z = -3.84) ─
+  // ── 5. Interactive Zone A: Craft Wall Studio Gallery (03 · WORK, North Wall z = -3.84) ─
   const texLoader = new TextureLoader();
   const craftXs = [-2.16, -0.72, 0.72, 2.16];
   const craftReady: Array<() => Promise<void>> = [];
   const craftTextures: Texture[] = [];
-  const CRAFT_PLANE_W = 1.16;
-  const CRAFT_PLANE_H = 0.82;
+  const CRAFT_PLANE_W = 1.08;
+  const CRAFT_PLANE_H = 0.75;
   const CRAFT_PLANE_ASPECT = CRAFT_PLANE_W / CRAFT_PLANE_H;
+  const CRAFT_CAPTIONS: Record<string, string> = {
+    vaaniledger: 'Voice-first multilingual expense ledger · Groq · Supabase',
+    preroll: 'AI film pre-production doc generator · Next.js · Structured LLMs',
+    velora: 'Ritual-driven AI movie discovery · Vercel · Curated UX',
+    agriflow: 'Agricultural market intelligence · Twilio · Supabase · Vercel',
+  };
+  const galleryMatBoardMat = new MeshStandardMaterial({
+    color: '#141312',
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const pictureLightBarMat = new MeshStandardMaterial({
+    color: '#c9a15d',
+    roughness: 0.32,
+    metalness: 0.86,
+  });
+  const pictureLightBulbMat = new MeshBasicMaterial({
+    color: new Color(1.55, 1.38, 1.12),
+  });
+  disposableMaterials.push(galleryMatBoardMat, pictureLightBarMat, pictureLightBulbMat);
 
   for (let i = 0; i < Math.min(config.projects.length, 4); i++) {
     const project = config.projects[i]!;
@@ -1202,27 +1268,53 @@ export function buildInterior(
     frameGroup.position.set(fx, 2.08, -3.84);
     frameGroup.name = `craft-frame-${project.id}`;
 
-    // Multi-step beveled walnut & gilded brass wall frame catching warm sconce highlights
+    // Multi-step beveled walnut & gilded brass wall frame + dark charcoal museum mat border
     const craftFrame = createBeveledPictureFrame(
-      CRAFT_PLANE_W,
-      CRAFT_PLANE_H,
+      CRAFT_PLANE_W + 0.08,
+      CRAFT_PLANE_H + 0.08,
       walnutMat,
       disposableMaterials,
-      0.08
+      0.06
     );
     const rimMat = craftFrame.brassMat;
     frameGroup.add(craftFrame.group);
 
+    const matBoard = new Mesh(
+      new PlaneGeometry(CRAFT_PLANE_W + 0.075, CRAFT_PLANE_H + 0.075),
+      galleryMatBoardMat
+    );
+    matBoard.position.set(0, 0, 0.056);
+    frameGroup.add(matBoard);
+
+    // Neutral non-sepia emissive screenshot plane so live UI colors stay razor-sharp & faithful
     const artMat = new MeshStandardMaterial({
-      color: '#201e1c',
-      roughness: 0.65,
-      metalness: 0.02,
+      color: new Color(0x2e2e2e),
+      emissive: new Color(0xffffff),
+      emissiveIntensity: 0.74,
+      roughness: 0.32,
+      metalness: 0.05,
+      toneMapped: true,
     });
     disposableMaterials.push(artMat);
     const artPlane = new Mesh(new PlaneGeometry(CRAFT_PLANE_W, CRAFT_PLANE_H), artMat);
-    // >= 0.012m clearance above frame back panel to prevent Z-fighting
     artPlane.position.set(0, 0, 0.068);
     frameGroup.add(artPlane);
+
+    // Slim satin-brass gallery picture-light bar above frame (y = 2.58 world -> +0.50 local)
+    const picLightGrp = new Group();
+    picLightGrp.position.set(0, 0.50, 0.14);
+    const armL = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
+    armL.position.set(-0.14, 0, -0.06);
+    const armR = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
+    armR.position.set(0.14, 0, -0.06);
+    const barTube = new Mesh(new CylinderGeometry(0.015, 0.015, 0.46, 12), pictureLightBarMat);
+    barTube.rotation.z = Math.PI / 2;
+    barTube.position.set(0, 0, 0.01);
+    const bulbStrip = new Mesh(new PlaneGeometry(0.38, 0.014), pictureLightBulbMat);
+    bulbStrip.rotation.x = Math.PI / 2;
+    bulbStrip.position.set(0, -0.016, 0.01);
+    picLightGrp.add(armL, armR, barTube, bulbStrip);
+    frameGroup.add(picLightGrp);
 
     const loadCraftTexture = () =>
       new Promise<void>((resolve) => {
@@ -1249,8 +1341,10 @@ export function buildInterior(
             craftTextures.push(t);
             disposableTextures.push(t);
             artMat.map = t;
-            // Tone bright web UIs (~0.76) so white pages stay razor-sharp under warm 0.85 bloom
-            artMat.color.setRGB(0.76, 0.74, 0.71);
+            artMat.emissiveMap = t;
+            artMat.color.setHex(0x2e2e2e);
+            artMat.emissive.setHex(0xffffff);
+            artMat.emissiveIntensity = 0.74;
             artMat.needsUpdate = true;
             resolve();
           },
@@ -1260,12 +1354,21 @@ export function buildInterior(
       });
     craftReady.push(loadCraftTexture);
 
-    const plaqueTex = createCaptionPlateTexture(project.index, project.title);
+    const captionText = CRAFT_CAPTIONS[project.id] ?? `${project.subtitle} · ${project.stack.slice(0, 2).join(' · ')}`;
+    const plaqueTex = createCaptionPlateTexture(project.index, project.title, captionText);
+    plaqueTex.anisotropy = Math.min(maxAnisotropy, 16);
     disposableTextures.push(plaqueTex);
-    const plaqueMat = new MeshStandardMaterial({ map: plaqueTex, roughness: 0.42, metalness: 0.3 });
+    const plaqueMat = new MeshStandardMaterial({
+      map: plaqueTex,
+      emissive: new Color(0xfff4e6),
+      emissiveMap: plaqueTex,
+      emissiveIntensity: 0.42,
+      roughness: 0.55,
+      metalness: 0.12,
+    });
     disposableMaterials.push(plaqueMat);
-    const plaque = new Mesh(new PlaneGeometry(0.84, 0.15), plaqueMat);
-    plaque.position.set(0, -0.59, 0.038);
+    const plaque = new Mesh(new PlaneGeometry(1.08, 0.22), plaqueMat);
+    plaque.position.set(0, -0.64, 0.038);
     frameGroup.add(plaque);
 
     group.add(frameGroup);
@@ -1273,16 +1376,16 @@ export function buildInterior(
       mesh: artPlane,
       payload: { kind: 'project', project, label: `${project.index} · ${project.title}` },
       setHover: (hovered) => {
-        rimMat.emissiveIntensity = hovered ? 1.15 : 0.08;
+        rimMat.emissiveIntensity = hovered ? 1.15 : 0.06;
       },
     });
   }
 
-  // Warm amber sconce lights over Craft Wall (castShadow = false)
-  const craftLightL = new PointLight(0xff9c48, 3.0, 6.8, 1.7);
-  craftLightL.position.set(-1.68, 2.65, -3.15);
-  const craftLightR = new PointLight(0xff9c48, 3.0, 6.8, 1.7);
-  craftLightR.position.set(1.68, 2.65, -3.15);
+  // Neutral-warm subtle gallery wash (no harsh orange sepia wash over white UI screens!)
+  const craftLightL = new PointLight(0xfff0dc, 1.35, 6.2, 1.7);
+  craftLightL.position.set(-1.44, 2.72, -3.15);
+  const craftLightR = new PointLight(0xfff0dc, 1.35, 6.2, 1.7);
+  craftLightR.position.set(1.44, 2.72, -3.15);
   group.add(craftLightL, craftLightR);
 
   // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps, Curtains, Skills Corkboard & Dust Motes ──
@@ -1301,53 +1404,64 @@ export function buildInterior(
   });
   disposableMaterials.push(curtainMat);
   const createPleatedCurtainGeo = (w: number, h: number): BufferGeometry => {
-    const geo = new PlaneGeometry(w, h, 14, 4);
+    const geo = new PlaneGeometry(w, h, 16, 4);
     const pos = geo.getAttribute('position') as BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const u = (pos.getX(i) + w * 0.5) / w;
       const v = (pos.getY(i) + h * 0.5) / h;
-      const pleat = Math.sin(u * Math.PI * 7.0) * 0.028 * (0.45 + 0.55 * (1.0 - v));
+      const pleat = Math.sin(u * Math.PI * 8.0) * 0.036 * (0.45 + 0.55 * (1.0 - v));
       pos.setZ(i, pleat);
     }
     geo.computeVertexNormals();
     return geo;
   };
-  const curtainGeo = createPleatedCurtainGeo(0.34, 1.88);
+  const curtainGeo = createPleatedCurtainGeo(0.46, 1.92);
   const curtainL = new Mesh(curtainGeo, curtainMat);
-  curtainL.position.set(4.45, 1.78, -0.74);
+  // Pull pleated linen curtains ~0.28m inward over left/right edges of window opening (z in [-0.85, +1.45])
+  curtainL.position.set(4.43, 1.78, -0.68);
   curtainL.rotation.y = -Math.PI / 2;
   const curtainR = new Mesh(curtainGeo, curtainMat);
-  curtainR.position.set(4.45, 1.78, 1.34);
+  curtainR.position.set(4.43, 1.78, 1.28);
   curtainR.rotation.y = -Math.PI / 2;
-  const rodGeo = new CylinderGeometry(0.015, 0.015, 2.62, 10);
+  const rodGeo = new CylinderGeometry(0.015, 0.015, 2.66, 10);
   rodGeo.rotateX(Math.PI / 2);
   const curtainRod = new Mesh(rodGeo, ironMat);
-  curtainRod.position.set(4.42, 2.74, 0.3);
+  curtainRod.position.set(4.41, 2.74, 0.3);
   group.add(curtainL, curtainR, curtainRod);
 
-  // East-Wall Interactive Skills & Systems Corkboard (above potted plant, left of desk window)
+  // East-Wall Interactive Skills & Systems Corkboard (tactile warm cork grain, tilted pinned cards, brass pins)
   const createSkillsCorkboardTexture = (): CanvasTexture => {
     const c = document.createElement('canvas');
     c.width = 1024;
     c.height = 680;
     const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#5e3d24';
+    const baseGrad = ctx.createLinearGradient(0, 0, 1024, 680);
+    baseGrad.addColorStop(0, '#724c2d');
+    baseGrad.addColorStop(0.5, '#644023');
+    baseGrad.addColorStop(1, '#52341b');
+    ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, 1024, 680);
-    // Warm cork grain speckles
-    for (let i = 0; i < 4200; i++) {
-      const rx = (i * 1973) % 1024;
-      const ry = (i * 3571) % 680;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 16, 8, 0.24)' : 'rgba(205, 152, 92, 0.14)';
-      ctx.fillRect(rx, ry, 2 + (i % 3), 2);
+    // Rich multi-scale warm cork grain texture
+    for (let i = 0; i < 6800; i++) {
+      const rx = (i * 1973 + (i % 7) * 31) % 1024;
+      const ry = (i * 3571 + (i % 5) * 47) % 680;
+      const tone = i % 3;
+      ctx.fillStyle =
+        tone === 0
+          ? 'rgba(24, 13, 6, 0.28)'
+          : tone === 1
+            ? 'rgba(218, 166, 104, 0.17)'
+            : 'rgba(130, 82, 42, 0.22)';
+      ctx.fillRect(rx, ry, 2 + (i % 4), 1.5 + (i % 3));
     }
-    const vig = ctx.createRadialGradient(512, 340, 160, 512, 340, 590);
+    const vig = ctx.createRadialGradient(512, 340, 150, 512, 340, 610);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(18, 10, 5, 0.42)');
+    vig.addColorStop(1, 'rgba(14, 8, 4, 0.48)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, 1024, 680);
 
     // Header label strip
-    ctx.fillStyle = '#f2dfc0';
+    ctx.fillStyle = '#f6e4c4';
     ctx.font = '700 26px monospace';
     ctx.textAlign = 'center';
     ctx.fillText('SKILLS & SYSTEMS  ·  CLICK TO INSPECT', 512, 46);
@@ -1357,24 +1471,28 @@ export function buildInterior(
       y: number,
       w: number,
       h: number,
-      rot: number,
+      rotDeg: number,
       bg: string,
       title: string,
       lines: string[]
     ) => {
       ctx.save();
       ctx.translate(x + w * 0.5, y + h * 0.5);
-      ctx.rotate(rot);
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.fillRect(-w * 0.5 + 8, -h * 0.5 + 10, w, h);
+      ctx.rotate((rotDeg * Math.PI) / 180);
+      // Soft multi-pass drop shadow
+      ctx.shadowColor = 'rgba(12, 6, 2, 0.52)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetX = 7;
+      ctx.shadowOffsetY = 10;
       ctx.fillStyle = bg;
       ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
-      ctx.strokeStyle = 'rgba(65, 42, 22, 0.28)';
+      ctx.shadowColor = 'transparent';
+      ctx.strokeStyle = 'rgba(65, 42, 22, 0.30)';
       ctx.lineWidth = 2;
       ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
 
       // Subtle ruled lines
-      ctx.strokeStyle = 'rgba(90, 118, 140, 0.18)';
+      ctx.strokeStyle = 'rgba(90, 118, 140, 0.2)';
       ctx.lineWidth = 1.5;
       for (let ly = -h * 0.5 + 94; ly < h * 0.5 - 24; ly += 42) {
         ctx.beginPath();
@@ -1383,14 +1501,18 @@ export function buildInterior(
         ctx.stroke();
       }
 
-      // Brass thumbtack
-      ctx.fillStyle = '#d49d4a';
+      // 3D brass/amber pinhead with contact shadow & specular highlight
+      ctx.fillStyle = 'rgba(18, 8, 2, 0.38)';
       ctx.beginPath();
-      ctx.arc(0, -h * 0.5 + 20, 10, 0, Math.PI * 2);
+      ctx.arc(3, -h * 0.5 + 24, 11, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#fff3cf';
+      const pinGrad = ctx.createRadialGradient(-3, -h * 0.5 + 16, 2, 0, -h * 0.5 + 20, 11);
+      pinGrad.addColorStop(0, '#fff2c2');
+      pinGrad.addColorStop(0.55, '#d9993c');
+      pinGrad.addColorStop(1, '#7a4912');
+      ctx.fillStyle = pinGrad;
       ctx.beginPath();
-      ctx.arc(-3, -h * 0.5 + 17, 3.5, 0, Math.PI * 2);
+      ctx.arc(0, -h * 0.5 + 20, 11, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.textAlign = 'left';
@@ -1406,10 +1528,10 @@ export function buildInterior(
       ctx.restore();
     };
 
-    drawCard(48, 86, 444, 248, -0.025, '#f4e6cc', '01 · CORE CS', ['C (DSA) · Java · Python', 'Algorithms & Systems']);
-    drawCard(530, 88, 446, 246, 0.022, '#ebd6b0', '02 · DATABASES', ['MySQL · MongoDB', 'Supabase · Prisma']);
-    drawCard(54, 372, 442, 256, 0.018, '#eedbb8', '03 · WEB & AI', ['TypeScript · Three.js', 'Groq · Twilio · Vercel']);
-    drawCard(528, 370, 446, 258, -0.02, '#f4e6cc', '04 · SHIPPED', ['VaaniLedger · Preroll', 'Velora · AgriFlow', 'AniSpin · Forma']);
+    drawCard(48, 86, 444, 248, -1.2, '#f5e8cf', '01 · CORE CS', ['C (DSA) · Java · Python', 'Algorithms & Systems']);
+    drawCard(530, 88, 446, 246, 1.15, '#ecd7b2', '02 · DATABASES', ['MySQL · MongoDB', 'Supabase · Prisma']);
+    drawCard(54, 372, 442, 256, 0.95, '#efddb9', '03 · WEB & AI', ['TypeScript · Three.js', 'Groq · Twilio · Vercel']);
+    drawCard(528, 370, 446, 258, -1.1, '#f5e8cf', '04 · SHIPPED', ['VaaniLedger · Preroll', 'Velora · AgriFlow', 'AniSpin · Forma']);
 
     const tex = new CanvasTexture(c);
     tex.colorSpace = SRGBColorSpace;
@@ -2331,11 +2453,11 @@ export function buildInterior(
     const coasterH = 0.009;
     steamAnchor.set(coasterX, deskTopY + coasterH + 0.088, coasterZ);
 
-    // Vintage Radio Transceiver on back-center of desk (clear of journal & clipboard)
+    // Vintage Radio Transceiver on back-center of desk (scaled 0.34m wide, angled toward camera + subtle warm face fill)
     const radioWrap = new Group();
     radioWrap.name = 'vintage-radio';
     radioWrap.position.set(3.98, deskTopY, 0.44);
-    radioWrap.rotation.y = -Math.PI / 2 + 0.25;
+    radioWrap.rotation.y = -Math.PI / 2 + 0.42;
     const dialMat = new MeshStandardMaterial({
       color: '#ff9c3b',
       emissive: new Color('#ff9c3b'),
@@ -2358,7 +2480,7 @@ export function buildInterior(
       const rBox = new Box3().setFromObject(radioGlb);
       const rSize = rBox.getSize(new Vector3());
       const maxSpan = Math.max(rSize.x, rSize.z, 0.001);
-      const s = 0.26 / maxSpan;
+      const s = 0.34 / maxSpan;
       radioGlb.scale.setScalar(s);
       radioGlb.updateMatrixWorld(true);
       const fittedBox = new Box3().setFromObject(radioGlb);
@@ -2374,15 +2496,19 @@ export function buildInterior(
       const bCenter = bBox.getCenter(new Vector3());
       const bSize = bBox.getSize(new Vector3());
       const dialBar = new Mesh(
-        new BoxGeometry(Math.min(0.056, bSize.x * 0.34), 0.011, 0.005),
+        new BoxGeometry(Math.min(0.072, bSize.x * 0.34), 0.013, 0.006),
         dialMat
       );
       dialBar.position.set(bCenter.x, bBox.min.y + bSize.y * 0.68, bBox.max.z + 0.002);
       radioWrap.add(dialBar);
+      const radioFaceLight = new PointLight(0xffb870, 0.35, 0.85, 1.6);
+      radioFaceLight.position.set(bCenter.x, bBox.min.y + bSize.y * 0.6, bBox.max.z + 0.16);
+      radioFaceLight.castShadow = false;
+      radioWrap.add(radioFaceLight);
     } else {
-      addBox(0.26, 0.15, 0.12, 0, 0.075, 0, darkTrimMat, radioWrap);
-      const dialBar = new Mesh(new BoxGeometry(0.11, 0.028, 0.01), dialMat);
-      dialBar.position.set(-0.02, 0.1, 0.062);
+      addBox(0.34, 0.18, 0.14, 0, 0.09, 0, darkTrimMat, radioWrap);
+      const dialBar = new Mesh(new BoxGeometry(0.13, 0.032, 0.01), dialMat);
+      dialBar.position.set(-0.02, 0.12, 0.072);
       radioWrap.add(dialBar);
     }
     group.add(radioWrap);

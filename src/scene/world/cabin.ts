@@ -19,10 +19,12 @@ import {
   Object3D,
   PlaneGeometry,
   PointLight,
+  RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
   Texture,
+  TextureLoader,
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -316,6 +318,7 @@ function createExteriorGlassMaterial(): ShaderMaterial {
 interface ExteriorWindowUnit {
   roomMesh: Mesh;
   glassMesh: Mesh;
+  trimGroup: Group;
   roomShader: ShaderMaterial;
   roomLite: MeshBasicMaterial;
 }
@@ -347,7 +350,8 @@ function addMullionedWindow(
   glassMesh.position.z = 0.112;
   win.add(glassMesh);
 
-  // Physically recessed ~16cm perimeter casing box + sloped sill proud in front of glass
+  // Legacy procedural window casing/sill/mullions (hidden cleanly once cabin_shell_uv1.glb binds)
+  const trimGroup = new Group();
   const t = 0.095;
   const d = 0.165;
   const zC = 0.092;
@@ -363,17 +367,18 @@ function addMullionedWindow(
   left.position.set(-width / 2 - t / 2, 0, zC);
   const right = new Mesh(new BoxGeometry(t, height, d), trimMat);
   right.position.set(width / 2 + t / 2, 0, zC);
-  win.add(top, topCap, bot, left, right);
+  trimGroup.add(top, topCap, bot, left, right);
 
   // Deeper beveled cross mullions catching warm porch lantern highlights (0.045m depth)
   const vBar = new Mesh(new BoxGeometry(0.05, height, 0.045), trimMat);
   vBar.position.z = 0.145;
   const hBar = new Mesh(new BoxGeometry(width, 0.056, 0.045), trimMat);
   hBar.position.z = 0.145;
-  win.add(vBar, hBar);
+  trimGroup.add(vBar, hBar);
+  win.add(trimGroup);
 
   parent.add(win);
-  return { roomMesh, glassMesh, roomShader, roomLite };
+  return { roomMesh, glassMesh, trimGroup, roomShader, roomLite };
 }
 
 async function createMeshoptGLTFLoader(): Promise<GLTFLoader> {
@@ -819,6 +824,13 @@ export function buildCabin(
   const winLiteRight = new MeshBasicMaterial({ map: liteWinTexR });
   const exteriorWindows: ExteriorWindowUnit[] = [];
 
+  // Static procedural shell fallback (hidden cleanly once Cycles-baked cabin_shell_uv1.glb binds)
+  const legacyExtShellGroup = new Group();
+  legacyExtShellGroup.name = 'legacy-ext-shell';
+  anchorGroup.add(legacyExtShellGroup);
+  const extShellMaterials: MeshStandardMaterial[] = [];
+  let cabinShellLoaded = false;
+
   // Dimensions (meters) matching ArchDaily PNW micro-cabin proportions
   const plinthH = 0.62;
   const bodyW = 6.6;
@@ -834,7 +846,7 @@ export function buildCabin(
   plinth.position.set(0, plinthH / 2 - 0.15, bodyZ);
   plinth.castShadow = true;
   plinth.receiveShadow = true;
-  anchorGroup.add(plinth);
+  legacyExtShellGroup.add(plinth);
 
   // Porch deck apron & stone piers
   const deckY = plinthH + 0.06;
@@ -843,19 +855,19 @@ export function buildCabin(
     pier.position.set(px, plinthH / 2 - 0.14, porchZCenter + porchD / 2 - 0.28);
     pier.castShadow = true;
     pier.receiveShadow = true;
-    anchorGroup.add(pier);
+    legacyExtShellGroup.add(pier);
   }
   const deck = new Mesh(new BoxGeometry(bodyW + 0.46, 0.14, porchD + 0.24), deckMat);
   deck.position.set(0, deckY, porchZCenter);
   deck.castShadow = true;
   deck.receiveShadow = true;
-  anchorGroup.add(deck);
+  legacyExtShellGroup.add(deck);
 
   // Dark recessed porch rim fascia
   const rim = new Mesh(new BoxGeometry(bodyW + 0.5, 0.16, porchD + 0.26), beamMat);
   rim.position.set(0, deckY - 0.13, porchZCenter);
   rim.castShadow = true;
-  anchorGroup.add(rim);
+  legacyExtShellGroup.add(rim);
 
   // 3 chunky slab timber front steps descending to trail (+Z)
   for (let s = 0; s < 3; s++) {
@@ -866,7 +878,7 @@ export function buildCabin(
     step.position.set(-0.55, deckY - 0.15 - s * 0.19, porchZCenter + porchD / 2 + 0.28 + s * 0.34);
     step.castShadow = true;
     step.receiveShadow = true;
-    anchorGroup.add(step);
+    legacyExtShellGroup.add(step);
   }
 
   // 2. Main cabin body & pitched gable walls
@@ -874,7 +886,7 @@ export function buildCabin(
   body.position.set(0, deckY + wallH / 2, bodyZ);
   body.castShadow = true;
   body.receiveShadow = true;
-  anchorGroup.add(body);
+  legacyExtShellGroup.add(body);
 
   // Corner timber pilasters
   for (const sx of [-1, 1]) {
@@ -882,7 +894,7 @@ export function buildCabin(
       const corner = new Mesh(new BoxGeometry(0.18, wallH + 0.08, 0.18), beamMat);
       corner.position.set(sx * (bodyW / 2 - 0.02), deckY + wallH / 2, bodyZ + sz * (bodyD / 2 - 0.02));
       corner.castShadow = true;
-      anchorGroup.add(corner);
+      legacyExtShellGroup.add(corner);
     }
   }
 
@@ -904,7 +916,7 @@ export function buildCabin(
     mesh.position.set(0, deckY + wallH, zPos);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    anchorGroup.add(mesh);
+    legacyExtShellGroup.add(mesh);
   };
   makeSolidGableTriangle(bodyZ + bodyD / 2 - 0.01);
   makeSolidGableTriangle(bodyZ - bodyD / 2 + 0.01);
@@ -914,7 +926,7 @@ export function buildCabin(
   porchSoffit.position.set(0, deckY + wallH - 0.04, porchZCenter - 0.08);
   porchSoffit.castShadow = true;
   porchSoffit.receiveShadow = true;
-  anchorGroup.add(porchSoffit);
+  legacyExtShellGroup.add(porchSoffit);
 
   // 3. Steep pitched shingle roof spanning body + full front porch overhang!
   const roofStartZ = bodyZ - bodyD / 2 - 0.55;
@@ -935,7 +947,7 @@ export function buildCabin(
     slab.rotation.z = -side * roofSlope;
     slab.castShadow = true;
     slab.receiveShadow = true;
-    anchorGroup.add(slab);
+    legacyExtShellGroup.add(slab);
 
     // Thicker dark fascia trim boards along BOTH front & rear gable eaves for solid silhouette
     const fasciaGeo = new BoxGeometry(slopeLen + 0.08, 0.28, 0.11);
@@ -947,7 +959,7 @@ export function buildCabin(
     );
     frontFascia.rotation.z = -side * roofSlope;
     frontFascia.castShadow = true;
-    anchorGroup.add(frontFascia);
+    legacyExtShellGroup.add(frontFascia);
 
     const rearFascia = new Mesh(fasciaGeo, beamMat);
     rearFascia.position.set(
@@ -957,14 +969,14 @@ export function buildCabin(
     );
     rearFascia.rotation.z = -side * roofSlope;
     rearFascia.castShadow = true;
-    anchorGroup.add(rearFascia);
+    legacyExtShellGroup.add(rearFascia);
   }
 
   // Heavier ridge beam cap running full length
   const ridgeCap = new Mesh(new BoxGeometry(0.34, 0.28, roofLenZ + 0.14), beamMat);
   ridgeCap.position.set(0, deckY + wallH + ridgeExtra + 0.16, roofMidZ);
   ridgeCap.castShadow = true;
-  anchorGroup.add(ridgeCap);
+  legacyExtShellGroup.add(ridgeCap);
 
   // Exposed porch ceiling rafters instanced into 1 single draw call
   const rafterGeo = new BoxGeometry(slopeLen - 0.15, 0.12, 0.1);
@@ -986,7 +998,7 @@ export function buildCabin(
     }
   }
   rafterInst.instanceMatrix.needsUpdate = true;
-  anchorGroup.add(rafterInst);
+  legacyExtShellGroup.add(rafterInst);
 
   // 4. FRONT KING-POST GABLE TRUSS + RECESSED WEATHERED-PLANK ATTIC WALL
   const trussZ = porchZCenter + porchD / 2 - 0.22;
@@ -1015,19 +1027,19 @@ export function buildCabin(
   porchGableWall.position.set(0, deckY + wallH, trussZ - 0.24);
   porchGableWall.castShadow = true;
   porchGableWall.receiveShadow = true;
-  anchorGroup.add(porchGableWall);
+  legacyExtShellGroup.add(porchGableWall);
 
   const tieBeam = new Mesh(new BoxGeometry(bodyW + 0.45, 0.24, 0.24), beamMat);
   tieBeam.position.set(0, deckY + wallH + 0.05, trussZ);
   tieBeam.castShadow = true;
   tieBeam.receiveShadow = true;
-  anchorGroup.add(tieBeam);
+  legacyExtShellGroup.add(tieBeam);
 
   const kingPost = new Mesh(new BoxGeometry(0.22, ridgeExtra - 0.18, 0.22), beamMat);
   kingPost.position.set(0, deckY + wallH + ridgeExtra * 0.48, trussZ);
   kingPost.castShadow = true;
   kingPost.receiveShadow = true;
-  anchorGroup.add(kingPost);
+  legacyExtShellGroup.add(kingPost);
 
   for (const side of [-1, 1]) {
     const strut = new Mesh(new BoxGeometry(0.16, 1.58, 0.18), beamMat);
@@ -1035,7 +1047,7 @@ export function buildCabin(
     strut.rotation.z = -side * 0.82;
     strut.castShadow = true;
     strut.receiveShadow = true;
-    anchorGroup.add(strut);
+    legacyExtShellGroup.add(strut);
   }
 
   // 5. Porch chamfered posts, diagonal knee braces & railings
@@ -1046,20 +1058,20 @@ export function buildCabin(
     post.position.set(px, deckY + wallH / 2 + 0.02, postZ);
     post.castShadow = true;
     post.receiveShadow = true;
-    anchorGroup.add(post);
+    legacyExtShellGroup.add(post);
 
     // Diagonal knee braces connecting post up to tie beam
     if (px < 2.5) {
       const braceR = new Mesh(new BoxGeometry(0.11, 0.82, 0.12), beamMat);
       braceR.position.set(px + 0.28, deckY + wallH - 0.24, postZ);
       braceR.rotation.z = -Math.PI * 0.25;
-      anchorGroup.add(braceR);
+      legacyExtShellGroup.add(braceR);
     }
     if (px > -2.5) {
       const braceL = new Mesh(new BoxGeometry(0.11, 0.82, 0.12), beamMat);
       braceL.position.set(px - 0.28, deckY + wallH - 0.24, postZ);
       braceL.rotation.z = Math.PI * 0.25;
-      anchorGroup.add(braceL);
+      legacyExtShellGroup.add(braceL);
     }
   }
 
@@ -1096,7 +1108,7 @@ export function buildCabin(
       balDummy.updateMatrix();
       balusterMatrices.push(balDummy.matrix.clone());
     }
-    anchorGroup.add(seg);
+    legacyExtShellGroup.add(seg);
   };
 
   addRailingSegment(0.65, postZ, 3.15, postZ);
@@ -1111,22 +1123,22 @@ export function buildCabin(
     balusterInst.setMatrixAt(i, balusterMatrices[i]!);
   }
   balusterInst.instanceMatrix.needsUpdate = true;
-  anchorGroup.add(balusterInst);
+  legacyExtShellGroup.add(balusterInst);
 
   // 6. Dry-stacked cobblestone chimney piercing side roof eave
   const chimney = new Mesh(new BoxGeometry(0.95, wallH + ridgeExtra + 1.35, 1.05), stoneChimneyMat);
   chimney.position.set(bodyW / 2 - 0.15, deckY + (wallH + ridgeExtra + 0.5) * 0.5, bodyZ - 0.9);
   chimney.castShadow = true;
   chimney.receiveShadow = true;
-  anchorGroup.add(chimney);
+  legacyExtShellGroup.add(chimney);
 
   const chimneyCap = new Mesh(new BoxGeometry(1.16, 0.16, 1.24), stoneCapMat);
   chimneyCap.position.set(bodyW / 2 - 0.15, deckY + wallH + ridgeExtra + 0.94, bodyZ - 0.9);
-  anchorGroup.add(chimneyCap);
+  legacyExtShellGroup.add(chimneyCap);
 
   const flue = new Mesh(new CylinderGeometry(0.18, 0.22, 0.36, 12), ironMat);
   flue.position.set(bodyW / 2 - 0.15, deckY + wallH + ridgeExtra + 1.16, bodyZ - 0.9);
-  anchorGroup.add(flue);
+  legacyExtShellGroup.add(flue);
 
   // 7. Slightly AJAR heavy plank front door (swings 0 -> 82° at doorway threshold) + golden interior light wedge!
   const doorW = 1.04;
@@ -1161,14 +1173,14 @@ export function buildCabin(
   doorWarmBack.position.set(-0.55, deckY + doorH / 2 + 0.06, frontWallZ + 0.01);
   anchorGroup.add(doorWarmBack);
 
-  // Door jamb frame
+  // Door jamb frame (hidden once cabin_shell_uv1.glb provides bevelled textured jambs)
   const jTop = new Mesh(new BoxGeometry(doorW + 0.22, 0.12, 0.14), trimMat);
   jTop.position.set(-0.55, deckY + doorH + 0.1, frontWallZ + 0.05);
   const jL = new Mesh(new BoxGeometry(0.11, doorH + 0.08, 0.14), trimMat);
   jL.position.set(-0.55 - doorW / 2 - 0.055, deckY + doorH / 2 + 0.05, frontWallZ + 0.05);
   const jR = new Mesh(new BoxGeometry(0.11, doorH + 0.08, 0.14), trimMat);
   jR.position.set(-0.55 + doorW / 2 + 0.055, deckY + doorH / 2 + 0.05, frontWallZ + 0.05);
-  anchorGroup.add(jTop, jL, jR);
+  legacyExtShellGroup.add(jTop, jL, jR);
 
   // Physical Porch Brass Nameplate / Address Plaque beside the front door under the lantern
   const plaqueTex = createNameplateTexture(
@@ -1465,7 +1477,19 @@ export function buildCabin(
 
   const loadProps = async () => {
     const gltfLoader = await createMeshoptGLTFLoader();
+    const texLoader = new TextureLoader();
+    const loadExtLightMap = () =>
+      new Promise<Texture | null>((resolve) => {
+        texLoader.load(
+          './textures/baked_cabin_ext_2k.webp',
+          (t) => resolve(t),
+          undefined,
+          () => resolve(null)
+        );
+      });
     const [
+      extShellGlb,
+      extLightMap,
       lanternGlb,
       stoolGlb,
       fernGlb,
@@ -1476,6 +1500,8 @@ export function buildCabin(
       branchesGlb,
       shrubGlb,
     ] = await Promise.all([
+      loadMeshoptProp('./models/cabin_shell_uv1.glb', gltfLoader),
+      loadExtLightMap(),
       loadMeshoptProp('./models/Lantern_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_stool_01.glb', gltfLoader),
       loadMeshoptProp('./models/fern_02.glb', gltfLoader),
@@ -1486,6 +1512,88 @@ export function buildCabin(
       loadMeshoptProp('./models/dry_branches_medium_01.glb', gltfLoader),
       loadMeshoptProp('./models/shrub_03.glb', gltfLoader),
     ]);
+
+    // 0. Bind Blender Cycles UV1 exterior shell lightmap over tiled UV0 PBR maps
+    if (extShellGlb && extLightMap) {
+      await pbrReady;
+      extLightMap.colorSpace = SRGBColorSpace;
+      extLightMap.flipY = false;
+      extLightMap.channel = 1;
+      extLightMap.anisotropy = Math.min(maxAnisotropy, 16);
+      extLightMap.needsUpdate = true;
+      clonedTextures.push(extLightMap);
+
+      const cloneUnitRepeat = (src: Texture | null): Texture | null => {
+        if (!src) return null;
+        const c = src.clone();
+        c.wrapS = RepeatWrapping;
+        c.wrapT = RepeatWrapping;
+        c.repeat.set(1, 1); // TEXCOORD_0 already carries exact meter-scaled tiling
+        c.anisotropy = Math.min(maxAnisotropy, 16);
+        c.needsUpdate = true;
+        clonedTextures.push(c);
+        return c;
+      };
+
+      const makeExtMat = (
+        src: MeshStandardMaterial,
+        tintHex?: string,
+        roughOverride?: number
+      ): MeshStandardMaterial => {
+        const m = src.clone();
+        m.map = cloneUnitRepeat(src.map);
+        m.normalMap = cloneUnitRepeat(src.normalMap);
+        m.roughnessMap = cloneUnitRepeat(src.roughnessMap);
+        m.metalnessMap = cloneUnitRepeat(src.metalnessMap);
+        if (src.bumpMap) m.bumpMap = cloneUnitRepeat(src.bumpMap);
+        if (tintHex) m.color.set(tintHex);
+        if (roughOverride !== undefined) m.roughness = roughOverride;
+        // Clear aoMap so arm.webp never samples BakeUV (uv1); Cycles GI owns contact occlusion!
+        m.aoMap = null;
+        m.lightMap = extLightMap;
+        m.lightMapIntensity = 1.65;
+        applyHeightFog(m, 9.5);
+        m.needsUpdate = true;
+        extShellMaterials.push(m);
+        return m;
+      };
+
+      const extIronMat = ironMat.clone();
+      extIronMat.color.set('#23272b');
+      extIronMat.roughness = 0.44;
+      extIronMat.metalness = 0.82;
+      extIronMat.lightMap = extLightMap;
+      extIronMat.lightMapIntensity = 1.2;
+      applyHeightFog(extIronMat, 9.5);
+      extShellMaterials.push(extIronMat);
+
+      const shellMats: Record<string, MeshStandardMaterial> = {
+        ext_clapboard: makeExtMat(cedarMat, '#e6d6c3'),
+        ext_deck_planks: makeExtMat(cedarMat, '#cbb297'),
+        ext_timber_trim: makeExtMat(cedarMat, '#9e7f64'),
+        ext_window_trim: makeExtMat(cedarMat, '#72553d', 0.82),
+        ext_shingles: makeExtMat(shingleMat, '#d8d2cb', 0.92),
+        ext_stone: makeExtMat(stonePlinthMat, '#c8c3bb'),
+        ext_iron: extIronMat,
+      };
+
+      extShellGlb.name = 'cabin-shell-cycles-uv1';
+      extShellGlb.traverse((c) => {
+        const mesh = c as Mesh;
+        if (!mesh.isMesh) return;
+        const origName = Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material?.name;
+        const bound = origName ? shellMats[origName] : undefined;
+        if (bound) mesh.material = bound;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      });
+      legacyExtShellGroup.visible = false;
+      for (const w of exteriorWindows) {
+        w.trimGroup.visible = false;
+      }
+      anchorGroup.add(extShellGlb);
+      cabinShellLoaded = true;
+    }
 
     // 1. Replace blocky hanging lantern housing with photographed Poly Haven Lantern_01.glb
     if (lanternGlb) {
@@ -1716,10 +1824,10 @@ export function buildCabin(
     }
   };
 
-  // Split-firewood log stack tucked beside the right porch pier (ground-seated rack)
+  // Split-firewood log stack tucked beside front-right porch pier (inside warm bonfire light radius, clear of stone pier)
   {
-    const stackX = 3.65;
-    const stackZ = 2.85;
+    const stackX = 3.62;
+    const stackZ = 3.65;
     const stackY = getGroundHeight(stackX, stackZ) - groundY;
     const stackGrp = new Group();
     stackGrp.name = 'porch-side-firewood';
@@ -1768,6 +1876,7 @@ export function buildCabin(
   // Excludes clickable/animated doorPivot, plaqueGroup, lanternPivot, dynamic window panes, stool/mug, and InstancedMeshes.
   {
     const excludeSet = new Set<Object3D>([
+      legacyExtShellGroup,
       doorPivot,
       plaqueGroup,
       lanternPivot,
@@ -1780,6 +1889,7 @@ export function buildCabin(
     for (const w of exteriorWindows) {
       excludeSet.add(w.roomMesh);
       excludeSet.add(w.glassMesh);
+      excludeSet.add(w.trimGroup);
     }
     const isExcluded = (obj: Object3D): boolean => {
       let cur: Object3D | null = obj;
@@ -1907,10 +2017,10 @@ export function buildCabin(
   ];
   const pushInWindowWorld = new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.05);
 
-  const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number }> = {
-    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22 },
-    dusk: { tint: new Color('#ff9e58'), intensity: 0.78, reflect: 0.45 },
-    dawn: { tint: new Color('#d9c5a8'), intensity: 0.56, reflect: 0.65 },
+  const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number; extLm: number }> = {
+    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22, extLm: 1.65 },
+    dusk: { tint: new Color('#ff9e58'), intensity: 0.78, reflect: 0.45, extLm: 0.65 },
+    dawn: { tint: new Color('#d9c5a8'), intensity: 0.56, reflect: 0.65, extLm: 0.3 },
   };
 
   const update = (time: number, mood: MoodState, moodId: MoodPresetId = 'night', glassFade = 1.0) => {
@@ -1925,15 +2035,19 @@ export function buildCabin(
       : lanternHovered
         ? 1.18
         : 1.0;
-    // Warm amber bounce on underside porch rafters matching golden-hour mood
-    lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker;
-    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker;
+    // Dial back real-time lantern & door fill once Cycles UV1 lightmap owns static porch bounce
+    const dynScale = cabinShellLoaded ? 0.46 : 1.0;
+    lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
+    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale;
 
     const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
     wedgeMat.opacity = Math.min(0.45, mood.doorLightIntensity * 0.062 + doorSwingOpen * 0.24);
 
     const preset = WINDOW_PRESETS[moodId];
+    for (const m of extShellMaterials) {
+      m.lightMapIntensity = m.metalness > 0.5 ? preset.extLm * 0.72 : preset.extLm;
+    }
     const safeFade = Math.max(0, Math.min(1, glassFade));
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
       mat.uniforms.uTime!.value = time;
@@ -1975,6 +2089,7 @@ export function buildCabin(
       winLiteLeft, winLiteRight,
       wedgeMat, glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
+      ...extShellMaterials,
     ]) {
       mat.dispose();
     }

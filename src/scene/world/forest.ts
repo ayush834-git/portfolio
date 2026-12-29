@@ -455,9 +455,9 @@ export function buildForest(
     overhangGeo.computeVertexNormals();
   }
   const overhangSpots: Array<{ pos: [number, number, number]; rot: [number, number, number]; s: number }> = [
-    { pos: [-5.6, 4.1, 11.4], rot: [0.18, -0.25, -0.28], s: 1.15 },
-    { pos: [-4.8, 4.45, 11.9], rot: [0.12, -0.1, -0.35], s: 0.92 },
-    { pos: [0.8, 4.4, 10.6], rot: [0.15, Math.PI + 0.38, -0.26], s: 1.18 },
+    { pos: [-4.55, 3.22, 11.7], rot: [0.22, -0.22, -0.24], s: 1.05 },
+    { pos: [1.65, 3.28, 10.6], rot: [0.24, Math.PI + 0.34, -0.22], s: 1.18 },
+    { pos: [2.25, 3.52, 11.1], rot: [0.18, Math.PI + 0.25, -0.18], s: 0.96 },
   ];
   const overhangMesh = new InstancedMesh(overhangGeo, foliageMat, overhangSpots.length);
   for (let i = 0; i < overhangSpots.length; i++) {
