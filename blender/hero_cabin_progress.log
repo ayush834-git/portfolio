@@ -1,0 +1,10 @@
+[01:36:17] Starting hero_cabin ingestion & Cycles UV1 bake
+[01:36:17] Cycles device: {'mode': 'GPU (ONEAPI)', 'selected': ['Intel(R) Arc(TM) 130T GPU (16GB)']}
+[01:36:18] Removed ground plane(s): ['ground_plane']
+[01:36:18] Darkened plaster & balustrade regions on izba_wood_atlas_v04_rgba (1024x1024)
+[01:36:18] Measured anchors: porch={'centerX': -4.083, 'frontZ': 4.004, 'deckY': 0.475, 'doorCenter': [-3.963, 1.338, 2.854], 'plaquePos': [-3.163, 1.566, 3.384], 'lanternHook': [-4.133, 2.605, 3.354], 'stepFrontZ': 4.154}
+[01:36:19] Unwrapped shared BakeUV across 27 opaque cabin meshes
+[01:36:19] Baking 2048x2048 DIFFUSE lightmap (samples=128)...
+[01:37:05] Bake finished in 46.01s
+[01:37:06] Encoded baked_cabin_ext_2k.webp (242.8 KB)
+[01:37:06] Exported hero_cabin_raw.glb (3105.9 KB)

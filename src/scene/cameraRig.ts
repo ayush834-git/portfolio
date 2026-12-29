@@ -33,15 +33,15 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
 ];
 
 // Exterior dual centripetal curves (tension = 0.5):
-// Off-axis 3/4 diagonal trail -> organic porch arc past lantern & doorknob -> open doorway (x < 0.19, z >= 2.05)
+// Framing asymmetric notched-log cabin heroically right of headline -> left-side covered entry porch & plaque!
 export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(-3.0, 1.56, 15.2),  // t = 0.00 dramatic 3/4 low-angle clearing (bonfire lower-right foreground)
-    new Vector3(-2.35, 1.66, 11.4), // curving diagonally along trail toward cabin
-    new Vector3(-0.85, 1.77, 7.5),  // aligning cleanly with porch steps (clear of right post & left rail)
-    new Vector3(-0.34, 1.86, 4.35), // porch stair sweep past hanging brass lantern
-    new Vector3(-0.28, 1.86, 3.88), // brass nameplate & satin-brass doorknob framed clear of dot rail
-    new Vector3(-0.55, 1.88, 2.52), // dead-center open doorway threshold (z > front wall 1.70)
+    new Vector3(-3.4, 1.62, 16.4),  // t = 0.00 asymmetric hero Izba cabin framing (porch left-center, bonfire lower-right)
+    new Vector3(-3.2, 1.62, 12.2),  // curving along trail toward left-side covered entry porch
+    new Vector3(-3.45, 1.62, 8.2),  // lining up cleanly with left-side descending porch stairs
+    new Vector3(-3.55, 1.60, 6.25), // porch stairs & carved handrail sweep
+    new Vector3(-3.42, 1.58, 5.45), // left-side covered entry porch, lantern & brass plaque framed cleanly
+    new Vector3(-3.75, 1.56, 4.15), // doorway approach clear of front porch posts
   ],
   false,
   'centripetal',
@@ -50,12 +50,12 @@ export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
 
 export const EXTERIOR_LOOK_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(0.85, 2.32, 1.2),   // slightly upward toward gable, glowing windows, pines & bonfire edge
-    new Vector3(0.52, 2.12, 1.45),
-    new Vector3(0.26, 2.02, 1.82),  // warm window spill & hanging brass lantern
-    new Vector3(0.16, 1.98, 2.15),  // porch plaque & lantern glow
-    new Vector3(-0.18, 1.88, 1.45), // satin-brass doorknob & ajar door
-    new Vector3(-0.55, 1.84, 0.0),  // into open doorway
+    new Vector3(0.45, 2.38, 0.8),   // wide heroic view of all 4 glowing shuttered windows + roof crest + bonfire
+    new Vector3(-0.35, 2.15, 1.4),
+    new Vector3(-2.65, 1.88, 2.6),  // aiming toward left-side covered entry porch & lantern
+    new Vector3(-3.42, 1.68, 3.1),  // hanging lantern & brass nameplate
+    new Vector3(-3.52, 1.58, 3.05), // brass nameplate & porch doorway
+    new Vector3(-3.88, 1.52, 2.35), // into porch doorway
   ],
   false,
   'centripetal',

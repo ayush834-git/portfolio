@@ -478,8 +478,9 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
 
     // Zero procedural Web Audio synth / oscillator / noise generators
     expect(ambienceSrc).not.toMatch(/OscillatorNode|createOscillator|createBufferSource|createBiquadFilter|AudioContext|webkitAudioContext|Dmaj9|playStokePop/);
-    expect(ambienceSrc).toContain('./audio/cabin-ambient.mp3');
-    expect(ambienceSrc).toContain('TARGET_VOLUME = 0.25');
+    expect(ambienceSrc).toContain('./audio/night-forest-ambience.mp3');
+    expect(ambienceSrc).toContain('./audio/hearth-crackle.mp3');
+    expect(ambienceSrc).toContain('MAX_GAIN = 0.35');
     expect(ambienceSrc).toContain('setYouTubeActive');
     expect(ambienceSrc).toContain('pauseAndMute');
     expect(ambienceSrc).toContain("contentType.includes('text/html')");
@@ -514,15 +515,14 @@ describe('Step 3 guidance, optional MP3 ambience, curiosities & sleeve sizing', 
 });
 
 describe('Porch clearance & calm pacing', () => {
-  it('routes II Porch (0.22..0.38) through the open doorway clear of the right porch post (x=+0.54) and door jambs', () => {
+  it('routes II Porch (0.22..0.38) cleanly to the left-side covered entry porch clear of cabin front wall', () => {
     for (let t = 0.22; t < 0.38; t += 0.005) {
       const p = sampleRailPose(t, 16 / 9).position;
-      // Right porch post face is x=+0.54 at z∈[3.87,4.09]; maintain >= 0.35m horizontal clearance
-      expect(p.x).toBeLessThan(0.19);
-      // Left railing end is x=-1.72
-      expect(p.x).toBeGreaterThan(-1.37);
-      // Never clip behind solid front wall at z=1.70
-      expect(p.z).toBeGreaterThanOrEqual(2.05);
+      // Left-side covered entry porch spans x ∈ [-5.53, -2.85]; keep camera approaching from front (+Z > 4.0)
+      expect(p.x).toBeLessThan(-2.5);
+      expect(p.x).toBeGreaterThan(-5.1);
+      // Never clip behind front porch face / steps
+      expect(p.z).toBeGreaterThanOrEqual(4.0);
     }
   });
 });

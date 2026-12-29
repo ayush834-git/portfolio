@@ -1,0 +1,13 @@
+[01:37:09] Ingesting pine, desk, lounge, phonograph, frame...
+[01:37:10] Exported hero_pine_raw.glb (1571.2 KB)
+[01:37:10] [desk] Removing conflicting prop: Open_book_Open_book_Mat_0
+[01:37:10] [desk] Removing conflicting prop: Magnifier_Magnifier_0
+[01:37:10] [desk] Decimated total tris = 25238
+[01:37:12] Exported hero_desk_raw.glb (35352.2 KB)
+[01:37:12] [lounge] Removing extra table: endtable1 top _low_endtable1_0
+[01:37:12] [lounge] Removing extra table: endtable1 top _low.003_endtable1_0
+[01:37:12] Exported hero_lounge_raw.glb (14606.6 KB)
+[01:37:12] [phonograph] Removing stray Icosphere: Icosphere
+[01:37:13] Exported hero_phonograph_raw.glb (4794.0 KB)
+[01:37:13] Exported hero_frame_raw.glb (201.2 KB)
+[01:37:13] All 5 props exported successfully.

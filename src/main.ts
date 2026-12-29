@@ -311,6 +311,7 @@ function boot(): void {
         scrollTrack,
         PORTFOLIO,
         (frame) => {
+          ambience.updateProgress(frame.progress);
           hudRef?.update(frame);
           overlayRef?.update(frame.progress);
           updateDebug?.(

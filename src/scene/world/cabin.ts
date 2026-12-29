@@ -19,7 +19,6 @@ import {
   Object3D,
   PlaneGeometry,
   PointLight,
-  RepeatWrapping,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
@@ -829,6 +828,7 @@ export function buildCabin(
   legacyExtShellGroup.name = 'legacy-ext-shell';
   anchorGroup.add(legacyExtShellGroup);
   const extShellMaterials: MeshStandardMaterial[] = [];
+  const extGlowMats: MeshBasicMaterial[] = [];
   let cabinShellLoaded = false;
 
   // Dimensions (meters) matching ArchDaily PNW micro-cabin proportions
@@ -1513,7 +1513,7 @@ export function buildCabin(
       loadMeshoptProp('./models/shrub_03.glb', gltfLoader),
     ]);
 
-    // 0. Bind Blender Cycles UV1 exterior shell lightmap over tiled UV0 PBR maps
+  // 0. Bind new artist notched-log cabin GLB (russian_izba_game_asset_v05) + Cycles UV1 night lightmap
     if (extShellGlb && extLightMap) {
       await pbrReady;
       extLightMap.colorSpace = SRGBColorSpace;
@@ -1523,74 +1523,132 @@ export function buildCabin(
       extLightMap.needsUpdate = true;
       clonedTextures.push(extLightMap);
 
-      const cloneUnitRepeat = (src: Texture | null): Texture | null => {
-        if (!src) return null;
-        const c = src.clone();
-        c.wrapS = RepeatWrapping;
-        c.wrapT = RepeatWrapping;
-        c.repeat.set(1, 1); // TEXCOORD_0 already carries exact meter-scaled tiling
-        c.anisotropy = Math.min(maxAnisotropy, 16);
-        c.needsUpdate = true;
-        clonedTextures.push(c);
-        return c;
-      };
-
-      const makeExtMat = (
-        src: MeshStandardMaterial,
-        tintHex?: string,
-        roughOverride?: number
-      ): MeshStandardMaterial => {
-        const m = src.clone();
-        m.map = cloneUnitRepeat(src.map);
-        m.normalMap = cloneUnitRepeat(src.normalMap);
-        m.roughnessMap = cloneUnitRepeat(src.roughnessMap);
-        m.metalnessMap = cloneUnitRepeat(src.metalnessMap);
-        if (src.bumpMap) m.bumpMap = cloneUnitRepeat(src.bumpMap);
-        if (tintHex) m.color.set(tintHex);
-        if (roughOverride !== undefined) m.roughness = roughOverride;
-        // Clear aoMap so arm.webp never samples BakeUV (uv1); Cycles GI owns contact occlusion!
-        m.aoMap = null;
-        m.lightMap = extLightMap;
-        m.lightMapIntensity = 1.65;
-        applyHeightFog(m, 9.5);
-        m.needsUpdate = true;
-        extShellMaterials.push(m);
-        return m;
-      };
-
-      const extIronMat = ironMat.clone();
-      extIronMat.color.set('#23272b');
-      extIronMat.roughness = 0.44;
-      extIronMat.metalness = 0.82;
-      extIronMat.lightMap = extLightMap;
-      extIronMat.lightMapIntensity = 1.2;
-      applyHeightFog(extIronMat, 9.5);
-      extShellMaterials.push(extIronMat);
-
-      const shellMats: Record<string, MeshStandardMaterial> = {
-        ext_clapboard: makeExtMat(cedarMat, '#e6d6c3'),
-        ext_deck_planks: makeExtMat(cedarMat, '#cbb297'),
-        ext_timber_trim: makeExtMat(cedarMat, '#9e7f64'),
-        ext_window_trim: makeExtMat(cedarMat, '#72553d', 0.82),
-        ext_shingles: makeExtMat(shingleMat, '#d8d2cb', 0.92),
-        ext_stone: makeExtMat(stonePlinthMat, '#c8c3bb'),
-        ext_iron: extIronMat,
-      };
-
-      extShellGlb.name = 'cabin-shell-cycles-uv1';
+      const opaqueNames = new Set([
+        'izba_opaque_wood_and_stone',
+        'chimney_mortar',
+        'weathered_sheet_metal',
+      ]);
+      const seenMats = new Set<Material>();
+      const noShadowRe = /decal|patina|cobweb|moss|hinge|peg|rope/i;
+      extShellGlb.name = 'hero-izba-cabin-cycles-uv1';
       extShellGlb.traverse((c) => {
         const mesh = c as Mesh;
         if (!mesh.isMesh) return;
-        const origName = Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material?.name;
-        const bound = origName ? shellMats[origName] : undefined;
-        if (bound) mesh.material = bound;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const raw of mats) {
+          if (!(raw instanceof MeshStandardMaterial) || seenMats.has(raw)) continue;
+          seenMats.add(raw);
+          const mn = raw.name || '';
+          if (opaqueNames.has(mn)) {
+            raw.aoMap = null;
+            raw.lightMap = extLightMap;
+            raw.lightMapIntensity = 1.65;
+            if (raw.map) raw.map.anisotropy = Math.min(maxAnisotropy, 16);
+            raw.needsUpdate = true;
+            extShellMaterials.push(raw);
+          } else if (mn.includes('cutout')) {
+            raw.alphaTest = 0.42;
+            raw.alphaToCoverage = true;
+            raw.transparent = false;
+            raw.depthWrite = true;
+            raw.side = DoubleSide;
+            raw.needsUpdate = true;
+          } else if (mn.includes('patina')) {
+            raw.transparent = true;
+            raw.depthWrite = false;
+            raw.side = DoubleSide;
+            raw.needsUpdate = true;
+          }
+          applyHeightFog(raw, 9.5);
+        }
+        const skipShadow = noShadowRe.test(mesh.name || '');
+        mesh.castShadow = !skipShadow;
+        mesh.receiveShadow = !skipShadow;
       });
+
+      // Hide legacy procedural cabin shell, old door, old windows, old porch chair/stool/rack
       legacyExtShellGroup.visible = false;
+      doorPivot.visible = false;
+      doorWarmBack.visible = false;
+      doorWedge.visible = false;
+      chair.visible = false;
+      stool.visible = false;
+      rack.visible = false;
       for (const w of exteriorWindows) {
         w.trimGroup.visible = false;
+        w.roomMesh.visible = false;
+        w.glassMesh.visible = false;
       }
+
+      // Soft warm golden tungsten window pane texture (curtain pleats + cross muntin, zero orange bullseye dot!)
+      const heroWinCanvas = document.createElement('canvas');
+      heroWinCanvas.width = 256;
+      heroWinCanvas.height = 320;
+      const hwCtx = heroWinCanvas.getContext('2d')!;
+      const hwBg = hwCtx.createLinearGradient(0, 0, 0, 320);
+      hwBg.addColorStop(0.0, '#d88e48');
+      hwBg.addColorStop(0.38, '#f5ba6f');
+      hwBg.addColorStop(0.76, '#ffcf88');
+      hwBg.addColorStop(1.0, '#b56e32');
+      hwCtx.fillStyle = hwBg;
+      hwCtx.fillRect(0, 0, 256, 320);
+      // Soft sheer vertical curtain pleats along left & right edges
+      for (let x = 0; x < 54; x++) {
+        const a = (1 - x / 54) * 0.42 * (0.65 + 0.35 * Math.sin(x * 0.42));
+        hwCtx.fillStyle = `rgba(68, 36, 18, ${a})`;
+        hwCtx.fillRect(x, 0, 1, 320);
+        hwCtx.fillRect(255 - x, 0, 1, 320);
+      }
+      // Subtle recessed interior perimeter shadow
+      const hwVig = hwCtx.createRadialGradient(128, 175, 42, 128, 160, 195);
+      hwVig.addColorStop(0, 'rgba(255, 240, 205, 0.25)');
+      hwVig.addColorStop(1, 'rgba(42, 20, 8, 0.52)');
+      hwCtx.fillStyle = hwVig;
+      hwCtx.fillRect(0, 0, 256, 320);
+      // Subtle interior timber sash muntin bars matching carved cabin window proportions
+      hwCtx.fillStyle = '#3b2414';
+      hwCtx.fillRect(122, 0, 12, 224);
+      hwCtx.fillRect(0, 218, 256, 12);
+      const heroGlowTex = new CanvasTexture(heroWinCanvas);
+      heroGlowTex.colorSpace = SRGBColorSpace;
+      clonedTextures.push(heroGlowTex);
+      const glowMatHero = new MeshBasicMaterial({
+        map: heroGlowTex,
+        color: new Color(1.05, 0.96, 0.84),
+        transparent: true,
+        opacity: 0.92,
+      });
+      extGlowMats.push(glowMatHero);
+      const addHeroWindowGlow = (
+        cx: number,
+        cy: number,
+        cz: number,
+        w: number,
+        h: number,
+        rotY: number
+      ) => {
+        const m = new Mesh(new PlaneGeometry(w, h), glowMatHero);
+        m.position.set(cx, cy, cz);
+        m.rotation.y = rotY;
+        anchorGroup.add(m);
+      };
+      // Exact anchors from blender/hero_cabin_anchors.json
+      addHeroWindowGlow(-1.326, 1.749, 3.22, 0.78, 0.96, 0);
+      addHeroWindowGlow(0.90, 1.749, 3.22, 0.78, 0.96, 0);
+      addHeroWindowGlow(3.126, 1.749, 3.22, 0.78, 0.96, 0);
+      addHeroWindowGlow(0.90, 4.053, 3.20, 0.56, 0.68, 0);
+      addHeroWindowGlow(4.82, 1.791, -0.308, 0.64, 0.78, Math.PI / 2);
+      addHeroWindowGlow(0.90, 1.769, -3.20, 0.60, 0.74, Math.PI);
+      addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2);
+
+      // Re-anchor hanging lantern, flush brass nameplate on left log wall under lantern, & doorway spill light
+      lanternPivot.position.set(-4.133, 2.58, 3.32);
+      plaqueGroup.position.set(-4.46, 1.56, 2.66);
+      plaqueGroup.scale.setScalar(0.76);
+      plaqueGroup.rotation.y = 0;
+      doorLight.position.set(-3.963, 1.55, 3.10);
+
+      // Attach quantized Meshopt GLB directly (skipping mergeGeometries so Interleaved/quantized buffers never drop!)
       anchorGroup.add(extShellGlb);
       cabinShellLoaded = true;
     }
@@ -1608,8 +1666,8 @@ export function buildCabin(
       lanternPivot.add(lanternWrap);
     }
 
-    // 2. Replace primitive porch stool with Poly Haven wooden_stool_01.glb + flush ceramic mug
-    if (stoolGlb) {
+    // 2. Replace primitive porch stool with Poly Haven wooden_stool_01.glb + flush ceramic mug (only when legacy shell active)
+    if (stoolGlb && !cabinShellLoaded) {
       stool.visible = false;
       const warmTint = new Color('#c2a586');
       stoolGlb.traverse((child) => {
@@ -1634,20 +1692,20 @@ export function buildCabin(
     // 3. Instanced hero fern_02.glb clumps with base-pinned vertex-shader wind sway
     if (fernGlb) {
       const fernCoords: Array<[number, number, number, number]> = [
-        // Tight overgrown porch front apron flanking steps (hides 90° box-meets-ground seam)
-        [-3.32, 4.34, 0.48, 0.4],
+        // Tight overgrown porch front apron flanking hero Izba cabin (cleared outside porch stairs)
+        [-5.65, 3.85, 0.48, 0.4],
         [-2.78, 4.46, 0.52, 1.8],
         [-2.12, 4.32, 0.44, 3.1],
         [0.82, 4.34, 0.46, 0.9],
         [1.48, 4.48, 0.54, 2.3],
         [2.28, 4.38, 0.48, 4.2],
         [3.18, 4.32, 0.52, 5.1],
-        // Side foundation plinth seam (cleared outside left lean-to woodshed X in [-5.15, -3.30], Z in [-2.80, +0.90])
-        [-3.52, 1.65, 0.5, 1.1],
-        [-5.45, -0.45, 0.54, 2.8],
-        [-5.35, -2.15, 0.52, 1.9],
-        [3.5, 0.85, 0.5, 0.7],
-        [3.58, -1.25, 0.56, 3.9],
+        // Side foundation plinth seam
+        [-5.85, 1.65, 0.5, 1.1],
+        [-5.95, -0.45, 0.54, 2.8],
+        [-5.85, -2.15, 0.52, 1.9],
+        [5.35, 0.85, 0.5, 0.7],
+        [5.45, -1.25, 0.56, 3.9],
         // Existing clearing clusters
         [-3.95, 2.95, 0.56, 0.4],
         [-4.25, 1.35, 0.48, 1.9],
@@ -1825,10 +1883,10 @@ export function buildCabin(
     }
   };
 
-  // Split-firewood log stack tucked beside front-right porch pier (inside warm bonfire light radius, clear of stone pier)
+  // Split-firewood log stack tucked beside front-right corner (clear of hero Izba cabin)
   {
-    const stackX = 3.62;
-    const stackZ = 3.65;
+    const stackX = 5.45;
+    const stackZ = 3.15;
     const stackY = getGroundHeight(stackX, stackZ) - groundY;
     const stackGrp = new Group();
     stackGrp.name = 'porch-side-firewood';
@@ -1902,8 +1960,8 @@ export function buildCabin(
   });
   const signGroup = new Group();
   signGroup.name = 'trail-signpost';
-  const signX = -3.65;
-  const signZ = 7.2;
+  const signX = -4.65;
+  const signZ = 7.4;
   signGroup.position.set(signX, getGroundHeight(signX, signZ) - groundY - 0.08, signZ);
   signGroup.rotation.y = 0.42;
   const signPost = new Mesh(new BoxGeometry(0.11, 1.48, 0.11), beamMat);
@@ -2061,13 +2119,14 @@ export function buildCabin(
 
   const ready = Promise.all([pbrReady, loadProps()]).then(() => undefined);
 
-  const chimneyTopWorld = new Vector3(bodyW / 2 - 0.15, groundY + deckY + wallH + ridgeExtra + 1.38, bodyZ - 0.9);
-  const lanternWorld = new Vector3(0.18, groundY + deckY + wallH - 0.72, frontWallZ + 1.15);
+  const chimneyTopWorld = new Vector3(2.22, groundY + 5.75, -0.80);
+  const lanternWorld = new Vector3(-4.133, groundY + 1.92, 3.32);
   const frontWindowWorlds: readonly Vector3[] = [
-    new Vector3(-2.05, groundY + deckY + 1.48, frontWallZ + 0.08),
-    new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.08),
+    new Vector3(-1.326, groundY + 1.749, 3.34),
+    new Vector3(0.90, groundY + 1.749, 3.34),
+    new Vector3(3.126, groundY + 1.749, 3.34),
   ];
-  const pushInWindowWorld = new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.05);
+  const pushInWindowWorld = new Vector3(-1.326, groundY + 1.749, 3.30);
 
   const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number; extLm: number }> = {
     night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22, extLm: 1.65 },
@@ -2099,6 +2158,14 @@ export function buildCabin(
     const preset = WINDOW_PRESETS[moodId];
     for (const m of extShellMaterials) {
       m.lightMapIntensity = m.metalness > 0.5 ? preset.extLm * 0.72 : preset.extLm;
+    }
+    for (const gm of extGlowMats) {
+      gm.opacity = moodId === 'night' ? 0.92 : moodId === 'dusk' ? 0.68 : 0.36;
+      gm.color.setRGB(
+        preset.tint.r * (1.2 + preset.intensity * 0.4),
+        preset.tint.g * (1.0 + preset.intensity * 0.25),
+        preset.tint.b * (0.72 + preset.intensity * 0.18)
+      );
     }
     const safeFade = Math.max(0, Math.min(1, glassFade));
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
@@ -2143,6 +2210,7 @@ export function buildCabin(
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       signFaceMat,
       ...extShellMaterials,
+      ...extGlowMats,
     ]) {
       mat.dispose();
     }

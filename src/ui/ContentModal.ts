@@ -248,7 +248,10 @@ export class ContentModal {
        <div class="contact-meta">
          <span>${escapeHtml(config.owner.availability)}</span>
          <span>${escapeHtml(config.owner.coordinates)}</span>
-       </div>`
+       </div>
+       <p class="mono-label" style="margin-top:1.4rem;opacity:0.55;font-size:0.65rem;line-height:1.6;">
+         3D Credits · Russian Izba Cabin, Pine Tree, Antique Wooden Desk, Lounge Set, Vintage Gramophone (Rigdhi) &amp; Carved Frame via Sketchfab · Textures via Poly Haven CC0 · Audio slots ready for Freesound CC0 ambience loops.
+       </p>`
     );
     this.root?.querySelector('#modal-copy-email')?.addEventListener('click', onCopyEmail);
   }

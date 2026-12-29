@@ -299,11 +299,6 @@ export function buildForest(
     if (x > 2.5 && x < 18.5 && z > -2.5 && z < 11.5) continue;
     // Keep misty mountain vista valley corridor open behind cabin left!
     if (z < -10 && x < 2.2 && x > -22 && radius < 42) continue;
-    // Keep Fire Lookout Tower sightline clear on upper-right ridge (20.5, -28.0) from Approach cam (-3.0, 15.2)
-    if (z < -1 && z > -32 && x > 4.5 && x < 26) {
-      const rayX = -3.0 + ((15.2 - z) / 43.2) * 23.5;
-      if (Math.abs(x - rayX) < 4.2) continue;
-    }
     // Keep camera spline rail clear
     if (isTooCloseToCamera(x, z, 3.6)) continue;
 
@@ -630,7 +625,80 @@ export function buildForest(
   group.add(stepStoneMesh);
 
   // Fallen mossy log replaced in Phase 3 by real scanned dead_tree_trunk.glb assets in cabin.ts.
-  const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => {
+  // Also swap the nearest 14 ring-1 pines with artist hero_pine.glb (darkened midnight foliage, InstancedMesh!).
+  const heroPineGroup = new Group();
+  heroPineGroup.name = 'hero-pine-ring1';
+  group.add(heroPineGroup);
+
+  const loadHeroPines = async () => {
+    try {
+      const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+        import('three/examples/jsm/loaders/GLTFLoader.js'),
+        import('three/examples/jsm/libs/meshopt_decoder.module.js'),
+      ]);
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      const gltf = await loader.loadAsync('./models/hero_pine.glb');
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+
+      const swapCount = Math.min(14, nearTrees.length);
+      const zeroMat = new Matrix4().makeScale(0, 0, 0);
+      const savedTransforms: Array<{ pos: Vector3; quat: Quaternion; scale: Vector3 }> = [];
+      for (let i = 0; i < swapCount; i++) {
+        const t = nearTrees[i]!;
+        const y = getGroundHeight(t.x, t.z) - 0.14;
+        savedTransforms.push({
+          pos: new Vector3(t.x, y, t.z),
+          quat: new Quaternion().setFromEuler(dummy.rotation.set(0, t.rotY, 0)),
+          scale: new Vector3(t.scale * 0.92, t.scale * 0.98, t.scale * 0.92),
+        });
+        // Collapse replaced procedural slot cleanly to zero so zero overlapping double-trees render!
+        trunkMesh.setMatrixAt(i, zeroMat);
+        foliageMesh.setMatrixAt(i, zeroMat);
+      }
+      trunkMesh.instanceMatrix.needsUpdate = true;
+      foliageMesh.instanceMatrix.needsUpdate = true;
+
+      const tmpM = new Matrix4();
+      const comb = new Matrix4();
+      const leafTint = new Color('#1d2e24');
+      root.traverse((child) => {
+        const src = child as import('three').Mesh;
+        if (!src.isMesh) return;
+        const rawMat = (Array.isArray(src.material) ? src.material[0] : src.material) as MeshStandardMaterial;
+        const mat = rawMat.clone();
+        if ((mat.name || '').toLowerCase().includes('leav')) {
+          mat.color.copy(leafTint).multiplyScalar(1.35);
+          mat.alphaTest = 0.42;
+          mat.alphaToCoverage = true;
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.side = DoubleSide;
+          mat.roughness = 0.9;
+        } else {
+          mat.color.multiplyScalar(0.68);
+        }
+        applyHeightFog(mat, 9.5);
+        const inst = new InstancedMesh(src.geometry, mat, swapCount);
+        const isLeaf = (mat.name || '').toLowerCase().includes('leav');
+        inst.castShadow = !isLeaf;
+        inst.receiveShadow = true;
+        for (let i = 0; i < swapCount; i++) {
+          const st = savedTransforms[i]!;
+          tmpM.compose(st.pos, st.quat, st.scale);
+          comb.copy(tmpM).multiply(src.matrixWorld);
+          inst.setMatrixAt(i, comb);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        heroPineGroup.add(inst);
+      });
+    } catch (err) {
+      console.warn('[forest] hero_pine.glb load skipped; keeping procedural Douglas-firs.', err);
+    }
+  };
+
+  const ready = Promise.all([barkPbr.ready, rockPbr.ready, loadHeroPines()]).then(() => {
     if (rockMat.normalMap) {
       wetStoneMat.normalMap = rockMat.normalMap;
       wetStoneMat.normalScale.set(0.75, 0.75);

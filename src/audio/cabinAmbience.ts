@@ -1,27 +1,61 @@
 /**
- * Clean optional background <audio> track loader (zero procedural synthesis / zero Web Audio nodes).
+ * Dual-track CC0 ambient <audio> loader & crossfader (zero procedural synthesis / zero Web Audio nodes).
  *
- * - Plays ONLY if a real user-supplied audio file exists at `/audio/cabin-ambient.mp3`
- *   (resolved relative to Vite `base: './'` as `./audio/cabin-ambient.mp3`).
- * - Loops smoothly with volume fade-in/out at 0.25 gain.
- * - Auto-ducks smoothly to 0 whenever the 3D Phonograph YouTube player is playing,
- *   and fades back to 0.25 when YouTube pauses/closes (unless the user muted audio).
+ * - Exterior (t < 0.34 or t > 0.84): ./audio/night-forest-ambience.mp3
+ * - Interior (0.34 <= t <= 0.84):    ./audio/hearth-crackle.mp3
+ * - Smoothly crossfades by scroll progress, capped at 0.35 max gain.
+ * - Auto-pauses when document.hidden, resumes when visible (if unmuted).
+ * - Auto-ducks smoothly to 0 whenever the Hearth Phonograph YouTube player is active.
+ * - Gracefully reports unavailable when either file is absent (zero console errors).
  */
 export type AmbientAvailability = 'pending' | 'yes' | 'no';
 
-const AMBIENT_TRACK_URL = './audio/cabin-ambient.mp3';
-const TARGET_VOLUME = 0.25;
+const EXTERIOR_URL = './audio/night-forest-ambience.mp3';
+const INTERIOR_URL = './audio/hearth-crackle.mp3';
+const MAX_GAIN = 0.35;
+
+function isInteriorAudioProgress(t: number): boolean {
+  return t >= 0.34 && t <= 0.84;
+}
 
 export class CabinAmbience {
-  private audio: HTMLAudioElement | null = null;
+  private extAudio: HTMLAudioElement | null = null;
+  private intAudio: HTMLAudioElement | null = null;
+  private hasExt = false;
+  private hasInt = false;
   private availability: AmbientAvailability = 'pending';
   private probePromise: Promise<boolean> | null = null;
-  private fadeRafId = 0;
 
   private started = false;
   private userMuted = false;
   private youtubeActive = false;
+  private tabHidden = false;
+  private currentProgress = 0;
   private disposed = false;
+
+  private curExtGain = 0;
+  private curIntGain = 0;
+  private rafId = 0;
+  private lastTick = 0;
+
+  private readonly onVisibilityChange = () => {
+    this.tabHidden = document.hidden;
+    if (!this.started || this.userMuted) return;
+    if (this.tabHidden) {
+      this.extAudio?.pause();
+      this.intAudio?.pause();
+    } else if (!this.youtubeActive) {
+      this.ensurePlaybackForAvailable();
+      this.startFadeLoop();
+    }
+  };
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      this.tabHidden = document.hidden;
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+  }
 
   public getAvailability(): AmbientAvailability {
     return this.availability;
@@ -32,7 +66,18 @@ export class CabinAmbience {
   }
 
   public isActive(): boolean {
-    return this.started && !this.userMuted && this.availability === 'yes' && Boolean(this.audio && !this.audio.paused);
+    if (!this.started || this.userMuted || this.availability !== 'yes') return false;
+    return Boolean((this.extAudio && !this.extAudio.paused) || (this.intAudio && !this.intAudio.paused));
+  }
+
+  private async headCheckAudio(url: string): Promise<boolean> {
+    try {
+      const res = await fetch(url, { method: 'HEAD' });
+      const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+      return res.ok && !contentType.includes('text/html') && !contentType.includes('application/json');
+    } catch {
+      return false;
+    }
   }
 
   public probe(): Promise<boolean> {
@@ -41,128 +86,179 @@ export class CabinAmbience {
     if (this.probePromise) return this.probePromise;
 
     this.probePromise = (async () => {
-      try {
-        const res = await fetch(AMBIENT_TRACK_URL, { method: 'HEAD' });
-        const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-        const isRealAudioFile =
-          res.ok && !contentType.includes('text/html') && !contentType.includes('application/json');
-        this.availability = isRealAudioFile ? 'yes' : 'no';
-        return isRealAudioFile;
-      } catch {
-        this.availability = 'no';
-        return false;
-      }
+      const [extOk, intOk] = await Promise.all([
+        this.headCheckAudio(EXTERIOR_URL),
+        this.headCheckAudio(INTERIOR_URL),
+      ]);
+      this.hasExt = extOk;
+      this.hasInt = intOk;
+      this.availability = extOk || intOk ? 'yes' : 'no';
+      return this.availability === 'yes';
     })();
 
     return this.probePromise;
   }
 
-  private ensureAudioElement(): HTMLAudioElement {
-    if (this.audio) return this.audio;
-    const el = new Audio(AMBIENT_TRACK_URL);
+  private createTrack(url: string, onFail: () => void): HTMLAudioElement {
+    const el = new Audio(url);
     el.loop = true;
     el.preload = 'none';
     el.volume = 0;
-    el.addEventListener('error', () => {
-      // Fallback safely if the file is missing or not decodable audio
-      this.availability = 'no';
-      this.started = false;
-      this.cancelFade();
-    });
-    this.audio = el;
+    el.addEventListener('error', onFail);
     return el;
   }
 
-  private cancelFade(): void {
-    if (this.fadeRafId) {
-      cancelAnimationFrame(this.fadeRafId);
-      this.fadeRafId = 0;
+  private ensureAudioElements(): void {
+    if (this.hasExt && !this.extAudio) {
+      this.extAudio = this.createTrack(EXTERIOR_URL, () => {
+        this.hasExt = false;
+        if (!this.hasInt) this.availability = 'no';
+      });
+    }
+    if (this.hasInt && !this.intAudio) {
+      this.intAudio = this.createTrack(INTERIOR_URL, () => {
+        this.hasInt = false;
+        if (!this.hasExt) this.availability = 'no';
+      });
     }
   }
 
-  private fadeTo(target: number, durationMs: number, pauseAtZero = false): void {
-    const el = this.audio;
-    if (!el || this.disposed) return;
-    this.cancelFade();
-
-    const startVol = el.volume;
-    const clampedTarget = Math.max(0, Math.min(1, target));
-    if (Math.abs(clampedTarget - startVol) < 0.002 || durationMs <= 0) {
-      el.volume = clampedTarget;
-      if (pauseAtZero && clampedTarget === 0) el.pause();
-      return;
+  private ensurePlaybackForAvailable(): void {
+    this.ensureAudioElements();
+    if (this.extAudio && this.extAudio.paused) {
+      void this.extAudio.play().catch(() => {});
     }
+    if (this.intAudio && this.intAudio.paused) {
+      void this.intAudio.play().catch(() => {});
+    }
+  }
 
-    const startTime = performance.now();
-    const step = (now: number) => {
-      if (this.disposed || !this.audio) return;
-      const t = Math.min(1, (now - startTime) / durationMs);
-      const eased = t * t * (3 - 2 * t);
-      this.audio.volume = startVol + (clampedTarget - startVol) * eased;
-      if (t < 1) {
-        this.fadeRafId = requestAnimationFrame(step);
-      } else {
-        this.fadeRafId = 0;
-        if (pauseAtZero && clampedTarget === 0) {
-          this.audio.pause();
+  private getTargets(): { ext: number; int: number } {
+    if (!this.started || this.userMuted || this.youtubeActive || this.tabHidden || this.availability !== 'yes') {
+      return { ext: 0, int: 0 };
+    }
+    const inside = isInteriorAudioProgress(this.currentProgress);
+    if (this.hasExt && this.hasInt) {
+      return inside ? { ext: 0, int: MAX_GAIN } : { ext: MAX_GAIN, int: 0 };
+    }
+    if (this.hasExt) return { ext: MAX_GAIN, int: 0 };
+    if (this.hasInt) return { ext: 0, int: MAX_GAIN };
+    return { ext: 0, int: 0 };
+  }
+
+  private stopFadeLoop(): void {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  private startFadeLoop(): void {
+    if (this.rafId || this.disposed) return;
+    this.lastTick = performance.now();
+    const tick = (now: number) => {
+      if (this.disposed) return;
+      const dt = Math.min(0.08, Math.max(0.001, (now - this.lastTick) / 1000));
+      this.lastTick = now;
+
+      const targets = this.getTargets();
+      const rate = 1 - Math.exp(-3.2 * dt);
+      this.curExtGain += (targets.ext - this.curExtGain) * rate;
+      this.curIntGain += (targets.int - this.curIntGain) * rate;
+
+      if (Math.abs(targets.ext - this.curExtGain) < 0.002) this.curExtGain = targets.ext;
+      if (Math.abs(targets.int - this.curIntGain) < 0.002) this.curIntGain = targets.int;
+
+      if (this.extAudio) {
+        this.extAudio.volume = Math.max(0, Math.min(MAX_GAIN, this.curExtGain));
+        if (this.curExtGain === 0 && targets.ext === 0 && !this.extAudio.paused && (this.userMuted || this.youtubeActive)) {
+          this.extAudio.pause();
         }
       }
+      if (this.intAudio) {
+        this.intAudio.volume = Math.max(0, Math.min(MAX_GAIN, this.curIntGain));
+        if (this.curIntGain === 0 && targets.int === 0 && !this.intAudio.paused && (this.userMuted || this.youtubeActive)) {
+          this.intAudio.pause();
+        }
+      }
+
+      const settled =
+        Math.abs(targets.ext - this.curExtGain) < 0.002 &&
+        Math.abs(targets.int - this.curIntGain) < 0.002;
+      if (settled) {
+        this.rafId = 0;
+      } else {
+        this.rafId = requestAnimationFrame(tick);
+      }
     };
-    this.fadeRafId = requestAnimationFrame(step);
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  public updateProgress(t: number): void {
+    const prevInside = isInteriorAudioProgress(this.currentProgress);
+    this.currentProgress = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+    const nextInside = isInteriorAudioProgress(this.currentProgress);
+    if (prevInside !== nextInside && this.started && !this.userMuted && !this.youtubeActive && !this.tabHidden) {
+      this.ensurePlaybackForAvailable();
+      this.startFadeLoop();
+    }
   }
 
   /**
-   * Starts fading in `/audio/cabin-ambient.mp3` if present.
-   * Returns `true` if playback started, or `false` if no valid track exists.
+   * Starts fading in the active zone's ambient loop if available.
+   * Returns `true` if playback started, or `false` if neither MP3 is present.
    */
   public playIfAvailable(): boolean {
     if (this.disposed || this.availability !== 'yes') return false;
     this.userMuted = false;
     this.started = true;
-    const el = this.ensureAudioElement();
-    const playPromise = el.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        this.started = false;
-      });
+    if (!this.tabHidden && !this.youtubeActive) {
+      this.ensurePlaybackForAvailable();
     }
-    this.fadeTo(this.youtubeActive ? 0 : TARGET_VOLUME, 1200);
+    this.startFadeLoop();
     return true;
   }
 
   public setYouTubeActive(active: boolean): void {
     if (this.youtubeActive === active) return;
     this.youtubeActive = active;
-    if (!this.audio || !this.started) return;
-    if (active) {
-      this.fadeTo(0, 450);
-    } else if (!this.userMuted && this.availability === 'yes') {
-      if (this.audio.paused) {
-        void this.audio.play().catch(() => {});
-      }
-      this.fadeTo(TARGET_VOLUME, 900);
+    if (!this.started) return;
+    if (!active && !this.userMuted && !this.tabHidden && this.availability === 'yes') {
+      this.ensurePlaybackForAvailable();
     }
+    this.startFadeLoop();
   }
 
-  /**
-   * Immediately mutes and pauses the background MP3.
-   */
   public pauseAndMute(): void {
     this.userMuted = true;
-    this.cancelFade();
-    if (this.audio) {
-      this.audio.volume = 0;
-      this.audio.pause();
+    this.stopFadeLoop();
+    this.curExtGain = 0;
+    this.curIntGain = 0;
+    if (this.extAudio) {
+      this.extAudio.volume = 0;
+      this.extAudio.pause();
+    }
+    if (this.intAudio) {
+      this.intAudio.volume = 0;
+      this.intAudio.pause();
     }
   }
 
   public dispose(): void {
     this.disposed = true;
-    this.cancelFade();
-    if (this.audio) {
-      this.audio.pause();
-      this.audio.src = '';
-      this.audio = null;
+    this.stopFadeLoop();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    if (this.extAudio) {
+      this.extAudio.pause();
+      this.extAudio.src = '';
+      this.extAudio = null;
+    }
+    if (this.intAudio) {
+      this.intAudio.pause();
+      this.intAudio.src = '';
+      this.intAudio = null;
     }
   }
 }

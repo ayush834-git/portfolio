@@ -43,7 +43,6 @@ import { buildBonfire } from './world/bonfire.ts';
 import { buildCabin, loadOptionalCabinGLB } from './world/cabin.ts';
 import { buildForest } from './world/forest.ts';
 import { buildInterior, type InteractablePayload, type InteriorInteractable } from './world/interior.ts';
-import { buildLookoutTower } from './world/lookoutTower.ts';
 import type { PhonographPlaybackState } from './phonograph.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 
@@ -170,9 +169,6 @@ export function createCabinExperience(
   const forest = buildForest(textures, maxAniso);
   exteriorGroup.add(forest.group);
 
-  const lookoutTower = buildLookoutTower(20.5, -28.0, 3.1);
-  exteriorGroup.add(lookoutTower.group);
-
   const atmosphere = buildAtmosphere(
     textures,
     cabin.chimneyTopWorld,
@@ -227,7 +223,6 @@ export function createCabinExperience(
     activeQualityConfig = cfg;
     sceneRenderer.setQuality(cfg);
     forest.setQuality(cfg);
-    lookoutTower.setQuality(cfg);
     atmosphere.setQuality(cfg);
     bonfire.setQuality(cfg);
     cabin.setQuality(cfg);
@@ -1008,7 +1003,6 @@ export function createCabinExperience(
       cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
-      lookoutTower.update(elapsed, currentMood);
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
       interior.update(elapsed, dt, currentMood, activeMoodId, cb.getPlaybackState?.());
@@ -1118,7 +1112,6 @@ export function createCabinExperience(
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
-    lookoutTower.update(0, currentMood);
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
 
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
@@ -1303,7 +1296,6 @@ export function createCabinExperience(
     cabin.dispose();
     bonfire.dispose();
     forest.dispose();
-    lookoutTower.dispose();
     interior.dispose();
     atmosphere.dispose();
     textures.dispose();

@@ -2203,8 +2203,8 @@ export function buildInterior(
   // Track high-res desk textures so setQuality preserves 16x anisotropy on High tier
   let jPageTexRef: CanvasTexture | null = null;
   let rPageTexRef: CanvasTexture | null = null;
-  let bakedDeskTexRef: Texture | null = null;
   let roomLightMapRef: Texture | null = null;
+  let heroVinylRef: Object3D | null = null;
 
   const yieldFrame = (): Promise<void> =>
     new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -2214,13 +2214,11 @@ export function buildInterior(
     const { loader, draco } = await createMeshoptLoader();
     try {
     const [
-      deskBakedGlb,
-      bakedDeskTex,
+      heroDeskGlb,
       roomShellGlb,
       roomLightMap,
-      studyChairGlb,
       sconceGlb,
-      chairGlb,
+      heroLoungeGlb,
       cabinetGlb,
       oilLampGlb,
       sofaGlb,
@@ -2229,21 +2227,21 @@ export function buildInterior(
       candlesGlb,
       chandelierGlb,
       radioGlb,
+      heroPhonoGlb,
+      heroFrameGlb,
       rugDiffTex,
       rugNorTex,
       rugArmTex,
     ] = await Promise.all([
-      loadProp('./models/desk_baked.glb?v=2', loader),
-      loadTexAsync('./textures/baked_desk_2k.webp?v=2', true),
+      loadProp('./models/hero_desk.glb', loader),
       loader
         .loadAsync('./models/room_shell_uv1.glb?v=2')
         .catch(() => new Promise((r) => setTimeout(r, 350)).then(() => loader.loadAsync('./models/room_shell_uv1.glb?v=2')))
         .then((g) => g.scene)
         .catch(() => null),
       loadTexAsync('./textures/baked_room_lightmap_2k.webp?v=2', true),
-      loadProp('./models/dining_chair_02.glb', loader),
       loadProp('./models/industrial_wall_sconce.glb', loader),
-      loadProp('./models/mid_century_lounge_chair.glb', loader),
+      loadProp('./models/hero_lounge.glb', loader),
       loadProp('./models/vintage_cabinet_01.glb', loader),
       loadProp('./models/vintage_oil_lamp.glb', loader),
       loadProp('./models/sofa_03.glb', loader),
@@ -2252,6 +2250,8 @@ export function buildInterior(
       loadProp('./models/brass_candleholders.glb', loader),
       loadProp('./models/Chandelier_01.glb', loader),
       loadProp('./models/vintage_radio_transceiver.glb', loader),
+      loadProp('./models/hero_phonograph.glb', loader),
+      loadProp('./models/hero_frame.glb', loader),
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
       loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
       loadTexAsync('./textures/hearth_rug/arm.webp', false),
@@ -2346,60 +2346,44 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Cycles-baked Study Desk (1 single draw call: desk table, 12 leather books, lamp, mug & coaster)
-    let tBox = new Box3(new Vector3(3.2723, 0, -0.5577), new Vector3(4.1677, 0.78, 1.1577));
-    const deskCenterX = 3.72;
-    const deskCenterZ = 0.3;
-    if (deskBakedGlb && bakedDeskTex) {
-      bakedDeskTex.colorSpace = SRGBColorSpace;
-      bakedDeskTex.flipY = false;
-      bakedDeskTex.anisotropy = Math.min(maxAnisotropy, 16);
-      bakedDeskTex.needsUpdate = true;
-      bakedDeskTexRef = bakedDeskTex;
-
-      // baked_desk_2k.webp already carries AgX - Medium High Contrast in sRGB -> disable double tone mapping
-      const bakedDeskMat = new MeshBasicMaterial({
-        map: bakedDeskTex,
-        toneMapped: false,
-      });
-      disposableMaterials.push(bakedDeskMat);
-      deskBakedGlb.name = 'study-desk-cycles-baked';
-      deskBakedGlb.traverse((c) => {
+    // Hero antique roll-top desk with twin green glass lamps & integrated chair against East window
+    const deskCenterX = 3.82;
+    const deskCenterZ = 0.30;
+    const deskTopY = 0.785;
+    let tBox = new Box3(new Vector3(3.41, 0, -0.51), new Vector3(4.23, deskTopY, 1.11));
+    if (heroDeskGlb) {
+      heroDeskGlb.name = 'study-desk-hero-rolltop';
+      heroDeskGlb.traverse((c) => {
         const m = c as Mesh;
-        if (m.isMesh) {
-          m.material = bakedDeskMat;
-          m.castShadow = false;
-          m.receiveShadow = false;
+        if (!m.isMesh) return;
+        m.castShadow = false;
+        m.receiveShadow = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const raw of mats) {
+          if (!(raw instanceof MeshStandardMaterial)) continue;
+          if ((raw.name || '').toLowerCase().includes('lamp')) {
+            raw.emissive.set('#62d88b');
+            raw.emissiveIntensity = 0.65;
+          }
+          raw.envMapIntensity = 0.72;
         }
       });
-      group.add(deskBakedGlb);
-      deskBakedGlb.updateMatrixWorld(true);
-      // Measure table top Y from known Cycles bake bbox (lamp rises to 1.22m above table top 0.78m)
-      const fullBox = new Box3().setFromObject(deskBakedGlb);
-      tBox = new Box3(
-        new Vector3(fullBox.min.x, fullBox.min.y, fullBox.min.z),
-        new Vector3(fullBox.max.x, Math.min(0.78, fullBox.max.y), fullBox.max.z)
-      );
+      const deskWrap = new Group();
+      deskWrap.add(heroDeskGlb);
+      deskWrap.position.set(deskCenterX, 0, deskCenterZ);
+      deskWrap.rotation.y = -Math.PI / 2;
+      group.add(deskWrap);
+      // Warm amber practical glow from twin green glass lampshades across the writing pad
+      const rolltopLampLight = new PointLight(0xffb868, 2.35, 3.8, 1.6);
+      rolltopLampLight.position.set(deskCenterX - 0.08, 1.06, deskCenterZ + 0.34);
+      rolltopLampLight.castShadow = false;
+      group.add(rolltopLampLight);
+      const rolltopGreenBounce = new PointLight(0x7be09a, 0.45, 2.0, 1.8);
+      rolltopGreenBounce.position.set(deskCenterX - 0.06, 1.24, deskCenterZ + 0.42);
+      rolltopGreenBounce.castShadow = false;
+      group.add(rolltopGreenBounce);
     } else {
       addBox(0.92, 0.78, 1.72, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
-    }
-    await yieldFrame();
-
-    // Real Poly Haven CC0 tufted leather study chair (dining_chair_02.glb) pulled back beside desk
-    if (studyChairGlb) {
-      studyChairGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          m.material.envMapIntensity = 0.55;
-        }
-      });
-      fitToHeight(studyChairGlb, 0.96, true);
-      const chWrap = new Group();
-      chWrap.add(studyChairGlb);
-      chWrap.position.set(2.94, 0, -0.78);
-      chWrap.rotation.y = 1.05;
-      group.add(chWrap);
-    } else {
       const studyChair = createWoodenStudyChair(walnutMat, darkTrimMat);
       studyChair.position.set(2.94, 0, -0.78);
       studyChair.rotation.y = 1.05;
@@ -2427,15 +2411,14 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    const deskTopY = 0.78;
     const tCenter = tBox.getCenter(new Vector3());
     motePoints.position.set(3.88, deskTopY + 0.02, 0.04);
 
-    // Open Leather Journal (gently arched 2048px pages + warm lamp falloff matching Cycles bake) — clickable Blog!
+    // Open Leather Journal (gently arched 2048px pages, flush on roll-top writing pad clear of green ink bottle)
     const journalW = 0.42;
     const journalD = 0.29;
     const journalGroup = new Group();
-    journalGroup.position.set(tCenter.x - 0.08, deskTopY + 0.009, tCenter.z - 0.16);
+    journalGroup.position.set(tCenter.x - 0.14, deskTopY + 0.005, tCenter.z - 0.12);
     journalGroup.rotation.y = -Math.PI / 2 + 0.06;
 
     const jRimMat = new MeshStandardMaterial({
@@ -2480,10 +2463,10 @@ export function buildInterior(
       },
     });
 
-    // Brass-Clipped Resume Folio — aligned 1:1 with Cycles baked shadow footprint beside journal
+    // Brass-Clipped Resume Folio — pulled forward/left cleanly clear of the twin green lamp brass base
     const resumeGroup = new Group();
-    resumeGroup.position.set(tCenter.x - 0.06, deskTopY + 0.008, tCenter.z + 0.34);
-    resumeGroup.rotation.y = -Math.PI / 2 - 0.1;
+    resumeGroup.position.set(tCenter.x - 0.16, deskTopY + 0.004, tCenter.z + 0.26);
+    resumeGroup.rotation.y = -Math.PI / 2 - 0.12;
     const rClipMat = new MeshStandardMaterial({
       color: '#cf9b52',
       emissive: new Color('#ff9f43'),
@@ -2523,10 +2506,10 @@ export function buildInterior(
     const coasterH = 0.009;
     steamAnchor.set(coasterX, deskTopY + coasterH + 0.088, coasterZ);
 
-    // Vintage Radio Transceiver on back-center of desk (scaled 0.34m wide, angled toward camera + subtle warm face fill)
+    // Vintage Radio Transceiver seated cleanly on upper roll-top shelf (clear of Book_2 & green lamps)
     const radioWrap = new Group();
     radioWrap.name = 'vintage-radio';
-    radioWrap.position.set(3.98, deskTopY, 0.44);
+    radioWrap.position.set(4.06, heroDeskGlb ? 1.128 : deskTopY, 0.22);
     radioWrap.rotation.y = -Math.PI / 2 + 0.42;
     const dialMat = new MeshStandardMaterial({
       color: '#ff9c3b',
@@ -2689,14 +2672,29 @@ export function buildInterior(
     ctBook.add(ctPages);
     group.add(ctBook);
 
-    // mid_century_lounge_chair angled beside the stove
-    if (chairGlb) {
+    // Hero tufted black leather lounge chair + lamp-topped round side table beside stone fireplace
+    if (heroLoungeGlb) {
       const wrap = new Group();
-      fitToHeight(chairGlb, 0.84, false);
-      wrap.add(chairGlb);
-      wrap.position.set(-2.68, 0.012, 1.05);
-      wrap.rotation.y = 2.48;
+      heroLoungeGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const raw of mats) {
+          if (raw instanceof MeshStandardMaterial && (raw.name || '').toLowerCase().includes('lamp')) {
+            raw.emissive.set('#ffbc6e');
+            raw.emissiveIntensity = 0.25;
+          }
+        }
+      });
+      fitToHeight(heroLoungeGlb, 1.56, false);
+      wrap.add(heroLoungeGlb);
+      wrap.position.set(-2.45, 0.012, 1.24);
+      wrap.rotation.y = 2.38;
       group.add(wrap);
+      const loungeLampLight = new PointLight(0xffae58, 1.25, 3.6, 1.7);
+      loungeLampLight.position.set(-2.65, 1.28, 1.56);
+      loungeLampLight.castShadow = false;
+      group.add(loungeLampLight);
       await yieldFrame();
     }
 
@@ -2713,10 +2711,23 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Articulated procedural vintage brass-horn gramophone (~3k tris) — hero interactive music prop!
+    // Ornate artist vintage brass-horn gramophone (1k optimized, stray Icosphere removed; Z-up -> Y-up!)
     phonograph.group.name = 'phonographGroup';
-    phonograph.group.position.set(-4.04, cabinetTopY - 0.015, 1.68);
-    phonograph.group.rotation.y = Math.PI * 0.42;
+    phonograph.group.position.set(-4.04, cabinetTopY - 0.004, 1.68);
+    phonograph.group.rotation.y = Math.PI * 0.36;
+    if (heroPhonoGlb) {
+      for (const ch of phonograph.group.children) {
+        if (ch !== phonograph.hitMesh) ch.visible = false;
+      }
+      const pWrap = new Group();
+      heroPhonoGlb.rotation.x = Math.PI / 2;
+      fitToHeight(heroPhonoGlb, 0.64, false);
+      heroPhonoGlb.traverse((c) => {
+        if (c.name.toLowerCase().includes('vinyl_disk')) heroVinylRef = c;
+      });
+      pWrap.add(heroPhonoGlb);
+      phonograph.group.add(pWrap);
+    }
     group.add(phonograph.group);
     interactables.push({
       mesh: phonograph.hitMesh,
@@ -2752,10 +2763,37 @@ export function buildInterior(
       const artH = (item.portrait ? 0.78 : 0.6) * item.frameScale;
       const targetAspect = artW / artH;
 
-      // Multi-step beveled walnut & gilded brass frame matching 03 Craft Wall
-      const galFrame = createBeveledPictureFrame(artW, artH, walnutMat, disposableMaterials, 0.04);
-      const hoverMat = galFrame.brassMat;
-      frameWrap.add(galFrame.group);
+      // Carved bronze/gold ornate artist frame on 06 Gallery (Craft Wall stays clean matte studio!)
+      const hoverMat = new MeshStandardMaterial({
+        color: '#a37a45',
+        emissive: new Color('#ff9f43'),
+        emissiveIntensity: 0.04,
+        roughness: 0.36,
+        metalness: 0.85,
+      });
+      disposableMaterials.push(hoverMat);
+      if (heroFrameGlb) {
+        const fClone = heroFrameGlb.clone(true);
+        fClone.scale.set(artW + 0.14, artH + 0.14, 1.0);
+        fClone.position.z = 0.028;
+        fClone.traverse((c) => {
+          const m = c as Mesh;
+          if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+            if (m.material.normalMap && !hoverMat.normalMap) {
+              hoverMat.normalMap = m.material.normalMap;
+              hoverMat.normalScale.set(1.2, 1.2);
+            }
+            m.material = hoverMat;
+          }
+        });
+        frameWrap.add(fClone);
+        const backing = new Mesh(new BoxGeometry(artW + 0.08, artH + 0.08, 0.02), walnutMat);
+        backing.position.z = 0.01;
+        frameWrap.add(backing);
+      } else {
+        const galFrame = createBeveledPictureFrame(artW, artH, walnutMat, disposableMaterials, 0.04);
+        frameWrap.add(galFrame.group);
+      }
 
       const picMat = new MeshStandardMaterial({ color: '#1b1d22', roughness: 0.55 });
       disposableMaterials.push(picMat);
@@ -2859,7 +2897,7 @@ export function buildInterior(
         ct.needsUpdate = true;
       }
     }
-    for (const dt of [jPageTexRef, rPageTexRef, bakedDeskTexRef, roomLightMapRef]) {
+    for (const dt of [jPageTexRef, rPageTexRef, roomLightMapRef]) {
       if (dt && dt.anisotropy !== targetAniso) {
         dt.anisotropy = targetAniso;
         dt.needsUpdate = true;
@@ -2910,6 +2948,10 @@ export function buildInterior(
     glassPaneMat.uniforms.uFrostOpacity!.value = gPreset.frost;
     if (playback) {
       phonograph.updatePlayback(safeDt, playback);
+      if (heroVinylRef && playback.playing) {
+        // vinyl_disk lies in local XY inside Z-up hero_phonograph.glb -> spin around local Z
+        heroVinylRef.rotation.z -= 3.49 * safeDt;
+      }
     }
 
     // Lightweight non-shadow-casting warm fire flicker on leather sofa/armchair & brass phonograph
