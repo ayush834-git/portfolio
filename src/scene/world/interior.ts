@@ -1329,43 +1329,63 @@ export function buildInterior(
   const steamAnchor = new Vector3(3.88, 0.9, 1.06);
   group.add(steamPoints);
 
-  // Subtle slow-drifting atmospheric dust motes inside the warm desk lamp cone (opacity ~0.18)
-  const moteCount = 16;
+  // Confined slow-drifting GPU dust motes inside the warm desk lamp cone (zero CPU loop)
+  const moteCount = 32;
   const moteBase = new Float32Array(moteCount * 3);
-  const motePos = new Float32Array(moteCount * 3);
+  const moteSeeds = new Float32Array(moteCount);
   for (let i = 0; i < moteCount; i++) {
     const a = (i / moteCount) * Math.PI * 2 + i * 1.1;
-    const r = 0.08 + ((i * 37) % 100) / 100 * 0.32;
-    const h = 0.08 + ((i * 53) % 100) / 100 * 0.38;
+    const r = 0.06 + (((i * 37) % 100) / 100) * 0.36;
+    const h = 0.06 + (((i * 53) % 100) / 100) * 0.44;
     moteBase[i * 3] = Math.cos(a) * r;
     moteBase[i * 3 + 1] = h;
     moteBase[i * 3 + 2] = Math.sin(a) * r;
+    moteSeeds[i] = i * 1.73;
   }
   const moteGeo = new BufferGeometry();
-  moteGeo.setAttribute('position', new BufferAttribute(motePos, 3));
+  moteGeo.setAttribute('position', new BufferAttribute(moteBase, 3));
+  moteGeo.setAttribute('aSeed', new BufferAttribute(moteSeeds, 1));
   const moteMat = new ShaderMaterial({
+    precision: 'highp',
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
-    uniforms: { uMap: { value: textures.softGlow } },
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new Color('#FFE4B5') },
+    },
     vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uTime;
+      varying float vTwinkle;
       void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(4.8 / max(0.5, -mv.z), 1.4, 3.2);
+        float t = uTime * 0.12;
+        vec3 p = position + vec3(
+          sin(t * 2.2 + aSeed) * 0.032,
+          cos(t * 1.7 + aSeed * 1.3) * 0.025,
+          sin(t * 1.9 + aSeed * 0.8) * 0.032
+        );
+        vTwinkle = 0.55 + 0.45 * sin(uTime * 0.85 + aSeed * 2.7);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = clamp(5.2 / max(0.5, -mv.z), 1.5, 3.2);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      varying float vTwinkle;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        gl_FragColor = vec4(vec3(1.15, 0.88, 0.56), tex.a * 0.18);
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float glow = smoothstep(0.5, 0.05, d);
+        gl_FragColor = vec4(uColor, glow * vTwinkle * 0.22);
       }
     `,
   });
   const motePoints = new Points(moteGeo, moteMat);
-  const moteAnchor = new Vector3(3.8, 0.84, -0.1);
+  motePoints.name = 'desk-lamp-motes';
+  motePoints.position.set(3.8, 0.84, -0.1);
   group.add(motePoints);
 
   // ── 7. Zone C: Open Stone Fireplace VFX, Firewood Basket & Dark Cork Pinboard ─
@@ -2044,7 +2064,7 @@ export function buildInterior(
 
     const deskTopY = 0.78;
     const tCenter = tBox.getCenter(new Vector3());
-    moteAnchor.set(3.88, deskTopY + 0.02, 0.04);
+    motePoints.position.set(3.88, deskTopY + 0.02, 0.04);
 
     // Open Leather Journal (gently arched 2048px pages + warm lamp falloff matching Cycles bake) — clickable Blog!
     const journalW = 0.42;
@@ -2387,7 +2407,6 @@ export function buildInterior(
 
   const steamPosAttr = steamGeo.attributes.position as BufferAttribute;
   const steamLifeAttr = steamGeo.attributes.aLife as BufferAttribute;
-  const motePosAttr = moteGeo.attributes.position as BufferAttribute;
   let allowVolumetrics = true;
   let isLowTier = false;
   let isHighTier = true;
@@ -2524,17 +2543,9 @@ export function buildInterior(
     steamPosAttr.needsUpdate = true;
     steamLifeAttr.needsUpdate = true;
 
-    // Gentle slow-drifting atmospheric dust motes floating inside desk lamp cone (hidden on Lite tier)
+    // Pure GPU vertex-shader drift for dust motes inside desk lamp cone
     if (allowVolumetrics) {
-      for (let i = 0; i < moteCount; i++) {
-        motePosAttr.setXYZ(
-          i,
-          moteAnchor.x + moteBase[i * 3]! + Math.sin(time * 0.26 + i * 1.7) * 0.03,
-          moteAnchor.y + moteBase[i * 3 + 1]! + Math.cos(time * 0.22 + i * 2.1) * 0.022,
-          moteAnchor.z + moteBase[i * 3 + 2]! + Math.sin(time * 0.24 + i * 1.3) * 0.03
-        );
-      }
-      motePosAttr.needsUpdate = true;
+      moteMat.uniforms.uTime!.value = time;
     }
   };
 

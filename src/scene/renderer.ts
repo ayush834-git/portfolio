@@ -87,9 +87,9 @@ export function createSceneRenderer(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
-  renderer.toneMapping = activeQuality.useComposer ? ACESFilmicToneMapping : AgXToneMapping;
+  renderer.toneMapping = activeQuality.tier === 'low' ? AgXToneMapping : ACESFilmicToneMapping;
   renderer.toneMappingExposure =
-    (activeQuality.useComposer ? 1.12 : 1.04) * activeQuality.exposureBoost;
+    (activeQuality.tier === 'low' ? 1.04 : 1.12) * activeQuality.exposureBoost;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
@@ -315,7 +315,7 @@ export function createSceneRenderer(
     const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
     renderer.setPixelRatio(dpr);
     renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), false);
-    renderer.toneMapping = cfg.useComposer ? ACESFilmicToneMapping : AgXToneMapping;
+    renderer.toneMapping = cfg.tier === 'low' ? AgXToneMapping : ACESFilmicToneMapping;
 
     if (cfg.useComposer) {
       const ch = ensureComposer();
@@ -374,7 +374,7 @@ export function createSceneRenderer(
         scene.environmentIntensity = Math.min(0.32, MOOD_PRESETS[activeEnvId].envIntensity * 0.4) * envIntensityScale;
       }
       renderer.toneMappingExposure =
-        (activeQuality.useComposer
+        (activeQuality.tier !== 'low'
           ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
           : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
         exposureScale *
@@ -405,7 +405,7 @@ export function createSceneRenderer(
     }
 
     renderer.toneMappingExposure =
-      (activeQuality.useComposer
+      (activeQuality.tier !== 'low'
         ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
         : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
       exposureScale *
@@ -487,14 +487,40 @@ export function createSceneRenderer(
         });
         renderer.setRenderTarget(scratchRt);
       }
-      const compilePromise = renderer.compileAsync(root, camera, targetScene);
+      const materials = renderer.compile(root, camera, targetScene);
       renderer.setRenderTarget(prevRt ?? null);
       if (zoneOverride) {
         sunLight.visible = prevSunVis;
         interiorSunLight.visible = prevIntVis;
         activeZone = prevZone;
       }
-      await compilePromise;
+      const ext = renderer.extensions.get('KHR_parallel_shader_compile');
+      const props = renderer.properties;
+      await new Promise<void>((resolve) => {
+        const poll = () => {
+          let pending = false;
+          materials.forEach((mat) => {
+            const p = props.get(mat) as { currentProgram?: { isReady?: () => boolean } } | undefined;
+            if (!p?.currentProgram || typeof p.currentProgram.isReady !== 'function') {
+              // Material program was evicted/recompiled or not yet attached — drop safely instead of throwing.
+              materials.delete(mat);
+              return;
+            }
+            if (p.currentProgram.isReady()) {
+              materials.delete(mat);
+            } else {
+              pending = true;
+            }
+          });
+          if (!pending || materials.size === 0) {
+            resolve();
+            return;
+          }
+          window.setTimeout(poll, 10);
+        };
+        if (ext !== null) poll();
+        else window.setTimeout(poll, 10);
+      });
     } catch {
       renderer.setRenderTarget(prevRt ?? null);
       if (zoneOverride) {

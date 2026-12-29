@@ -133,22 +133,22 @@ const INTERIOR_SEGMENTS: readonly StopSegment[] = [
     look0: [0.0, 1.88, -3.84],
     look1: [0.0, 1.88, -3.84],
   },
-  // 04 Maker's Desk macro (FOV 34° -> pulled back to x=1.98, y=2.48 so entire desk, books, lamp, journal, resume & mug fit crisply!)
+  // 04 Maker's Desk intimate 3/4 seated hero angle (~25° off-axis, -20° pitch, 34° FOV)
   {
     t0: 0.49,
     t1: 0.54,
-    pos0: [2.06, 2.38, 0.3],
-    pos1: [1.98, 2.48, 0.3],
-    look0: [3.72, 0.78, 0.28],
-    look1: [3.72, 0.78, 0.28],
+    pos0: [1.72, 1.78, 1.3],
+    pos1: [1.62, 1.72, 1.24],
+    look0: [3.76, 0.88, 0.24],
+    look1: [3.76, 0.88, 0.22],
   },
   {
     t0: 0.54,
     t1: 0.68,
-    pos0: [1.98, 2.48, 0.3],
-    pos1: [2.0, 2.46, 0.29],
-    look0: [3.72, 0.78, 0.28],
-    look1: [3.72, 0.77, 0.28],
+    pos0: [1.62, 1.72, 1.24],
+    pos1: [1.65, 1.71, 1.18],
+    look0: [3.76, 0.88, 0.22],
+    look1: [3.76, 0.87, 0.21],
   },
   // 05 Hearth Lounge (FOV 38° -> pulled gently back inside room perimeter x=1.65, z=2.55)
   {

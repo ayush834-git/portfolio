@@ -34,6 +34,7 @@ import type { MoodPresetId, MoodState } from '../mood.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
+import { applyHeightFog } from './heightFog.ts';
 
 export interface PorchNameplateHook {
   mesh: Mesh;
@@ -45,6 +46,7 @@ export interface CabinRig {
   anchorGroup: Group;
   chimneyTopWorld: Vector3;
   lanternWorld: Vector3;
+  frontWindowWorlds: readonly Vector3[];
   pushInWindowWorld: Vector3;
   nameplate: PorchNameplateHook;
   lanternHit: PorchNameplateHook;
@@ -783,6 +785,20 @@ export function buildCabin(
   const stonePierMat = makeStoneVariant();
   const stoneChimneyMat = makeStoneVariant();
   const stoneCapMat = makeStoneVariant();
+
+  for (const m of [
+    cedarMat,
+    deckMat,
+    beamMat,
+    trimMat,
+    shingleMat,
+    stonePlinthMat,
+    stonePierMat,
+    stoneChimneyMat,
+    stoneCapMat,
+  ]) {
+    applyHeightFog(m, 9.5);
+  }
 
   const pbrReady = Promise.all([planksPbr.ready, stonePbr.ready]).then(() => {
     applyRepeatVariant(deckMat, cedarMat, 3.2, 1.4, clonedTextures, '#d6c0a8');
@@ -1813,6 +1829,10 @@ export function buildCabin(
 
   const chimneyTopWorld = new Vector3(bodyW / 2 - 0.15, groundY + deckY + wallH + ridgeExtra + 1.38, bodyZ - 0.9);
   const lanternWorld = new Vector3(0.18, groundY + deckY + wallH - 0.72, frontWallZ + 1.15);
+  const frontWindowWorlds: readonly Vector3[] = [
+    new Vector3(-2.05, groundY + deckY + 1.48, frontWallZ + 0.08),
+    new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.08),
+  ];
   const pushInWindowWorld = new Vector3(1.55, groundY + deckY + 1.48, frontWallZ + 0.05);
 
   const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number }> = {
@@ -1895,5 +1915,5 @@ export function buildCabin(
     lanternHitMat.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, pushInWindowWorld, nameplate, lanternHit, toggleLanternBoost, setDoorOpenFactor, setQuality, ready, update, dispose };
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, frontWindowWorlds, pushInWindowWorld, nameplate, lanternHit, toggleLanternBoost, setDoorOpenFactor, setQuality, ready, update, dispose };
 }

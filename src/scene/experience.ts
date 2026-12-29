@@ -169,7 +169,13 @@ export function createCabinExperience(
   const forest = buildForest(textures, maxAniso);
   exteriorGroup.add(forest.group);
 
-  const atmosphere = buildAtmosphere(textures, cabin.chimneyTopWorld, cabin.lanternWorld);
+  const atmosphere = buildAtmosphere(
+    textures,
+    cabin.chimneyTopWorld,
+    cabin.lanternWorld,
+    cabin.frontWindowWorlds,
+    bonfire.worldPos
+  );
   // Real sky dome + NASA Milky Way Night Sky stays visible behind BOTH exterior AND interior windows
   scene.add(atmosphere.skyGroup);
   exteriorGroup.add(atmosphere.group);

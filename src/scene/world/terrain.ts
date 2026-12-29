@@ -13,6 +13,7 @@ import {
 import type { MoodState } from '../mood.ts';
 import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
+import { applyHeightFog } from './heightFog.ts';
 
 /** Winding dirt trail center X as a function of Z (+Z approaches cabin porch stairs) */
 export function getTrailCenterX(z: number): number {
@@ -136,12 +137,15 @@ function createRidgeRing(
   geo.computeVertexNormals();
 
   const material = new ShaderMaterial({
+    precision: 'highp',
     uniforms: {
       uColor: { value: new Color(colorHex) },
-      uFogColor: { value: new Color('#b9c6cb') },
+      uFogColor: { value: new Color('#111c2d') },
+      uHorizonColor: { value: new Color('#182238') },
       uSunDir: { value: new Vector3(-0.4, 0.25, -0.85).normalize() },
       uSunColor: { value: new Color('#f5a654') },
       uHazeStrength: { value: 0.45 },
+      uRimScale: { value: 0.1 },
     },
     vertexShader: /* glsl */ `
       attribute float aHeight;
@@ -155,24 +159,30 @@ function createRidgeRing(
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform vec3 uColor;
       uniform vec3 uFogColor;
+      uniform vec3 uHorizonColor;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform float uHazeStrength;
+      uniform float uRimScale;
       varying float vHeight;
       varying vec3 vWorldPos;
       void main() {
         vec3 viewDir = normalize(vWorldPos - cameraPosition);
-        float sunAlign = pow(max(dot(viewDir, normalize(uSunDir)), 0.0001), 6.0);
-        vec3 rim = uSunColor * sunAlign * 0.35 * vHeight;
-        float valleyMist = smoothstep(0.68, 0.0, vHeight) * uHazeStrength;
-        vec3 col = mix(uColor, uFogColor, valleyMist) + rim;
-        gl_FragColor = vec4(clamp(col, 0.0, 5.0), 1.0);
+        float sunAlign = pow(max(dot(viewDir, normalize(uSunDir)), 0.0001), 7.0);
+        vec3 rim = uSunColor * sunAlign * 0.28 * uRimScale * vHeight;
+        float valleyMist = smoothstep(0.62, 0.0, vHeight) * uHazeStrength;
+        float crestBlend = smoothstep(0.55, 1.0, vHeight) * 0.32;
+        vec3 col = mix(uColor, uHorizonColor, crestBlend);
+        col = mix(col, uFogColor, valleyMist) + rim;
+        gl_FragColor = vec4(clamp(col, 0.0, 4.0), 1.0);
       }
     `,
     side: DoubleSide,
     depthWrite: true,
+    fog: false,
   });
 
   const mesh = new Mesh(geo, material);
@@ -301,6 +311,7 @@ export function buildTerrain(
       );
   };
   floorPbr.material.customProgramCacheKey = () => 'terrain-forest-rocky-trail-v1';
+  applyHeightFog(floorPbr.material, 9.5);
 
   const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {
     if (trailPbr.material.map) {
@@ -317,27 +328,30 @@ export function buildTerrain(
   groundMesh.name = 'forest-floor';
   group.add(groundMesh);
 
-  // 3 concentric distant mountain ridge silhouettes (aerial perspective layers)
-  const ridgeFar = createRidgeRing(118, 12, 34, 1.2, Math.PI * 0.15, Math.PI * 2.0, 0x8ea0aa);
-  const ridgeMid = createRidgeRing(92, 6, 26, 3.7, Math.PI * 0.0, Math.PI * 2.0, 0x677982);
-  const ridgeNear = createRidgeRing(70, 2, 18, 6.4, Math.PI * 0.65, Math.PI * 1.45, 0x45585c);
+  // 3 concentric distant mountain ridge silhouettes (dark blue-slate aerial perspective layers)
+  const ridgeFar = createRidgeRing(118, 9, 26, 1.2, Math.PI * 0.15, Math.PI * 2.0, 0x132033);
+  const ridgeMid = createRidgeRing(92, 4, 21, 3.7, Math.PI * 0.0, Math.PI * 2.0, 0x0d1624);
+  const ridgeNear = createRidgeRing(70, 1, 15, 6.4, Math.PI * 0.65, Math.PI * 1.45, 0x09101b);
 
   group.add(ridgeFar.mesh, ridgeMid.mesh, ridgeNear.mesh);
 
   const ridges = [
-    { ...ridgeFar, key: 'ridgeFar' as const, haze: 0.64 },
-    { ...ridgeMid, key: 'ridgeMid' as const, haze: 0.48 },
-    { ...ridgeNear, key: 'ridgeNear' as const, haze: 0.34 },
+    { ...ridgeFar, key: 'ridgeFar' as const, haze: 0.42 },
+    { ...ridgeMid, key: 'ridgeMid' as const, haze: 0.34 },
+    { ...ridgeNear, key: 'ridgeNear' as const, haze: 0.24 },
   ];
 
   const updateMood = (mood: MoodState) => {
+    const rimScale = Math.max(0.04, 1.0 - mood.starOpacity * 0.94);
     for (const r of ridges) {
       const c = mood[r.key];
       r.material.uniforms.uColor!.value.setRGB(c.r, c.g, c.b);
       r.material.uniforms.uFogColor!.value.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
+      r.material.uniforms.uHorizonColor!.value.setRGB(mood.skyHorizon.r, mood.skyHorizon.g, mood.skyHorizon.b);
       r.material.uniforms.uSunColor!.value.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
       r.material.uniforms.uSunDir!.value.set(mood.sunDir[0], mood.sunDir[1], mood.sunDir[2]);
-      r.material.uniforms.uHazeStrength!.value = r.haze * (0.65 + mood.mistOpacity * 0.55);
+      r.material.uniforms.uHazeStrength!.value = r.haze * (0.55 + mood.mistOpacity * 0.45);
+      r.material.uniforms.uRimScale!.value = rimScale;
     }
   };
 

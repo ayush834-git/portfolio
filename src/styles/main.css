@@ -693,7 +693,7 @@ html[data-quality='low'] .liquid-glass-card::after {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: #0a0f16;
+  background: radial-gradient(circle at 50% 42%, #111926 0%, #070B10 68%, #04070B 100%);
   color: #f4efe8;
   display: flex;
   flex-direction: column;
@@ -716,24 +716,16 @@ html[data-quality='low'] .liquid-glass-card::after {
   pointer-events: none;
 }
 
-.preloader-poster {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center;
-  opacity: 0.56;
-  pointer-events: none;
-}
-
-.preloader-scrim {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 50% 42%, rgba(245, 158, 11, 0.14) 0%, rgba(10, 15, 22, 0.78) 46%, #0a0f16 88%),
-    linear-gradient(180deg, rgba(10, 15, 22, 0.55) 0%, rgba(10, 15, 22, 0.45) 55%, rgba(10, 15, 22, 0.92) 100%);
-  pointer-events: none;
+@keyframes lanternHaloBreathe {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
 }
 
 .preloader-center {
@@ -754,6 +746,25 @@ html[data-quality='low'] .liquid-glass-card::after {
   align-items: flex-start;
   justify-content: center;
   margin-bottom: 1rem;
+}
+
+.preloader-lantern-stage::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 72px;
+  width: 240px;
+  height: 240px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(245, 158, 11, 0.24) 0%,
+    rgba(245, 158, 11, 0.08) 40%,
+    rgba(245, 158, 11, 0) 72%
+  );
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: lanternHaloBreathe 3.4s ease-in-out infinite;
 }
 
 .preloader-lantern-svg {

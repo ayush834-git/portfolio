@@ -18,6 +18,7 @@ import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight, getTrailCenterX } from './terrain.ts';
+import { applyHeightFog } from './heightFog.ts';
 
 export interface ForestRig {
   group: Group;
@@ -336,6 +337,7 @@ export function buildForest(
     fallbackColor: '#4c3828',
   });
   const trunkMat = barkPbr.material;
+  applyHeightFog(trunkMat, 9.5);
 
   const foliageGeo = buildDroopingConiferFoliageGeometry();
   const farFoliageGeo = buildDistantConiferFoliageGeometry();
@@ -364,6 +366,8 @@ export function buildForest(
         `
       );
   };
+  foliageMat.customProgramCacheKey = () => 'forest-foliage-sway-v1';
+  applyHeightFog(foliageMat, 9.5);
 
   // Sort non-hero trees by distance ascending, then split into Near (hero + <= 24m) and Far LOD (> 24m)
   const heroCount = heroTrunks.length;
@@ -443,6 +447,8 @@ export function buildForest(
         `
       );
   };
+  fernMat.customProgramCacheKey = () => 'forest-fern-sway-v1';
+  applyHeightFog(fernMat, 9.5);
 
   const fernPositions: Array<{ x: number; z: number; s: number; rot: number }> = [];
   for (let i = 0; i < 140; i++) {
@@ -494,6 +500,7 @@ export function buildForest(
     fallbackColor: '#6d7267',
   });
   const rockMat = rockPbr.material;
+  applyHeightFog(rockMat, 9.5);
   const rocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rot: Quaternion }> = [];
   const fixedRocks: Array<[number, number, number, number, number]> = [
     [3.8, 5.4, 0.95, 0.52, 0.78],
