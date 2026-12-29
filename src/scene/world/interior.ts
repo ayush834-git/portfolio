@@ -20,6 +20,7 @@ import {
   InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -58,6 +59,7 @@ export type InteractablePayload =
   | { kind: 'project'; project: ProjectItem; label: string }
   | { kind: 'blog'; label: string }
   | { kind: 'resume'; label: string }
+  | { kind: 'skills'; label: string }
   | { kind: 'gallery'; item: GalleryItem; label: string }
   | { kind: 'contact'; label: string }
   | { kind: 'phonograph'; label: string }
@@ -1283,7 +1285,176 @@ export function buildInterior(
   craftLightR.position.set(1.68, 2.65, -3.15);
   group.add(craftLightL, craftLightR);
 
-  // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps & Dust Motes ──
+  // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps, Curtains, Skills Corkboard & Dust Motes ──
+  // Soft warm wall bounce behind desk so left East wall, Skills Corkboard & radio catch practical light
+  const deskWallBounce = new PointLight(0xffaa52, 0.95, 3.2, 1.5);
+  deskWallBounce.position.set(3.88, 1.32, -0.15);
+  deskWallBounce.castShadow = false;
+  group.add(deskWallBounce);
+
+  // Pleated dark-linen fabric curtains flanking East desk window (keeps night pines crisp in center)
+  const curtainMat = new MeshStandardMaterial({
+    color: '#4a3d34',
+    roughness: 0.92,
+    metalness: 0.02,
+    side: DoubleSide,
+  });
+  disposableMaterials.push(curtainMat);
+  const createPleatedCurtainGeo = (w: number, h: number): BufferGeometry => {
+    const geo = new PlaneGeometry(w, h, 14, 4);
+    const pos = geo.getAttribute('position') as BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const u = (pos.getX(i) + w * 0.5) / w;
+      const v = (pos.getY(i) + h * 0.5) / h;
+      const pleat = Math.sin(u * Math.PI * 7.0) * 0.028 * (0.45 + 0.55 * (1.0 - v));
+      pos.setZ(i, pleat);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const curtainGeo = createPleatedCurtainGeo(0.34, 1.88);
+  const curtainL = new Mesh(curtainGeo, curtainMat);
+  curtainL.position.set(4.45, 1.78, -0.74);
+  curtainL.rotation.y = -Math.PI / 2;
+  const curtainR = new Mesh(curtainGeo, curtainMat);
+  curtainR.position.set(4.45, 1.78, 1.34);
+  curtainR.rotation.y = -Math.PI / 2;
+  const rodGeo = new CylinderGeometry(0.015, 0.015, 2.62, 10);
+  rodGeo.rotateX(Math.PI / 2);
+  const curtainRod = new Mesh(rodGeo, ironMat);
+  curtainRod.position.set(4.42, 2.74, 0.3);
+  group.add(curtainL, curtainR, curtainRod);
+
+  // East-Wall Interactive Skills & Systems Corkboard (above potted plant, left of desk window)
+  const createSkillsCorkboardTexture = (): CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 680;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#5e3d24';
+    ctx.fillRect(0, 0, 1024, 680);
+    // Warm cork grain speckles
+    for (let i = 0; i < 4200; i++) {
+      const rx = (i * 1973) % 1024;
+      const ry = (i * 3571) % 680;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 16, 8, 0.24)' : 'rgba(205, 152, 92, 0.14)';
+      ctx.fillRect(rx, ry, 2 + (i % 3), 2);
+    }
+    const vig = ctx.createRadialGradient(512, 340, 160, 512, 340, 590);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(18, 10, 5, 0.42)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, 1024, 680);
+
+    // Header label strip
+    ctx.fillStyle = '#f2dfc0';
+    ctx.font = '700 26px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SKILLS & SYSTEMS  ·  CLICK TO INSPECT', 512, 46);
+
+    const drawCard = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      rot: number,
+      bg: string,
+      title: string,
+      lines: string[]
+    ) => {
+      ctx.save();
+      ctx.translate(x + w * 0.5, y + h * 0.5);
+      ctx.rotate(rot);
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.fillRect(-w * 0.5 + 8, -h * 0.5 + 10, w, h);
+      ctx.fillStyle = bg;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.strokeStyle = 'rgba(65, 42, 22, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+
+      // Subtle ruled lines
+      ctx.strokeStyle = 'rgba(90, 118, 140, 0.18)';
+      ctx.lineWidth = 1.5;
+      for (let ly = -h * 0.5 + 94; ly < h * 0.5 - 24; ly += 42) {
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.5 + 24, ly);
+        ctx.lineTo(w * 0.5 - 24, ly);
+        ctx.stroke();
+      }
+
+      // Brass thumbtack
+      ctx.fillStyle = '#d49d4a';
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.5 + 20, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff3cf';
+      ctx.beginPath();
+      ctx.arc(-3, -h * 0.5 + 17, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6c3214';
+      ctx.font = '700 26px monospace';
+      ctx.fillText(title, -w * 0.5 + 26, -h * 0.5 + 68);
+
+      ctx.fillStyle = '#1d1611';
+      ctx.font = '600 32px Georgia, serif';
+      lines.forEach((ln, idx) => {
+        ctx.fillText(ln, -w * 0.5 + 26, -h * 0.5 + 124 + idx * 44, w - 52);
+      });
+      ctx.restore();
+    };
+
+    drawCard(48, 86, 444, 248, -0.025, '#f4e6cc', '01 · CORE CS', ['C (DSA) · Java · Python', 'Algorithms & Systems']);
+    drawCard(530, 88, 446, 246, 0.022, '#ebd6b0', '02 · DATABASES', ['MySQL · MongoDB', 'Supabase · Prisma']);
+    drawCard(54, 372, 442, 256, 0.018, '#eedbb8', '03 · WEB & AI', ['TypeScript · Three.js', 'Groq · Twilio · Vercel']);
+    drawCard(528, 370, 446, 258, -0.02, '#f4e6cc', '04 · SHIPPED', ['VaaniLedger · Preroll', 'Velora · AgriFlow', 'AniSpin · Forma']);
+
+    const tex = new CanvasTexture(c);
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = Math.min(maxAnisotropy, 16);
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const skillsCorkTex = createSkillsCorkboardTexture();
+  disposableTextures.push(skillsCorkTex);
+  const skillsRimMat = new MeshStandardMaterial({
+    color: '#342216',
+    emissive: new Color('#ff9f43'),
+    emissiveIntensity: 0.06,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  const skillsFaceMat = new MeshStandardMaterial({
+    map: skillsCorkTex,
+    emissive: new Color('#fff3de'),
+    emissiveMap: skillsCorkTex,
+    emissiveIntensity: 0.28,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+  disposableMaterials.push(skillsRimMat, skillsFaceMat);
+
+  const skillsBoard = new Group();
+  skillsBoard.name = 'skills-corkboard';
+  skillsBoard.position.set(4.505, 1.38, -1.52);
+  skillsBoard.rotation.y = -Math.PI / 2;
+  addBox(1.16, 0.78, 0.045, 0, 0, 0, skillsRimMat, skillsBoard);
+  const skillsFace = new Mesh(new PlaneGeometry(1.06, 0.68), skillsFaceMat);
+  skillsFace.name = 'skills-corkboard-face';
+  skillsFace.position.z = 0.032;
+  skillsBoard.add(skillsFace);
+  group.add(skillsBoard);
+
+  interactables.push({
+    mesh: skillsFace,
+    payload: { kind: 'skills', label: 'Skills & Systems · View Stack' },
+    setHover: (h) => {
+      skillsRimMat.emissiveIntensity = h ? 0.85 : 0.06;
+    },
+  });
+
   // Real-time desk PointLight disabled since 04 Desk shadows & warm 2700K pool are baked into desk_baked.glb
   const deskLampLight = new PointLight(0xffb46c, 0, 3.2, 2.0);
   deskLampLight.visible = false;
@@ -1865,6 +2036,7 @@ export function buildInterior(
       plantGlb,
       candlesGlb,
       chandelierGlb,
+      radioGlb,
       rugDiffTex,
       rugNorTex,
       rugArmTex,
@@ -1887,6 +2059,7 @@ export function buildInterior(
       loadProp('./models/potted_plant_01.glb', loader),
       loadProp('./models/brass_candleholders.glb', loader),
       loadProp('./models/Chandelier_01.glb', loader),
+      loadProp('./models/vintage_radio_transceiver.glb', loader),
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
       loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
       loadTexAsync('./textures/hearth_rug/arm.webp', false),
@@ -2157,6 +2330,62 @@ export function buildInterior(
     const coasterZ = tBox.max.z - 0.28;
     const coasterH = 0.009;
     steamAnchor.set(coasterX, deskTopY + coasterH + 0.088, coasterZ);
+
+    // Vintage Radio Transceiver on back-center of desk (clear of journal & clipboard)
+    const radioWrap = new Group();
+    radioWrap.name = 'vintage-radio';
+    radioWrap.position.set(3.98, deskTopY, 0.44);
+    radioWrap.rotation.y = -Math.PI / 2 + 0.25;
+    const dialMat = new MeshStandardMaterial({
+      color: '#ff9c3b',
+      emissive: new Color('#ff9c3b'),
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      metalness: 0.1,
+    });
+    disposableMaterials.push(dialMat);
+    if (radioGlb) {
+      let bodyMesh: Object3D | null = null;
+      radioGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          m.material.envMapIntensity = 1.15;
+          m.material.color.multiplyScalar(1.35);
+        }
+        if (c.name === 'vintage_radio_transceiver') bodyMesh = c;
+      });
+      radioGlb.updateMatrixWorld(true);
+      const rBox = new Box3().setFromObject(radioGlb);
+      const rSize = rBox.getSize(new Vector3());
+      const maxSpan = Math.max(rSize.x, rSize.z, 0.001);
+      const s = 0.26 / maxSpan;
+      radioGlb.scale.setScalar(s);
+      radioGlb.updateMatrixWorld(true);
+      const fittedBox = new Box3().setFromObject(radioGlb);
+      const fittedCenter = fittedBox.getCenter(new Vector3());
+      radioGlb.position.set(-fittedCenter.x, -fittedBox.min.y, -fittedCenter.z);
+      radioWrap.add(radioGlb);
+      radioWrap.updateMatrixWorld(true);
+      // Anchor glowing amber frequency dial strictly to the radio body mesh (NOT the detached cable!)
+      const bTarget = bodyMesh ?? radioGlb;
+      const bBox = new Box3().setFromObject(bTarget);
+      const invWrap = new Matrix4().copy(radioWrap.matrixWorld).invert();
+      bBox.applyMatrix4(invWrap);
+      const bCenter = bBox.getCenter(new Vector3());
+      const bSize = bBox.getSize(new Vector3());
+      const dialBar = new Mesh(
+        new BoxGeometry(Math.min(0.056, bSize.x * 0.34), 0.011, 0.005),
+        dialMat
+      );
+      dialBar.position.set(bCenter.x, bBox.min.y + bSize.y * 0.68, bBox.max.z + 0.002);
+      radioWrap.add(dialBar);
+    } else {
+      addBox(0.26, 0.15, 0.12, 0, 0.075, 0, darkTrimMat, radioWrap);
+      const dialBar = new Mesh(new BoxGeometry(0.11, 0.028, 0.01), dialMat);
+      dialBar.position.set(-0.02, 0.1, 0.062);
+      radioWrap.add(dialBar);
+    }
+    group.add(radioWrap);
     await yieldFrame();
 
     // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)

@@ -415,7 +415,7 @@ export function buildAtmosphere(
       embOrigin[i * 3 + 1] = fireOrigin.y + 0.25;
       embOrigin[i * 3 + 2] = fireOrigin.z + (rng() - 0.5) * 0.72;
       embSpeed[i] = 0.2 + rng() * 0.22;
-      embRise[i] = 3.2 + rng() * 2.4;
+      embRise[i] = 4.0 + rng() * 3.0;
     } else {
       embOrigin[i * 3] = chimneyTop.x + (rng() - 0.5) * 0.22;
       embOrigin[i * 3 + 1] = chimneyTop.y + 0.1;

@@ -1314,11 +1314,12 @@ html[data-quality='low'] .liquid-glass-card::after {
 }
 
 .hero-cta-row {
-  margin-top: 1.6rem;
-  display: flex;
-  flex-wrap: wrap;
+  margin-top: 1.45rem;
+  display: grid;
+  grid-template-columns: max-content max-content;
   align-items: center;
-  gap: 0.85rem 1.25rem;
+  justify-content: start;
+  gap: 0.72rem 1.05rem;
 }
 
 .scroll-cue {
@@ -1336,9 +1337,36 @@ html[data-quality='low'] .liquid-glass-card::after {
   text-transform: uppercase;
 }
 
-.hero-sound-btn {
+.hero-sound-btn,
+.hero-sec-btn {
   padding: 0.56rem 0.98rem;
   font-size: 0.64rem;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.hud-resume-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 0.36rem 0.68rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(244, 239, 232, 0.84);
+  transition: color 0.18s ease, background-color 0.18s ease;
+}
+
+.hud-resume-link:hover {
+  color: #fff6e8;
+  background: rgba(255, 240, 224, 0.1);
 }
 
 .hero-guidance-line {

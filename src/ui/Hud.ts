@@ -115,6 +115,11 @@ export class Hud {
         </div>
         <nav class="hud-nav hud-nav--desktop liquid-glass-pill" aria-label="Primary sections">
           ${navButtonsHtml}
+          ${
+            config.owner.resumeUrl
+              ? `<a class="hud-resume-link" href="${config.owner.resumeUrl}" target="_blank" rel="noopener" aria-label="Open Resume PDF">Resume ↗</a>`
+              : ''
+          }
           <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
             Explore
           </button>
@@ -329,6 +334,11 @@ export class Hud {
             <div class="sheet-row">
               <button type="button" class="quality-btn" data-sound-toggle="true" aria-pressed="false">Sound Off</button>
               <button type="button" class="quality-btn" data-switch-2d="true">Fast 2D View</button>
+              ${
+                this.config.owner.resumeUrl
+                  ? `<a class="quality-btn hud-resume-link" href="${this.config.owner.resumeUrl}" target="_blank" rel="noopener">Resume ↗</a>`
+                  : ''
+              }
             </div>
           </div>
         </div>

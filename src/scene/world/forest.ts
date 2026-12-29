@@ -424,6 +424,55 @@ export function buildForest(
   fillTreeMesh(farTrees, farTrunkMesh, farFoliageMesh);
   group.add(trunkMesh, foliageMesh, farTrunkMesh, farFoliageMesh);
 
+  // Overhanging foreground pine bough clusters framing upper-left & upper-right corners of 01 Approach
+  const overhangGeo = new BufferGeometry();
+  {
+    const oPos: number[] = [];
+    const oUv: number[] = [];
+    const oIdx: number[] = [];
+    let vo = 0;
+    const sprays: Array<[number, number, number, number, number, number]> = [
+      [0, 0, 0, 1.9, 0.9, -0.18],
+      [-0.55, -0.12, 0.25, 1.55, 0.75, -0.36],
+      [0.45, -0.08, -0.22, 1.45, 0.72, 0.14],
+    ];
+    for (const [ox, oy, oz, len, w, droop] of sprays) {
+      oPos.push(
+        ox, oy, oz - w * 0.45,
+        ox, oy, oz + w * 0.45,
+        ox + len * 0.55, oy + droop * 0.45, oz - w * 0.55,
+        ox + len * 0.55, oy + droop * 0.45, oz + w * 0.55,
+        ox + len, oy + droop, oz - w * 0.35,
+        ox + len, oy + droop, oz + w * 0.35
+      );
+      oUv.push(0, 0, 1, 0, 0, 0.52, 1, 0.52, 0, 1, 1, 1);
+      oIdx.push(vo, vo + 1, vo + 2, vo + 1, vo + 3, vo + 2, vo + 2, vo + 3, vo + 4, vo + 3, vo + 5, vo + 4);
+      vo += 6;
+    }
+    overhangGeo.setAttribute('position', new Float32BufferAttribute(oPos, 3));
+    overhangGeo.setAttribute('uv', new Float32BufferAttribute(oUv, 2));
+    overhangGeo.setIndex(oIdx);
+    overhangGeo.computeVertexNormals();
+  }
+  const overhangSpots: Array<{ pos: [number, number, number]; rot: [number, number, number]; s: number }> = [
+    { pos: [-5.6, 4.1, 11.4], rot: [0.18, -0.25, -0.28], s: 1.15 },
+    { pos: [-4.8, 4.45, 11.9], rot: [0.12, -0.1, -0.35], s: 0.92 },
+    { pos: [0.8, 4.4, 10.6], rot: [0.15, Math.PI + 0.38, -0.26], s: 1.18 },
+  ];
+  const overhangMesh = new InstancedMesh(overhangGeo, foliageMat, overhangSpots.length);
+  for (let i = 0; i < overhangSpots.length; i++) {
+    const sp = overhangSpots[i]!;
+    dummy.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+    dummy.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
+    dummy.scale.setScalar(sp.s);
+    dummy.updateMatrix();
+    overhangMesh.setMatrixAt(i, dummy.matrix);
+    overhangMesh.setColorAt(i, new Color(0.55, 0.68, 0.62));
+  }
+  overhangMesh.instanceMatrix.needsUpdate = true;
+  if (overhangMesh.instanceColor) overhangMesh.instanceColor.needsUpdate = true;
+  group.add(overhangMesh);
+
   // Sword ferns clustering along trail edges & cabin plinth
   const fernGeo = buildFernClumpGeometry();
   const fernMat = new MeshStandardMaterial({
@@ -532,15 +581,18 @@ export function buildForest(
     rocks.push({ x, z, sx: 0.7 + rng() * 1.1, sy: 0.36 + rng() * 0.5, sz: 0.65 + rng() * 0.9, rot: q });
   }
 
-  const rockMesh = new InstancedMesh(rockGeo, rockMat, rocks.length);
+  const dryRocks = rocks.filter((r) => r.sy >= 0.2);
+  const stepStones = rocks.filter((r) => r.sy < 0.2);
+
+  const rockMesh = new InstancedMesh(rockGeo, rockMat, dryRocks.length);
   rockMesh.castShadow = true;
   rockMesh.receiveShadow = true;
   const mat4 = new Matrix4();
   const sVec = new Vector3();
   const pVec = new Vector3();
-  for (let i = 0; i < rocks.length; i++) {
-    const r = rocks[i]!;
-    pVec.set(r.x, getGroundHeight(r.x, r.z) - (r.sy < 0.2 ? 0.01 : 0.16), r.z);
+  for (let i = 0; i < dryRocks.length; i++) {
+    const r = dryRocks[i]!;
+    pVec.set(r.x, getGroundHeight(r.x, r.z) - 0.16, r.z);
     sVec.set(r.sx, r.sy, r.sz);
     mat4.compose(pVec, r.rot, sVec);
     rockMesh.setMatrixAt(i, mat4);
@@ -548,8 +600,35 @@ export function buildForest(
   rockMesh.instanceMatrix.needsUpdate = true;
   group.add(rockMesh);
 
+  // Damp slate stepping stones along approach trail catching cool moonlight specular highlights
+  const wetStoneMat = new MeshStandardMaterial({
+    color: '#46505c',
+    roughness: 0.22,
+    metalness: 0.16,
+    envMapIntensity: 1.55,
+  });
+  applyHeightFog(wetStoneMat, 9.5);
+  const stepStoneMesh = new InstancedMesh(rockGeo, wetStoneMat, stepStones.length);
+  stepStoneMesh.castShadow = false;
+  stepStoneMesh.receiveShadow = true;
+  for (let i = 0; i < stepStones.length; i++) {
+    const r = stepStones[i]!;
+    pVec.set(r.x, getGroundHeight(r.x, r.z) - 0.012, r.z);
+    sVec.set(r.sx, r.sy, r.sz);
+    mat4.compose(pVec, r.rot, sVec);
+    stepStoneMesh.setMatrixAt(i, mat4);
+  }
+  stepStoneMesh.instanceMatrix.needsUpdate = true;
+  group.add(stepStoneMesh);
+
   // Fallen mossy log replaced in Phase 3 by real scanned dead_tree_trunk.glb assets in cabin.ts.
-  const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => undefined);
+  const ready = Promise.all([barkPbr.ready, rockPbr.ready]).then(() => {
+    if (rockMat.normalMap) {
+      wetStoneMat.normalMap = rockMat.normalMap;
+      wetStoneMat.normalScale.set(0.75, 0.75);
+      wetStoneMat.needsUpdate = true;
+    }
+  });
 
   const setQuality = (cfg: QualityTierConfig) => {
     const keepTotal = Math.max(heroCount + 18, Math.round(trees.length * cfg.treeRatio));
@@ -581,6 +660,8 @@ export function buildForest(
     fernMat.dispose();
     rockGeo.dispose();
     rockPbr.dispose();
+    wetStoneMat.dispose();
+    overhangGeo.dispose();
   };
 
   return { group, ready, setQuality, update, dispose };

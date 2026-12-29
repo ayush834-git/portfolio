@@ -433,6 +433,8 @@ export function createCabinExperience(
         return 'OPEN JOURNAL';
       case 'resume':
         return 'VIEW RESUME';
+      case 'skills':
+        return 'VIEW STACK';
       case 'fireplace':
         return 'STOKE FIRE';
       case 'lantern':

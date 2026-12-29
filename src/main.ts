@@ -338,6 +338,8 @@ function boot(): void {
               modal.openBlog(BLOG_ENTRIES);
             } else if (payload.kind === 'resume') {
               handleResumeClick();
+            } else if (payload.kind === 'skills') {
+              modal.openProcess(PORTFOLIO);
             } else if (payload.kind === 'gallery') {
               modal.openGallery(payload.item, GALLERY_ITEMS);
             } else if (payload.kind === 'contact') {

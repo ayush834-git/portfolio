@@ -437,7 +437,7 @@ export function buildBonfire(
   group.add(smoke);
 
   // 9. Flickering warm PointLight (castShadow = false — zero cube shadow map overhead!)
-  const fireLight = new PointLight(0xff8c36, 0, 15, 1.7);
+  const fireLight = new PointLight(0xff8c36, 0, 19, 1.65);
   fireLight.position.set(0, 0.72, 0);
   fireLight.castShadow = false;
   group.add(fireLight);

@@ -139,8 +139,8 @@ export const PORTFOLIO: PortfolioConfig = {
     ],
     highlights: [
       { label: 'Focus', value: 'Product Spec · AI Direction · QA' },
-      { label: 'Core Stack', value: 'Next.js, TypeScript, Supabase, Groq/LLaMA' },
-      { label: 'Shipped', value: '6+ Live Web Apps & Hackathon Builds' },
+      { label: 'Core CS & Data', value: 'C (DSA), Java, Python, MySQL, MongoDB' },
+      { label: 'Product Stack', value: 'TypeScript, Three.js, Supabase, Prisma, Groq, Twilio, Vercel' },
       { label: 'Recognition', value: '3rd Place Invenza 2026 · SIH Internal' },
     ],
   },
@@ -327,21 +327,21 @@ export const PORTFOLIO: PortfolioConfig = {
   capabilities: [
     {
       index: '01',
-      title: 'AI-Directed Development',
-      description: 'Structured prompts, fixed JSON output contracts, and clear UX/performance budgets steering LLM coding agents from concept to live deployment.',
-      tools: ['Claude Code', 'Codex', 'Gemini', 'ChatGPT', 'Vercel'],
+      title: 'Core CS & Data Foundations',
+      description: 'Strong fundamentals in data structures, relational modeling (MySQL triggers & stored procedures), document stores, and algorithmic problem scoping before shipping.',
+      tools: ['C (DSA)', 'Java', 'Python', 'MySQL', 'MongoDB'],
     },
     {
       index: '02',
-      title: 'AI Output Evaluation & QA',
-      description: 'Auditing AI-generated outputs for visual, functional, and frame-rate defects; diagnosing root causes until verified live across desktop and mobile.',
-      tools: ['Visual QA', 'FPS Profiling', 'Chrome DevTools', 'Build Logs'],
+      title: 'AI-Directed Product Stack',
+      description: 'Directing Claude Code, Codex, Gemini, and ChatGPT with strict output contracts, schema specs, and API/webhook wiring to ship end-to-end live deployments.',
+      tools: ['TypeScript', 'Three.js', 'Supabase', 'Prisma', 'Groq', 'Twilio', 'Vercel', 'GitHub'],
     },
     {
       index: '03',
-      title: 'Product Spec & API Infra',
-      description: 'Scoping features, relational schemas, algorithm logic, and connecting real-world APIs and webhooks cleanly.',
-      tools: ['Supabase', 'Prisma', 'Twilio', 'Groq / LLaMA', 'Ollama / MCP'],
+      title: 'Evaluation, Visual QA & Infra',
+      description: 'Auditing AI-generated outputs for visual, functional, and frame-rate defects; profiling real viewports, diagnosing root causes, and polishing until every interaction holds up.',
+      tools: ['Visual QA', 'FPS Profiling', 'Chrome DevTools', 'Ollama / MCP', 'Build Logs'],
     },
   ],
   process: [

@@ -79,6 +79,14 @@ export class ChaptersOverlay {
             <button type="button" class="pill-btn pill-btn--accent hero-sound-btn" id="hero-enter-sound">
               Enter with Sound
             </button>
+            <button type="button" class="pill-btn hero-sec-btn liquid-glass-pill" id="hero-selected-work">
+              Selected Work
+            </button>
+            ${
+              config.owner.resumeUrl
+                ? `<a class="pill-btn hero-sec-btn liquid-glass-pill" id="hero-resume-link" href="${escapeHtml(config.owner.resumeUrl)}" target="_blank" rel="noopener">Resume PDF ↗</a>`
+                : ''
+            }
           </div>
           <p class="hero-guidance-line">${CHAPTER_GUIDANCE.approach}</p>
         </div>
@@ -176,6 +184,9 @@ export class ChaptersOverlay {
     root.querySelector('#hero-enter-sound')?.addEventListener('click', () => {
       actions.onEnterWithSound();
       actions.onScrollTo(CHAPTERS[1]!.anchor);
+    });
+    root.querySelector('#hero-selected-work')?.addEventListener('click', () => {
+      actions.onScrollTo(CHAPTERS[2]!.anchor);
     });
     root.querySelector('#porch-contact-btn')?.addEventListener('click', actions.onOpenContact);
     root.querySelector('#porch-copy-email')?.addEventListener('click', actions.onCopyEmail);

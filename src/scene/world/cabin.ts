@@ -237,18 +237,19 @@ function createInteriorRoomShaderMaterial(variant: number): ShaderMaterial {
         float sillSil = smoothstep(0.26, 0.14, midUv.y);
         room *= (1.0 - sillSil * 0.45);
 
-        // Soft pleated sheer curtain drapes along left & right edges (tie-back curve!)
-        float tieBack = 0.16 + 0.09 * pow(abs(vUv.y - 0.38), 1.4) + 0.06 * (1.0 - vUv.y);
+        // Soft pleated sheer curtain drapes along left & right edges + deeper upward vignette
+        float tieBack = 0.22 + 0.1 * pow(abs(vUv.y - 0.36), 1.35) + 0.07 * (1.0 - vUv.y);
         float edgeDist = min(vUv.x, 1.0 - vUv.x);
-        float curtainMask = smoothstep(tieBack + 0.12, tieBack - 0.06, edgeDist);
-        float pleat = 0.78 + 0.22 * sin(vUv.x * 58.0 + sin(vUv.y * 5.0) * 1.4);
-        vec3 curtainCol = uInteriorColor * vec3(0.56, 0.46, 0.36) * pleat * (0.48 + 0.52 * roomWash);
-        room = mix(room, curtainCol, curtainMask * 0.68);
+        float curtainMask = smoothstep(tieBack + 0.14, tieBack - 0.07, edgeDist);
+        float pleat = 0.62 + 0.38 * sin(vUv.x * 62.0 + sin(vUv.y * 5.0) * 1.6);
+        vec3 curtainCol = uInteriorColor * vec3(0.32, 0.22, 0.16) * pleat * (0.35 + 0.65 * roomWash);
+        room = mix(room, curtainCol, curtainMask * 0.84);
 
-        // Soft recess ambient occlusion near top/bottom/sides of the frame
-        float edgeAO = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x)
-                     * smoothstep(0.0, 0.15, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
-        vec3 finalCol = room * uIntensity * flicker * (0.44 + 0.56 * edgeAO);
+        // Warm core fading gently upward so panes never read as flat orange rectangles
+        float upperFade = smoothstep(1.06, 0.26, vUv.y);
+        float edgeAO = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x)
+                     * smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+        vec3 finalCol = room * uIntensity * flicker * (0.28 + 0.72 * edgeAO) * (0.48 + 0.52 * upperFade);
 
         // Slight dim as camera enters the push-in window to prevent any 1-frame flash
         finalCol *= mix(0.25, 1.0, uGlassFade);
@@ -336,27 +337,27 @@ function addMullionedWindow(
   win.position.set(x, y, z);
   win.rotation.y = rotY;
 
-  // Inner recessed room depth plane sits just ahead of cabin siding (zero z-fight)
+  // Inner warm curtain/room-depth plane recessed 0.10m behind outer glass pane
   const roomMesh = new Mesh(new PlaneGeometry(width, height), roomShader);
   roomMesh.position.z = 0.012;
   win.add(roomMesh);
 
-  // Outer Schlick Fresnel glass pane separated ~4cm forward from room plane
+  // Outer Schlick Fresnel glass pane separated 0.10m forward for true deep-shadow recess
   const glassMesh = new Mesh(new PlaneGeometry(width, height), glassMat);
-  glassMesh.position.z = 0.052;
+  glassMesh.position.z = 0.112;
   win.add(glassMesh);
 
-  // Physically recessed ~10cm perimeter casing box + beveled sill proud in front of glass
+  // Physically recessed ~16cm perimeter casing box + sloped sill proud in front of glass
   const t = 0.095;
-  const d = 0.125;
-  const zC = 0.064;
+  const d = 0.165;
+  const zC = 0.092;
   const top = new Mesh(new BoxGeometry(width + t * 2 + 0.04, t, d + 0.02), trimMat);
   top.position.set(0, height / 2 + t / 2, zC + 0.01);
   const topCap = new Mesh(new BoxGeometry(width + t * 2 + 0.09, 0.032, d + 0.055), trimMat);
   topCap.position.set(0, height / 2 + t + 0.01, zC + 0.025);
 
-  const bot = new Mesh(new BoxGeometry(width + t * 2.8, t * 1.15, d + 0.08), trimMat);
-  bot.position.set(0, -height / 2 - t / 2, zC + 0.04);
+  const bot = new Mesh(new BoxGeometry(width + t * 2.8, t * 1.15, d + 0.09), trimMat);
+  bot.position.set(0, -height / 2 - t / 2, zC + 0.045);
   bot.rotation.x = 0.07; // sloped water-shedding sill bevel
   const left = new Mesh(new BoxGeometry(t, height, d), trimMat);
   left.position.set(-width / 2 - t / 2, 0, zC);
@@ -364,11 +365,11 @@ function addMullionedWindow(
   right.position.set(width / 2 + t / 2, 0, zC);
   win.add(top, topCap, bot, left, right);
 
-  // Beveled cross mullions inset 3cm in front of the outer glass pane (0.082 - 0.052 = 0.03m)
-  const vBar = new Mesh(new BoxGeometry(0.046, height, 0.038), trimMat);
-  vBar.position.z = 0.082;
-  const hBar = new Mesh(new BoxGeometry(width, 0.052, 0.038), trimMat);
-  hBar.position.z = 0.082;
+  // Deeper beveled cross mullions catching warm porch lantern highlights (0.045m depth)
+  const vBar = new Mesh(new BoxGeometry(0.05, height, 0.045), trimMat);
+  vBar.position.z = 0.145;
+  const hBar = new Mesh(new BoxGeometry(width, 0.056, 0.045), trimMat);
+  hBar.position.z = 0.145;
   win.add(vBar, hBar);
 
   parent.add(win);
@@ -1525,6 +1526,20 @@ export function buildCabin(
     // 3. Instanced hero fern_02.glb clumps with base-pinned vertex-shader wind sway
     if (fernGlb) {
       const fernCoords: Array<[number, number, number, number]> = [
+        // Tight overgrown porch front apron flanking steps (hides 90° box-meets-ground seam)
+        [-3.32, 4.34, 0.48, 0.4],
+        [-2.78, 4.46, 0.52, 1.8],
+        [-2.12, 4.32, 0.44, 3.1],
+        [0.82, 4.34, 0.46, 0.9],
+        [1.48, 4.48, 0.54, 2.3],
+        [2.28, 4.38, 0.48, 4.2],
+        [3.18, 4.32, 0.52, 5.1],
+        // Side foundation plinth seam
+        [-3.52, 1.65, 0.5, 1.1],
+        [-3.48, -0.45, 0.54, 2.8],
+        [3.5, 0.85, 0.5, 0.7],
+        [3.58, -1.25, 0.56, 3.9],
+        // Existing clearing clusters
         [-3.95, 2.95, 0.56, 0.4],
         [-4.25, 1.35, 0.48, 1.9],
         [3.85, 2.6, 0.62, 2.5],
@@ -1563,6 +1578,11 @@ export function buildCabin(
     if (rocksGlb) {
       onRockGlbLoaded?.(rocksGlb);
       const rockCoords: Array<[number, number, number, number]> = [
+        [-2.35, 4.44, 0.28, 1.2],
+        [1.18, 4.42, 0.3, 2.7],
+        [2.85, 4.46, 0.34, 4.1],
+        [-3.45, 3.45, 0.36, 0.8],
+        [3.48, 3.35, 0.34, 5.0],
         [-4.6, 4.2, 0.68, 0.5],
         [4.7, 3.6, 0.74, 2.1],
         [4.55, -2.2, 0.82, 3.6],
@@ -1633,6 +1653,13 @@ export function buildCabin(
     // 7. Instanced shrub_03 (trimmed 10 -> 6 clumps away from tight camera to protect outdoor FPS)
     if (shrubGlb) {
       const shrubCoords: Array<[number, number, number, number]> = [
+        // Tight porch apron & side foundation framing
+        [-3.38, 4.42, 0.42, 0.6],
+        [-1.95, 4.38, 0.36, 2.1],
+        [0.95, 4.38, 0.38, 3.4],
+        [3.38, 4.36, 0.44, 1.2],
+        [-3.62, 0.65, 0.44, 4.5],
+        [3.62, -0.35, 0.42, 2.7],
         [-4.9, 1.9, 0.44, 0.8],
         [4.95, 1.3, 0.42, 1.5],
         [-3.8, -4.6, 0.50, 0.4],
@@ -1688,6 +1715,51 @@ export function buildCabin(
       );
     }
   };
+
+  // Split-firewood log stack tucked beside the right porch pier (ground-seated rack)
+  {
+    const stackX = 3.65;
+    const stackZ = 2.85;
+    const stackY = getGroundHeight(stackX, stackZ) - groundY;
+    const stackGrp = new Group();
+    stackGrp.name = 'porch-side-firewood';
+    stackGrp.position.set(stackX, stackY, stackZ);
+    stackGrp.rotation.y = 0.08;
+    const fPostGeo = new BoxGeometry(0.036, 0.56, 0.036);
+    const fBarGeo = new BoxGeometry(0.036, 0.036, 0.96);
+    for (const sx of [-0.18, 0.18]) {
+      for (const sz of [-0.46, 0.46]) {
+        const p = new Mesh(fPostGeo, ironMat);
+        p.position.set(sx, 0.28, sz);
+        stackGrp.add(p);
+      }
+      const b = new Mesh(fBarGeo, ironMat);
+      b.position.set(sx, 0.07, 0);
+      stackGrp.add(b);
+    }
+    const splitLogGeo = new CylinderGeometry(0.068, 0.076, 0.46, 7);
+    splitLogGeo.rotateZ(Math.PI / 2);
+    const slots: Array<[number, number]> = [
+      [0.14, -0.32], [0.14, -0.17], [0.14, -0.02], [0.14, 0.13], [0.14, 0.28],
+      [0.27, -0.25], [0.27, -0.10], [0.27, 0.05], [0.27, 0.20],
+      [0.39, -0.15], [0.39, 0.01], [0.39, 0.14],
+    ];
+    const sideLogsInst = new InstancedMesh(splitLogGeo, [logMat, logEndMat, logEndMat], slots.length);
+    const ld = new Object3D();
+    for (let i = 0; i < slots.length; i++) {
+      const [ly, lz] = slots[i]!;
+      ld.position.set(0, ly, lz);
+      ld.rotation.set(i * 0.9, 0, 0);
+      ld.scale.set(1, 0.92 + (i % 3) * 0.06, 0.92 + (i % 2) * 0.08);
+      ld.updateMatrix();
+      sideLogsInst.setMatrixAt(i, ld.matrix);
+    }
+    sideLogsInst.instanceMatrix.needsUpdate = true;
+    sideLogsInst.castShadow = true;
+    sideLogsInst.receiveShadow = true;
+    stackGrp.add(sideLogsInst);
+    anchorGroup.add(stackGrp);
+  }
 
   // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
   ensureAoUvOnObject(anchorGroup);
