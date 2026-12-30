@@ -34,6 +34,8 @@ import {
   ShaderMaterial,
   Shape,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   SRGBColorSpace,
   Texture,
   TextureLoader,
@@ -459,7 +461,7 @@ function createBeveledPictureFrame(
   innerW: number,
   innerH: number,
   walnutMat: MeshStandardMaterial,
-  disposableMaterials: Array<MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial>,
+  disposableMaterials: Array<MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial | SpriteMaterial>,
   initialEmissive = 0.08
 ): { group: Group; brassMat: MeshStandardMaterial } {
   const frame = new Group();
@@ -622,7 +624,7 @@ export function buildInterior(
   group.name = 'vaulted-studio-interior';
   const interactables: InteriorInteractable[] = [];
   const disposableTextures: Texture[] = [];
-  const disposableMaterials: Array<MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial> = [];
+  const disposableMaterials: Array<MeshStandardMaterial | MeshBasicMaterial | ShaderMaterial | SpriteMaterial> = [];
 
   // ── Tighter Coherent Cabin Proportions: 9.2m x 7.8m, walls 3.1m, ridge 4.35m ─
   const roomW = 9.2; // x in [-4.6, +4.6]
@@ -689,7 +691,7 @@ export function buildInterior(
   const ironMat = new MeshStandardMaterial({ color: '#1b1d20', roughness: 0.42, metalness: 0.82 });
   const lacquerMat = new MeshStandardMaterial({ color: '#261412', roughness: 0.25, metalness: 0.15 });
   const creamPageMat = new MeshStandardMaterial({ color: '#ebe0cb', roughness: 0.88, metalness: 0.0 });
-  const logEndMat = new MeshStandardMaterial({ color: '#6b4e33', roughness: 0.96 });
+  const logEndMat = new MeshStandardMaterial({ color: '#3a2a1c', roughness: 0.98 });
   const pineNeedleMat = new MeshBasicMaterial({
     map: textures.pineBough,
     alphaTest: 0.42,
@@ -990,12 +992,12 @@ export function buildInterior(
     `,
   });
   disposableMaterials.push(deskSkyMat);
-  const deskSkyGeo = new PlaneGeometry(26, 18);
+  const deskSkyGeo = new PlaneGeometry(38, 22);
   const eastSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
-  eastSkyBackdrop.position.set(26.5, 2.8, 0.3);
+  eastSkyBackdrop.position.set(24.5, 3.2, -1.5);
   eastSkyBackdrop.rotation.y = -Math.PI / 2;
   const neSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
-  neSkyBackdrop.position.set(4.6, 2.8, -22.5);
+  neSkyBackdrop.position.set(5.5, 3.2, -20.5);
   group.add(eastSkyBackdrop, neSkyBackdrop);
 
   /** Builds one merged 2x2 bay glass mesh so vPaneUv spans [0,1] per mullion bay in 1 draw call. */
@@ -1455,10 +1457,17 @@ export function buildInterior(
   }
   // Grounded stacked architectural books on left & center-right of credenza top
   const bookClothColors = ['#3c221b', '#23352f', '#3d3024', '#4a3520', '#242b36'];
-  const bookPaperMat = new MeshStandardMaterial({ color: '#d5c3a3', roughness: 0.9 });
+  const bookPaperMat = new MeshStandardMaterial({
+    color: '#d8c5a2',
+    roughness: 0.88,
+    envMapIntensity: 1.25,
+    emissive: new Color('#362818'),
+    emissiveIntensity: 0.22,
+  });
   disposableMaterials.push(bookPaperMat);
   const addCredBookStack = (sx: number, sz: number, rotBase: number, count: number) => {
-    let by = credH;
+    // 2mm clearance above credenza top + 1mm between books; paper block inset >= 6mm on all sides (zero z-fighting!)
+    let by = credH + 0.002;
     for (let i = 0; i < count; i++) {
       const bm = new MeshStandardMaterial({ color: bookClothColors[(i + (sx > 0 ? 2 : 0)) % bookClothColors.length], roughness: 0.84 });
       disposableMaterials.push(bm);
@@ -1469,9 +1478,9 @@ export function buildInterior(
       blk.position.set(sx + (i % 2 === 0 ? 0.01 : -0.01), by + bh * 0.5, sz);
       blk.rotation.y = rotBase + (i - 1) * 0.12;
       addBox(bw, bh, bd, 0, 0, 0, bm, blk);
-      addBox(bw - 0.02, bh - 0.012, bd - 0.012, 0.008, 0, 0.006, bookPaperMat, blk);
+      addBox(bw - 0.016, bh - 0.012, bd - 0.016, 0, 0, 0, bookPaperMat, blk);
       credenza.add(blk);
-      by += bh;
+      by += bh + 0.001;
     }
   };
   addCredBookStack(-1.42, 0.02, 0.14, 3);
@@ -1887,8 +1896,8 @@ export function buildInterior(
     group.add(strip);
   }
 
-  // 5 realistic charred dark-bark firewood logs (deep charcoal-brown diffuse, subtle ember crack seams only)
-  const charLogGeo = new CylinderGeometry(0.05, 0.056, 0.54, 8, 4);
+  // 5 realistic charred dark-bark firewood logs (20 radial segments, deep charcoal-brown diffuse)
+  const charLogGeo = new CylinderGeometry(0.05, 0.056, 0.54, 20, 4);
   charLogGeo.rotateZ(Math.PI / 2);
   const clp = charLogGeo.attributes.position!;
   const charColors = new Float32Array(clp.count * 3);
@@ -2010,24 +2019,25 @@ export function buildInterior(
   fbSparks.frustumCulled = false;
   group.add(fbSparks);
 
-  // Small iron-framed stacked firewood basket beside the hearth
+  // Small iron-framed stacked firewood basket beside the hearth (smooth 20-segment seasoned dark logs)
   const logMat = new MeshStandardMaterial({
-    color: new Color('#8f6b48'),
+    color: new Color('#4a3524'),
     map: textures.bark.map,
-    roughness: 0.92,
+    roughness: 0.96,
   });
   disposableMaterials.push(logMat);
-  const logGeo = new CylinderGeometry(0.064, 0.072, 0.44, 7);
+  const logGeo = new CylinderGeometry(0.064, 0.072, 0.44, 20);
   logGeo.rotateZ(Math.PI / 2);
+  // Bottom bar sits at y = 0.032 -> rest each bottom log cleanly at 0.032 + 0.072 * s (zero floating octagons)
   const logCoords: Array<[number, number, number, number]> = [
-    [-0.12, 0.09, 0, 1.0],
-    [0, 0.09, 0.01, 0.92],
-    [0.12, 0.09, -0.01, 0.96],
-    [-0.07, 0.21, 0.01, 0.94],
+    [-0.13, 0.104, 0, 1.0],
+    [0, 0.098, 0.01, 0.92],
+    [0.13, 0.101, -0.01, 0.96],
+    [-0.07, 0.214, 0.01, 0.94],
     [0.08, 0.21, -0.01, 0.9],
-    [0, 0.32, 0, 0.88],
-    [-0.22, 0.09, 0.02, 0.84],
-    [0.21, 0.09, -0.02, 0.88],
+    [0, 0.312, 0, 0.88],
+    [-0.22, 0.092, 0.02, 0.84],
+    [0.21, 0.095, -0.02, 0.88],
   ];
   const firewoodInst = new InstancedMesh(logGeo, [logMat, logEndMat, logEndMat], logCoords.length);
   firewoodInst.castShadow = true;
@@ -2475,9 +2485,44 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2)
+    // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2) — fresh DoubleSide warm 2400K shade material (0 extra PointLights!)
     if (chandelierGlb) {
       const wrap = new Group();
+      const warmShadeMat = new MeshStandardMaterial({
+        color: '#ffe6c2',
+        emissive: new Color('#ffab52'),
+        emissiveIntensity: 0.72,
+        roughness: 0.58,
+        metalness: 0.0,
+        side: DoubleSide,
+      });
+      disposableMaterials.push(warmShadeMat);
+      chandelierGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const nextMats = mats.map((raw) => {
+          const mn = (raw?.name || '').toLowerCase();
+          const hasMap = raw instanceof MeshStandardMaterial && Boolean(raw.map);
+          if (mn.includes('lamp') || !hasMap) {
+            return warmShadeMat;
+          }
+          if (raw instanceof MeshStandardMaterial) {
+            raw.side = DoubleSide;
+            // basecolor_classic_chandelier_1 carries BOTH dark bronze arms and bright cream fabric shades:
+            // using raw.map as emissiveMap keeps metal dark while warming the cream shades to 2400K amber (0 extra PointLights!).
+            if (raw.map) {
+              raw.emissiveMap = raw.map;
+              raw.emissive.set('#ffbe73');
+              raw.emissiveIntensity = 0.62;
+            }
+            raw.envMapIntensity = 1.05;
+            raw.needsUpdate = true;
+          }
+          return raw;
+        });
+        m.material = Array.isArray(m.material) ? nextMats : nextMats[0]!;
+      });
       fitToHeight(chandelierGlb, 0.72, false);
       chandelierGlb.position.y -= 0.36; // center vertically on anchor
       wrap.add(chandelierGlb);
@@ -2502,8 +2547,9 @@ export function buildInterior(
         for (const raw of mats) {
           if (!(raw instanceof MeshStandardMaterial)) continue;
           if ((raw.name || '').toLowerCase().includes('lamp')) {
-            raw.emissive.set('#62d88b');
-            raw.emissiveIntensity = 0.65;
+            raw.color.set('#58a878');
+            raw.emissive.set('#4fbf75');
+            raw.emissiveIntensity = 0.36;
           }
           raw.envMapIntensity = 0.72;
         }
@@ -2648,11 +2694,14 @@ export function buildInterior(
     radioWrap.position.set(4.06, heroDeskGlb ? 1.128 : deskTopY, 0.22);
     radioWrap.rotation.y = -Math.PI / 2 + 0.42;
     const dialMat = new MeshStandardMaterial({
-      color: '#ff9c3b',
-      emissive: new Color('#ff9c3b'),
-      emissiveIntensity: 1.4,
-      roughness: 0.25,
-      metalness: 0.1,
+      color: '#d99242',
+      emissive: new Color('#d99242'),
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      roughness: 0.55,
+      metalness: 0.08,
     });
     disposableMaterials.push(dialMat);
     if (radioGlb) {
@@ -2776,20 +2825,57 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Small ceramic candle jar on coffee table
-    const jarMat = new MeshStandardMaterial({ color: '#d8cbb8', roughness: 0.42, metalness: 0.05 });
-    disposableMaterials.push(jarMat);
-    const candleJar = new Mesh(new CylinderGeometry(0.042, 0.046, 0.088, 12), jarMat);
-    candleJar.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.044, coffeeCenter.z - 0.1);
-    group.add(candleJar);
-    const jarFlame = new Mesh(new ConeGeometry(0.009, 0.032, 6), candleFlameMat);
-    jarFlame.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.106, coffeeCenter.z - 0.1);
+    // Warm ivory/beeswax pillar candle on coffee table (recessed dark wick + smooth teardrop flame + soft halo)
+    const cxC = coffeeCenter.x - 0.14;
+    const czC = coffeeCenter.z - 0.1;
+    const waxMat = new MeshStandardMaterial({
+      color: '#e8d5b0',
+      emissive: new Color('#d49a4c'),
+      emissiveIntensity: 0.12,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+    const waxRimMat = new MeshStandardMaterial({
+      color: '#d9b988',
+      emissive: new Color('#ffae52'),
+      emissiveIntensity: 0.22,
+      roughness: 0.65,
+      metalness: 0.0,
+    });
+    const wickMat = new MeshStandardMaterial({ color: '#1d1714', roughness: 0.95 });
+    disposableMaterials.push(waxMat, waxRimMat, wickMat);
+    const candlePillar = new Mesh(new CylinderGeometry(0.04, 0.044, 0.092, 24), waxMat);
+    candlePillar.position.set(cxC, coffeeTopY + 0.046, czC);
+    const waxPool = new Mesh(new CircleGeometry(0.036, 20), waxRimMat);
+    waxPool.rotation.x = -Math.PI / 2;
+    waxPool.position.set(cxC, coffeeTopY + 0.0925, czC);
+    const wick = new Mesh(new CylinderGeometry(0.0022, 0.0025, 0.018, 8), wickMat);
+    wick.position.set(cxC, coffeeTopY + 0.096, czC);
+    group.add(candlePillar, waxPool, wick);
+
+    const flameGeo = new SphereGeometry(0.0085, 16, 12);
+    flameGeo.scale(0.82, 2.05, 0.82);
+    const jarFlame = new Mesh(flameGeo, candleFlameMat);
+    jarFlame.position.set(cxC, coffeeTopY + 0.114, czC);
     candleFlamesGroup.add(jarFlame);
+    const candleHaloMat = new SpriteMaterial({
+      map: textures.softGlow,
+      color: new Color('#ffb45c'),
+      transparent: true,
+      opacity: 0.42,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    disposableMaterials.push(candleHaloMat);
+    const candleHalo = new Sprite(candleHaloMat);
+    candleHalo.scale.set(0.14, 0.16, 1);
+    candleHalo.position.set(cxC, coffeeTopY + 0.116, czC);
+    candleFlamesGroup.add(candleHalo);
     candleFlameMeshes.push(jarFlame);
     candleFlamesGroup.visible = true;
     // Soft warm bounce light onto the round marble coffee table & open book (warm amber, no white blowout!)
     const coffeeCandleLight = new PointLight(0xff9e42, 0.92, 2.3, 2.0);
-    coffeeCandleLight.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.22, coffeeCenter.z - 0.1);
+    coffeeCandleLight.position.set(cxC, coffeeTopY + 0.22, czC);
     coffeeCandleLight.castShadow = false;
     group.add(coffeeCandleLight);
 

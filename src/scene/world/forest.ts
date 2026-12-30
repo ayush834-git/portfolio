@@ -539,14 +539,14 @@ export function buildForest(
     const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.3, rng() * Math.PI * 2, rng() * 0.3));
     rocks.push({ x, z, sx, sy, sz, rot: q });
   }
-  // 14 flat wet dark-slate stepping stones curving right from porch stairs (-3.62, 4.55) to foreground (-2.42, 14.3)
-  const stoneCount = 14;
+  // 10 flat dark-slate stepping stones separated cleanly with clear soil gaps between every stone
+  const stoneCount = 10;
   for (let i = 0; i < stoneCount; i++) {
     const u = i / (stoneCount - 1);
-    const z = 4.55 + u * 9.75;
-    const x = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.34 + (i % 2 === 0 ? -0.09 : 0.09);
-    const q = new Quaternion().setFromEuler(dummy.rotation.set((rng() - 0.5) * 0.04, rng() * Math.PI, (rng() - 0.5) * 0.04));
-    rocks.push({ x, z, sx: 0.58 + rng() * 0.22, sy: 0.1, sz: 0.44 + rng() * 0.16, rot: q });
+    const z = 4.65 + u * 9.65;
+    const x = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32 + (i % 2 === 0 ? -0.1 : 0.1);
+    const q = new Quaternion().setFromEuler(dummy.rotation.set((rng() - 0.5) * 0.03, rng() * Math.PI, (rng() - 0.5) * 0.03));
+    rocks.push({ x, z, sx: 0.48 + rng() * 0.1, sy: 0.14, sz: 0.37 + rng() * 0.08, rot: q });
   }
   // Scatter outer woodland boulders (strictly clear of the 01 Approach wet path & porch steps!)
   for (let i = 0; i < 16; i++) {
@@ -696,8 +696,8 @@ export function buildForest(
   rockMesh.instanceMatrix.needsUpdate = true;
   group.add(rockMesh);
 
-  // Flat irregular dark-slate slab geometry for wet rain-slicked stepping stones (matches ref_00s & ref_02s!)
-  const slabGeo = new CylinderGeometry(0.68, 0.78, 0.36, 9, 2);
+  // Flat irregular dark-slate slabs embedded cleanly into terrain with soft damp sheen (no chrome bevel glare!)
+  const slabGeo = new CylinderGeometry(0.56, 0.62, 0.42, 14, 2);
   {
     const sp = slabGeo.attributes.position!;
     for (let i = 0; i < sp.count; i++) {
@@ -705,19 +705,18 @@ export function buildForest(
       const vy = sp.getY(i);
       const vz = sp.getZ(i);
       const ang = Math.atan2(vz, vx);
-      const edgeJit = 0.88 + 0.14 * Math.sin(ang * 3.0 + 0.6) + 0.08 * Math.cos(ang * 5.0);
-      // Slight wet micro-ripple across top surface (catches broken moonlight specular glints!)
-      const topWave = vy > 0.1 ? Math.sin(vx * 6.5) * Math.cos(vz * 5.5) * 0.022 : 0;
+      const edgeJit = 0.9 + 0.1 * Math.sin(ang * 3.0 + 0.6) + 0.06 * Math.cos(ang * 5.0);
+      const topWave = vy > 0.1 ? Math.sin(vx * 6.5) * Math.cos(vz * 5.5) * 0.016 : 0;
       sp.setXYZ(i, vx * edgeJit, vy + topWave, vz * edgeJit);
     }
     slabGeo.computeVertexNormals();
     ensureAoUv(slabGeo);
   }
   const wetStoneMat = new MeshStandardMaterial({
-    color: '#2c3542',
-    roughness: 0.16,
-    metalness: 0.26,
-    envMapIntensity: 2.25,
+    color: '#333b46',
+    roughness: 0.48,
+    metalness: 0.04,
+    envMapIntensity: 0.85,
   });
   applyHeightFog(wetStoneMat, 8.2);
   const stepStoneMesh = new InstancedMesh(slabGeo, wetStoneMat, stepStones.length);
@@ -725,7 +724,8 @@ export function buildForest(
   stepStoneMesh.receiveShadow = true;
   for (let i = 0; i < stepStones.length; i++) {
     const r = stepStones[i]!;
-    pVec.set(r.x, getGroundHeight(r.x, r.z) + 0.008, r.z);
+    // Height = 0.42 * 0.14 = 0.0588m (half = 0.0294m) -> center at -0.010 embeds minY at terrainY - 0.039m!
+    pVec.set(r.x, getGroundHeight(r.x, r.z) - 0.01, r.z);
     sVec.set(r.sx, r.sy, r.sz);
     mat4.compose(pVec, r.rot, sVec);
     stepStoneMesh.setMatrixAt(i, mat4);

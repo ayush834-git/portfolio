@@ -21,6 +21,8 @@ import {
   PointLight,
   ShaderMaterial,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   SRGBColorSpace,
   Texture,
   TextureLoader,
@@ -1319,22 +1321,51 @@ export function buildCabin(
   hood.position.y = -0.24;
   lanternPivot.add(hood);
 
-  // Warm 2400K translucent golden filament glass (no harsh pure-white HDR blowout!)
-  const glassMat = new MeshBasicMaterial({
-    color: new Color('#ffb85c'),
+  // Small centered teardrop flame sprite seated inside Lantern_01.glb (zero oversized sphere clipping inner oil cap!)
+  const flameCanvas = document.createElement('canvas');
+  flameCanvas.width = 64;
+  flameCanvas.height = 96;
+  const fctx = flameCanvas.getContext('2d')!;
+  const fg = fctx.createRadialGradient(32, 60, 2, 32, 56, 30);
+  fg.addColorStop(0.0, 'rgba(255, 248, 214, 1.0)');
+  fg.addColorStop(0.28, 'rgba(255, 198, 102, 0.92)');
+  fg.addColorStop(0.62, 'rgba(255, 128, 36, 0.35)');
+  fg.addColorStop(1.0, 'rgba(255, 100, 20, 0.0)');
+  fctx.fillStyle = fg;
+  fctx.save();
+  fctx.beginPath();
+  fctx.moveTo(32, 10);
+  fctx.quadraticCurveTo(56, 52, 46, 74);
+  fctx.quadraticCurveTo(32, 88, 18, 74);
+  fctx.quadraticCurveTo(8, 52, 32, 10);
+  fctx.closePath();
+  fctx.fill();
+  fctx.restore();
+  const flameTex = new CanvasTexture(flameCanvas);
+  flameTex.colorSpace = SRGBColorSpace;
+  clonedTextures.push(flameTex);
+
+  const lanternFlameMat = new SpriteMaterial({
+    map: flameTex,
+    color: new Color('#ffc470'),
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.92,
+    blending: AdditiveBlending,
+    depthWrite: false,
   });
-  const glassCore = new Mesh(new SphereGeometry(0.055, 10, 10), glassMat);
-  glassCore.position.y = -0.37;
-  lanternPivot.add(glassCore);
+  const lanternFlameSprite = new Sprite(lanternFlameMat);
+  lanternFlameSprite.name = 'porch-lantern-flame-sprite';
+  lanternFlameSprite.scale.set(0.044, 0.068, 1);
+  lanternFlameSprite.position.set(0, -0.37, 0);
+  lanternPivot.add(lanternFlameSprite);
 
   const baseCap = new Mesh(new BoxGeometry(0.16, 0.03, 0.16), ironMat);
   baseCap.position.y = -0.49;
   lanternPivot.add(baseCap);
 
+  // Offset slightly below/forward of Lantern_01_brass so point-light falloff never blows out the brass cage!
   const lanternLight = new PointLight(0xffb454, 1.35, 9.5, 1.75);
-  lanternLight.position.set(0, -0.37, 0);
+  lanternLight.position.set(0.14, -0.58, 0.34);
   lanternLight.castShadow = false;
   lanternPivot.add(lanternLight);
 
@@ -1994,13 +2025,42 @@ export function buildCabin(
     if (lanternGlb) {
       hood.visible = false;
       baseCap.visible = false;
-      glassCore.scale.setScalar(0.68);
-      glassCore.position.y = -0.36;
       const lanternWrap = new Group();
       lanternWrap.position.y = -0.19;
       fitPropToTargetHeight(lanternGlb, 0.315, 'top');
+
+      let glassObj: Object3D | null = null;
+      lanternGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (!m.isMesh) return;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const raw of mats) {
+          if (raw instanceof MeshStandardMaterial && raw.name.toLowerCase().includes('glass')) {
+            raw.color.set('#e8b67a');
+            raw.transparent = true;
+            raw.opacity = 0.25;
+            raw.roughness = 0.15;
+            raw.metalness = 0.04;
+            raw.depthWrite = false;
+            raw.side = DoubleSide;
+            raw.needsUpdate = true;
+            glassObj = m;
+          }
+        }
+      });
+
       lanternWrap.add(lanternGlb);
       lanternPivot.add(lanternWrap);
+      lanternPivot.updateMatrixWorld(true);
+
+      // Seat the small teardrop flame sprite cleanly on the wick centered inside Lantern_01_glass
+      const gTarget = glassObj ?? lanternGlb;
+      const gBox = new Box3().setFromObject(gTarget);
+      const invPivot = new Matrix4().copy(lanternPivot.matrixWorld).invert();
+      gBox.applyMatrix4(invPivot);
+      const gCenter = gBox.getCenter(new Vector3());
+      const gSize = gBox.getSize(new Vector3());
+      lanternFlameSprite.position.set(gCenter.x, gBox.min.y + gSize.y * 0.42, gCenter.z);
     }
 
     // 2. Replace primitive porch stool with Poly Haven wooden_stool_01.glb + flush ceramic mug (only when legacy shell active)
@@ -2492,18 +2552,16 @@ export function buildCabin(
         ? 1.18
         : 1.0;
     // Dial back real-time lantern & door fill once Cycles UV1 lightmap owns static porch bounce
-    const dynScale = cabinShellLoaded ? 0.46 : 1.0;
+    const dynScale = cabinShellLoaded ? 0.36 : 1.0;
     lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
     if (vestibuleGlowMat) {
       vestibuleGlowMat.uniforms.uOpacity!.value = Math.min(0.11, 0.03 + doorSwingOpen * 0.08);
     }
 
     const glowScale = (0.55 + mood.lanternIntensity * 0.42) * (lanternBoosted ? 1.28 : 1.0);
-    glassMat.color.setRGB(
-      Math.min(1.18, 0.98 * glowScale),
-      Math.min(0.84, 0.68 * glowScale),
-      Math.min(0.42, 0.31 * glowScale)
-    );
+    lanternFlameMat.opacity = Math.min(0.98, 0.62 + glowScale * 0.22);
+    const fScale = 0.92 + 0.12 * Math.sin(time * 9.4) + (lanternBoosted ? 0.12 : 0.0);
+    lanternFlameSprite.scale.set(0.044 * fScale, 0.068 * fScale, 1);
 
     const preset = WINDOW_PRESETS[moodId];
     for (const m of extShellMaterials) {
@@ -2556,7 +2614,7 @@ export function buildCabin(
       stonePierMat, stoneChimneyMat, stoneCapMat,
       winMatLeft, winMatRight, winMatSide, extGlassMat,
       winLiteLeft, winLiteRight,
-      glassMat, logMat, logEndMat,
+      lanternFlameMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
       ...heroWindowMats,
