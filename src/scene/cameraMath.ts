@@ -133,22 +133,23 @@ const INTERIOR_SEGMENTS: readonly StopSegment[] = [
     look0: [0.18, 1.84, -3.84],
     look1: [0.2, 1.84, -3.84],
   },
-  // 04 Maker's Desk intimate 3/4 seated hero angle (34° FOV, frames Skills Corkboard + desk + radio + curtains cleanly)
+  // 04 Maker's Desk diagonal arrival (ref_06s: oak floorboards, lit corkboard left, roll-top desk + window)
   {
     t0: 0.49,
-    t1: 0.54,
-    pos0: [1.18, 1.76, 1.48],
-    pos1: [1.05, 1.74, 1.48],
-    look0: [3.84, 1.04, -0.04],
-    look1: [3.86, 1.04, -0.06],
+    t1: 0.56,
+    pos0: [0.35, 1.62, 1.52],
+    pos1: [0.82, 1.62, 1.42],
+    look0: [3.95, 1.24, -0.32],
+    look1: [3.92, 1.14, -0.18],
   },
+  // Smooth push-in toward open journal (jPage) & resume clipboard (rPage) (ref_08s)
   {
-    t0: 0.54,
+    t0: 0.56,
     t1: 0.68,
-    pos0: [1.05, 1.74, 1.48],
-    pos1: [1.08, 1.73, 1.42],
-    look0: [3.86, 1.04, -0.06],
-    look1: [3.86, 1.03, -0.07],
+    pos0: [1.18, 1.64, 1.32],
+    pos1: [1.45, 1.68, 1.16],
+    look0: [3.92, 1.12, -0.18],
+    look1: [3.86, 1.04, 0.04],
   },
   // 05 Hearth Lounge (FOV 38° -> pulled gently back inside room perimeter x=1.65, z=2.55)
   {
@@ -167,15 +168,25 @@ const INTERIOR_SEGMENTS: readonly StopSegment[] = [
     look0: [-2.76, 1.04, -0.32],
     look1: [-2.78, 1.04, -0.32],
   },
-  // 06 Gallery Wall inside late Act 4 — museum frames clear VI · GALLERY rail & push past lounge chair
+  // 06 Gallery Wall angled 3/4 tracking glide (ref_14s -> ref_16s -> ref_18s)
   {
     t0: 0.8,
+    t1: 0.842,
+    pos0: [1.75, 1.78, 0.72],
+    pos1: [0.85, 1.8, 0.92],
+    look0: [-2.05, 1.88, 3.78],
+    look1: [-2.28, 1.92, 3.78],
+    ease: 'smooth',
+  },
+  // Smooth upward tilt at end of Gallery Wall to A-frame gable moon window (ref_20s — frames above tie beam)
+  {
+    t0: 0.842,
     t1: 0.86,
-    pos0: [-1.92, 1.84, -0.05],
-    pos1: [-1.86, 1.84, -0.16],
-    look0: [-2.06, 1.88, 3.78],
-    look1: [-2.1, 1.88, 3.78],
-    ease: 'linear',
+    pos0: [0.85, 1.8, 0.92],
+    pos1: [0.55, 2.08, 1.65],
+    look0: [-2.28, 1.92, 3.78],
+    look1: [-1.46, 3.30, 3.76],
+    ease: 'smooth',
   },
 ];
 

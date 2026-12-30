@@ -24,6 +24,7 @@ import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
+import { createBlackbodyFireRig } from './glslFire.ts';
 
 export interface BonfireRig {
   group: Group;
@@ -39,7 +40,6 @@ export interface BonfireRig {
 const BONFIRE_X = 4.0;
 const BONFIRE_Z = 6.7;
 
-const FLAME_COUNT = 34;
 const SPARK_COUNT = 38;
 const SMOKE_COUNT = 18;
 
@@ -265,89 +265,18 @@ export function buildBonfire(
   logsMesh.instanceMatrix.needsUpdate = true;
   group.add(logsMesh);
 
-  // 6. Flames (Single Points draw call, gl_PointSize capped <= 220, procedural noise shader)
-  const flamePos = new Float32Array(FLAME_COUNT * 3);
-  const flameSeed = new Float32Array(FLAME_COUNT);
-  const flameLife = new Float32Array(FLAME_COUNT);
-  for (let i = 0; i < FLAME_COUNT; i++) {
-    flameLife[i] = i / FLAME_COUNT;
-    flameSeed[i] = rng() * Math.PI * 2;
-    const r = rng() * 0.28;
-    const a = rng() * Math.PI * 2;
-    flamePos[i * 3] = Math.cos(a) * r;
-    flamePos[i * 3 + 1] = 0.18 + flameLife[i]! * 0.72;
-    flamePos[i * 3 + 2] = Math.sin(a) * r;
-  }
-  const flameGeo = new BufferGeometry();
-  flameGeo.setAttribute('position', new BufferAttribute(flamePos, 3));
-  flameGeo.setAttribute('aSeed', new BufferAttribute(flameSeed, 1));
-  flameGeo.setAttribute('aLife', new BufferAttribute(flameLife, 1));
-
-  const flameMat = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uIntensity: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aSeed;
-      attribute float aLife;
-      uniform float uTime;
-      uniform float uIntensity;
-      varying float vLife;
-      varying float vSeed;
-      void main() {
-        float life = fract(aLife + uTime * (0.95 + fract(aSeed) * 0.45));
-        vLife = life;
-        vSeed = aSeed;
-        vec3 p = position;
-        float sway = sin(uTime * 5.2 + aSeed * 3.0 + life * 4.5) * 0.11 * life;
-        p.x *= (1.0 - life * 0.55);
-        p.z *= (1.0 - life * 0.55);
-        p.x += sway;
-        p.z += cos(uTime * 4.1 + aSeed * 2.0 + life * 3.5) * 0.08 * life;
-        p.y = 0.16 + life * (0.48 + 0.92 * uIntensity);
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float size = mix(132.0, 48.0, life) * (0.48 + 0.52 * uIntensity);
-        gl_PointSize = min(220.0, size * (6.2 / max(1.0, -mv.z)));
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uIntensity;
-      varying float vLife;
-      varying float vSeed;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      void main() {
-        vec2 uv = gl_PointCoord - 0.5;
-        uv.y *= 0.85;
-        float d = length(uv) * 2.0;
-        float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
-        float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
-        // Rich layered golden-white core -> bright orange -> crimson licking tips (matches ref_00s & ref_26s)
-        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife);
-        float alpha = shape * env * uIntensity * 0.34;
-        vec3 core = vec3(1.55, 1.05, 0.44);
-        vec3 mid = vec3(1.28, 0.42, 0.06);
-        vec3 tip = vec3(0.68, 0.10, 0.01);
-        vec3 col = mix(core, mid, smoothstep(0.08, 0.46, vLife));
-        col = mix(col, tip, smoothstep(0.44, 0.96, vLife));
-        gl_FragColor = vec4(col * alpha, alpha);
-      }
-    `,
+  // 6. Custom highp GLSL turbulence blackbody fire (sharp licking flame tongues, zero blurry sprites!)
+  const glslFire = createBlackbodyFireRig({
+    width: 0.96,
+    height: 1.24,
+    planes: 4,
+    intensity: 1.15,
+    seed: 1.3,
   });
-  const flames = new Points(flameGeo, flameMat);
-  flames.frustumCulled = false;
-  group.add(flames);
+  glslFire.group.position.set(0, 0.1, 0);
+  group.add(glslFire.group);
+
+  // Keep lightweight dummy Flame objects out — glslFire replaces the blurry Points cloud completely.
 
   // 7. Rising Ember Sparks (preallocated Float32Arrays — zero per-frame allocations)
   const sparkPos = new Float32Array(SPARK_COUNT * 3);
@@ -378,17 +307,20 @@ export function buildBonfire(
     vertexShader: /* glsl */ `
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(24.0 / max(1.0, -mv.z), 2.0, 7.0);
+        gl_PointSize = clamp(16.0 / max(1.0, -mv.z), 1.6, 3.8);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
+      precision highp float;
       uniform sampler2D uMap;
       uniform float uIntensity;
       void main() {
-        vec4 t = texture2D(uMap, gl_PointCoord);
-        vec3 col = vec3(2.4, 1.05, 0.25);
-        gl_FragColor = vec4(col, t.a * uIntensity * 0.9);
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float core = smoothstep(0.5, 0.08, d);
+        vec3 col = vec3(2.8, 1.25, 0.28);
+        gl_FragColor = vec4(col * core, core * uIntensity);
       }
     `,
   });
@@ -456,10 +388,8 @@ export function buildBonfire(
   let smokeDrawCount = SMOKE_COUNT;
 
   const setQuality = (cfg: QualityTierConfig) => {
-    const fCount = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 16 : FLAME_COUNT;
-    const sCount = cfg.tier === 'low' ? 8 : Math.max(8, Math.round(SPARK_COUNT * cfg.particleRatio));
+    const sCount = cfg.tier === 'low' ? 10 : Math.max(10, Math.round(SPARK_COUNT * cfg.particleRatio));
     smokeDrawCount = cfg.tier === 'low' ? 0 : Math.max(4, Math.round(SMOKE_COUNT * cfg.particleRatio));
-    flameGeo.setDrawRange(0, fCount);
     sparkGeo.setDrawRange(0, sCount);
     smokeGeo.setDrawRange(0, smokeDrawCount);
     ashMesh.castShadow = cfg.shadowMapEnabled;
@@ -472,7 +402,7 @@ export function buildBonfire(
     const clamped = Math.max(0, Math.min(1, intensity));
     const active = clamped > 0.01;
 
-    flames.visible = active;
+    glslFire.group.visible = active;
     sparks.visible = active;
     smoke.visible = active && smokeDrawCount > 0;
     emberBed.visible = active;
@@ -485,8 +415,7 @@ export function buildBonfire(
     }
 
     const flicker = computeBonfireFlicker(time, clamped);
-    flameMat.uniforms.uTime!.value = time;
-    flameMat.uniforms.uIntensity!.value = clamped;
+    glslFire.update(time, clamped * (0.95 + flicker * 0.25));
     emberMat.uniforms.uTime!.value = time;
     emberMat.uniforms.uIntensity!.value = clamped;
     sparkMat.uniforms.uIntensity!.value = clamped;
@@ -550,8 +479,7 @@ export function buildBonfire(
     ringStonePbr.dispose();
     logGeo.dispose();
     logPbr.dispose();
-    flameGeo.dispose();
-    flameMat.dispose();
+    glslFire.dispose();
     sparkGeo.dispose();
     sparkMat.dispose();
     smokeGeo.dispose();

@@ -24,10 +24,12 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.3, fov: 44 },
   { t: 0.38, fov: 44 },
   { t: 0.435, fov: 45 }, // Angled 3/4 Studio Gallery Craft Wall inside early Act 3
-  { t: 0.54, fov: 34 }, // Intimate Maker's Desk macro linger
-  { t: 0.64, fov: 34 },
+  { t: 0.49, fov: 42 }, // Diagonal wide Desk arrival (ref_06s)
+  { t: 0.54, fov: 34 }, // Intimate Maker's Desk linger
+  { t: 0.64, fov: 34 }, // Push onto journal & resume clipboard (ref_08s)
   { t: 0.72, fov: 38 }, // Hearth Lounge linger
-  { t: 0.81, fov: 52 }, // Gallery Wall glance inside late Act 4 (room for 4 mitered frames + rail)
+  { t: 0.81, fov: 50 }, // Angled 3/4 Gallery tracking glide (ref_16s/18s)
+  { t: 0.852, fov: 49 }, // Upward tilt to A-frame gable moon window (ref_20s)
   { t: 0.86, fov: 48 },
   { t: 1.0, fov: 60 }, // Wide Milky Way sky reveal
 ];
@@ -41,7 +43,7 @@ export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
     new Vector3(-3.38, 1.54, 8.0),  // lining up cleanly with left-side descending porch stairs
     new Vector3(-3.55, 1.56, 6.2),  // porch stairs & carved handrail sweep
     new Vector3(-3.45, 1.56, 5.4),  // 02 Porch: door closed (0°), lantern & brass plaque framed cleanly
-    new Vector3(-3.62, 1.54, 4.06), // threshold glide clear of porch posts as hinged door swings open inward (~75°)
+    new Vector3(-3.36, 1.56, 4.38), // subtle off-axis doorway reveal (clear of thick porch post!)
   ],
   false,
   'centripetal',
@@ -50,12 +52,12 @@ export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
 
 export const EXTERIOR_LOOK_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(0.42, 2.02, 0.8),   // heroic framing: left text dark, porch left-center, glowing windows, campfire lower-right
+    new Vector3(0.42, 2.02, 0.8),   // heroic framing: full-bleed clearing, porch left-center, campfire lower-right
     new Vector3(-0.45, 1.98, 1.4),
     new Vector3(-2.72, 1.78, 2.4),  // aiming toward left-side covered entry porch & lantern
     new Vector3(-3.45, 1.62, 2.65), // hanging lantern & brass nameplate
     new Vector3(-3.55, 1.54, 2.35), // brass nameplate & porch doorway
-    new Vector3(-3.62, 1.42, 0.85), // sightline straight through open doorway onto warm interior floorboards
+    new Vector3(-3.62, 1.42, 0.85), // sightline straight through open doorway onto dark warm oak interior
   ],
   false,
   'centripetal',

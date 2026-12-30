@@ -473,71 +473,12 @@ export function buildForest(
   if (overhangMesh.instanceColor) overhangMesh.instanceColor.needsUpdate = true;
   group.add(overhangMesh);
 
-  // Sword ferns clustering along trail edges & cabin plinth
+  // Removed redundant 200 procedural sword-fern alpha cards (hero fern_02.glb + shrub_03.glb own undergrowth cleanly!)
   const fernGeo = buildFernClumpGeometry();
-  const fernMat = new MeshStandardMaterial({
-    map: textures.fernFrond,
-    alphaTest: 0.42,
-    alphaToCoverage: true,
-    side: DoubleSide,
-    roughness: 0.82,
-    metalness: 0.0,
-  });
-  fernMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWindTime = windUniform;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
-      .replace(
-        '#include <begin_vertex>',
-        /* glsl */ `
-        #include <begin_vertex>
-        float fMask = smoothstep(0.05, 0.45, transformed.y);
-        transformed.x += sin(uWindTime * 1.45 + instanceMatrix[3][0] * 0.8 + instanceMatrix[3][2] * 0.6) * 0.055 * fMask;
-        `
-      );
-  };
-  fernMat.customProgramCacheKey = () => 'forest-fern-sway-v1';
-  applyHeightFog(fernMat, 9.5);
-
-  const fernPositions: Array<{ x: number; z: number; s: number; rot: number }> = [];
-  for (let i = 0; i < 200; i++) {
-    let x = 0;
-    let z = 0;
-    if (i < 105) {
-      // Dense mossy ferns framing wet stepping-stone path & porch clearing parallax
-      z = 4.5 + rng() * 16.5;
-      const pathX = -3.62 + (z - 4.5) * 0.115;
-      const side = rng() > 0.42 ? -1 : 1;
-      const spread = i < 55 ? 0.95 + rng() * 2.2 : 1.8 + rng() * 4.8;
-      x = pathX + side * spread;
-      // Leave campfire ring clear
-      if (Math.hypot(x - 4.0, z - 6.7) < 1.55) continue;
-    } else {
-      const a = rng() * Math.PI * 2;
-      const r = 4.8 + rng() * 19;
-      x = Math.cos(a) * r;
-      z = Math.sin(a) * r;
-      if (Math.abs(x) < 4.9 && z > -3.6 && z < 4.35) continue;
-      if (Math.hypot(x - 4.0, z - 6.7) < 1.65) continue;
-    }
-    fernPositions.push({ x, z, s: 0.68 + rng() * 0.78, rot: rng() * Math.PI * 2 });
-  }
-  const ferns = new InstancedMesh(fernGeo, fernMat, fernPositions.length);
-  ferns.receiveShadow = true;
-  for (let i = 0; i < fernPositions.length; i++) {
-    const f = fernPositions[i]!;
-    dummy.position.set(f.x, getGroundHeight(f.x, f.z) - 0.04, f.z);
-    dummy.rotation.set(0, f.rot, 0);
-    dummy.scale.setScalar(f.s);
-    dummy.updateMatrix();
-    ferns.setMatrixAt(i, dummy.matrix);
-    // Deep moody midnight-pine greens (zero neon saturation!)
-    color.setHSL(0.28 + rng() * 0.06, 0.28, 0.26 + rng() * 0.12);
-    ferns.setColorAt(i, color);
-  }
-  ferns.instanceMatrix.needsUpdate = true;
-  if (ferns.instanceColor) ferns.instanceColor.needsUpdate = true;
-  group.add(ferns);
+  const fernMat = new MeshStandardMaterial({ map: textures.fernFrond, alphaTest: 0.42, side: DoubleSide, visible: false });
+  const ferns = new InstancedMesh(fernGeo, fernMat, 1);
+  ferns.count = 0;
+  ferns.visible = false;
 
   // Mossy boulders & trail stepping stones leading to porch stairs
   const rockGeo = new DodecahedronGeometry(0.6, 2);
@@ -737,8 +678,8 @@ export function buildForest(
     foliageMesh.count = keepNear;
     farTrunkMesh.count = keepFar;
     farFoliageMesh.count = keepFar;
-    const keepFerns = Math.max(24, Math.round(fernPositions.length * cfg.treeRatio));
-    ferns.count = Math.min(fernPositions.length, keepFerns);
+    const keepFerns = 0;
+    ferns.count = keepFerns;
     trunkMesh.castShadow = cfg.shadowMapEnabled;
     foliageMesh.castShadow = cfg.shadowMapEnabled;
     rockMesh.castShadow = cfg.shadowMapEnabled;

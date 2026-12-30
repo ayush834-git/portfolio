@@ -52,6 +52,7 @@ import type { MoodPresetId, MoodState } from '../mood.ts';
 import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { computeBonfireFlicker } from './bonfire.ts';
+import { createBlackbodyFireRig } from './glslFire.ts';
 import { buildDroopingConiferFoliageGeometry } from './forest.ts';
 import { buildVintagePhonograph, type PhonographPlaybackState } from '../phonograph.ts';
 
@@ -1624,6 +1625,25 @@ export function buildInterior(
   skillsFace.name = 'skills-corkboard-face';
   skillsFace.position.z = 0.032;
   skillsBoard.add(skillsFace);
+  // Slim aged-brass picture-light bar above skills-corkboard + soft warm grazing light (ref_06s)
+  const skPicLight = new Group();
+  skPicLight.position.set(0, 0.48, 0.14);
+  const skArmL = new Mesh(new BoxGeometry(0.016, 0.016, 0.14), pictureLightBarMat);
+  skArmL.position.set(-0.16, 0, -0.06);
+  const skArmR = new Mesh(new BoxGeometry(0.016, 0.016, 0.14), pictureLightBarMat);
+  skArmR.position.set(0.16, 0, -0.06);
+  const skTube = new Mesh(new CylinderGeometry(0.014, 0.014, 0.48, 12), pictureLightBarMat);
+  skTube.rotation.z = Math.PI / 2;
+  skTube.position.set(0, 0, 0.01);
+  const skBulb = new Mesh(new PlaneGeometry(0.4, 0.012), pictureLightBulbMat);
+  skBulb.rotation.x = Math.PI / 2;
+  skBulb.position.set(0, -0.015, 0.01);
+  skPicLight.add(skArmL, skArmR, skTube, skBulb);
+  skillsBoard.add(skPicLight);
+  const skLight = new PointLight(0xffbe74, 1.65, 2.8, 1.8);
+  skLight.position.set(0, 0.42, 0.34);
+  skLight.castShadow = false;
+  skillsBoard.add(skLight);
   group.add(skillsBoard);
 
   interactables.push({
@@ -1679,17 +1699,30 @@ export function buildInterior(
   const steamAnchor = new Vector3(3.88, 0.9, 1.06);
   group.add(steamPoints);
 
-  // Confined slow-drifting GPU dust motes inside the warm desk lamp cone (zero CPU loop)
-  const moteCount = 32;
+  // 140 floating interior dust motes drifting lazily through desk, hearth & gallery lamp beams (1 draw call)
+  const moteCount = 140;
   const moteBase = new Float32Array(moteCount * 3);
   const moteSeeds = new Float32Array(moteCount);
   for (let i = 0; i < moteCount; i++) {
-    const a = (i / moteCount) * Math.PI * 2 + i * 1.1;
-    const r = 0.06 + (((i * 37) % 100) / 100) * 0.36;
-    const h = 0.06 + (((i * 53) % 100) / 100) * 0.44;
-    moteBase[i * 3] = Math.cos(a) * r;
-    moteBase[i * 3 + 1] = h;
-    moteBase[i * 3 + 2] = Math.sin(a) * r;
+    const u = ((i * 73) % 100) / 100;
+    const v = ((i * 41) % 100) / 100;
+    const w = ((i * 59) % 100) / 100;
+    if (i < 42) {
+      // Desk & corkboard warm cone
+      moteBase[i * 3] = 2.85 + u * 1.45;
+      moteBase[i * 3 + 1] = 0.85 + v * 1.35;
+      moteBase[i * 3 + 2] = -1.75 + w * 2.8;
+    } else if (i < 98) {
+      // Hearth lounge, cream lamp & fireplace beam
+      moteBase[i * 3] = -4.1 + u * 3.8;
+      moteBase[i * 3 + 1] = 0.65 + v * 2.05;
+      moteBase[i * 3 + 2] = -1.8 + w * 3.8;
+    } else {
+      // South gallery wall picture-light cones
+      moteBase[i * 3] = -3.8 + u * 4.4;
+      moteBase[i * 3 + 1] = 1.2 + v * 1.95;
+      moteBase[i * 3 + 2] = 1.85 + w * 1.75;
+    }
     moteSeeds[i] = i * 1.73;
   }
   const moteGeo = new BufferGeometry();
@@ -1702,22 +1735,22 @@ export function buildInterior(
     blending: AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
-      uColor: { value: new Color('#FFE4B5') },
+      uColor: { value: new Color('#ffd9a8') },
     },
     vertexShader: /* glsl */ `
       attribute float aSeed;
       uniform float uTime;
       varying float vTwinkle;
       void main() {
-        float t = uTime * 0.12;
+        float t = uTime * 0.14;
         vec3 p = position + vec3(
-          sin(t * 2.2 + aSeed) * 0.032,
-          cos(t * 1.7 + aSeed * 1.3) * 0.025,
-          sin(t * 1.9 + aSeed * 0.8) * 0.032
+          sin(t * 2.1 + aSeed) * 0.085,
+          cos(t * 1.6 + aSeed * 1.3) * 0.075,
+          sin(t * 1.8 + aSeed * 0.8) * 0.085
         );
-        vTwinkle = 0.55 + 0.45 * sin(uTime * 0.85 + aSeed * 2.7);
+        vTwinkle = 0.42 + 0.58 * sin(uTime * 0.92 + aSeed * 2.7);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(5.2 / max(0.5, -mv.z), 1.5, 3.2);
+        gl_PointSize = clamp(8.2 / max(0.6, -mv.z), 1.4, 3.8);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1729,13 +1762,12 @@ export function buildInterior(
         float d = length(gl_PointCoord - 0.5);
         if (d > 0.5) discard;
         float glow = smoothstep(0.5, 0.05, d);
-        gl_FragColor = vec4(uColor, glow * vTwinkle * 0.22);
+        gl_FragColor = vec4(uColor, glow * vTwinkle * 0.34);
       }
     `,
   });
   const motePoints = new Points(moteGeo, moteMat);
-  motePoints.name = 'desk-lamp-motes';
-  motePoints.position.set(3.8, 0.84, -0.1);
+  motePoints.name = 'interior-dust-motes';
   group.add(motePoints);
 
   // ── 7. Zone C: Open Stone Fireplace VFX, Firewood Basket & Dark Cork Pinboard ─
@@ -1881,90 +1913,16 @@ export function buildInterior(
   });
   group.add(fbLogs);
 
-  // Soft layered flames ported verbatim from outdoor bonfire.ts (scaled cleanly to hearth grate!)
-  const fbFlameCount = 26;
-  const fbFlamePos = new Float32Array(fbFlameCount * 3);
-  const fbFlameSeed = new Float32Array(fbFlameCount);
-  const fbFlameLife = new Float32Array(fbFlameCount);
-  for (let i = 0; i < fbFlameCount; i++) {
-    fbFlameLife[i] = i / fbFlameCount;
-    fbFlameSeed[i] = ((i * 2.39996) % (Math.PI * 2));
-    const r = ((i * 0.618) % 1) * 0.15;
-    const a = ((i * 1.913) % 1) * Math.PI * 2;
-    fbFlamePos[i * 3] = fbCenter.x + 0.08 + Math.cos(a) * r * 0.62;
-    fbFlamePos[i * 3 + 1] = fbCenter.y + 0.14 + fbFlameLife[i]! * 0.36;
-    fbFlamePos[i * 3 + 2] = fbCenter.z + Math.sin(a) * r * 1.25;
-  }
-  const fbFlameGeo = new BufferGeometry();
-  fbFlameGeo.setAttribute('position', new BufferAttribute(fbFlamePos, 3));
-  fbFlameGeo.setAttribute('aSeed', new BufferAttribute(fbFlameSeed, 1));
-  fbFlameGeo.setAttribute('aLife', new BufferAttribute(fbFlameLife, 1));
-
-  const fbFlameMat = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    uniforms: {
-      uTime: { value: 0 },
-      uStoke: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      attribute float aSeed;
-      attribute float aLife;
-      uniform float uTime;
-      uniform float uStoke;
-      varying float vLife;
-      varying float vSeed;
-      void main() {
-        float life = fract(aLife + uTime * (0.92 + fract(aSeed) * 0.42));
-        vLife = life;
-        vSeed = aSeed;
-        vec3 p = position;
-        float sway = sin(uTime * 5.0 + aSeed * 3.0 + life * 4.5) * 0.055 * life;
-        p.z += sway;
-        p.x += cos(uTime * 4.0 + aSeed * 2.0 + life * 3.5) * 0.028 * life;
-        p.y = 0.28 + life * (0.46 + uStoke * 0.18);
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float size = mix(118.0, 38.0, life) * (0.92 + uStoke * 0.25);
-        gl_PointSize = min(190.0, size * (5.2 / max(1.0, -mv.z)));
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      uniform float uTime;
-      uniform float uStoke;
-      varying float vLife;
-      varying float vSeed;
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-      float noise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      void main() {
-        vec2 uv = gl_PointCoord - 0.5;
-        uv.y *= 0.80;
-        float d = length(uv) * 2.0;
-        float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
-        float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
-        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife);
-        float alpha = shape * env * (0.23 + uStoke * 0.12);
-        vec3 core = vec3(1.28, 0.64, 0.16);
-        vec3 mid = vec3(1.12, 0.30, 0.04);
-        vec3 tip = vec3(0.62, 0.08, 0.01);
-        vec3 col = mix(core, mid, smoothstep(0.08, 0.48, vLife));
-        col = mix(col, tip, smoothstep(0.44, 0.96, vLife));
-        // AdditiveBlending uses SRC_ALPHA * ONE -> do NOT pre-multiply col by alpha twice!
-        gl_FragColor = vec4(col, alpha);
-      }
-    `,
+  // Custom highp GLSL turbulence blackbody fire inside the hearth firebox (matches ref_12s!)
+  const hearthFire = createBlackbodyFireRig({
+    width: 0.58,
+    height: 0.66,
+    planes: 4,
+    intensity: 1.08,
+    seed: 3.7,
   });
-  disposableMaterials.push(fbFlameMat);
-  const fbFlames = new Points(fbFlameGeo, fbFlameMat);
-  fbFlames.frustumCulled = false;
-  group.add(fbFlames);
+  hearthFire.group.position.set(fbCenter.x + 0.09, fbCenter.y + 0.07, fbCenter.z);
+  group.add(hearthFire.group);
 
   // Delicate rising ember sparks ported from outdoor bonfire.ts (softGlow radial sprite)
   const fbSparkCount = 20;
@@ -1987,7 +1945,7 @@ export function buildInterior(
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(18.0 / max(1.0, -mv.z), 2.0, 5.8);
+        gl_PointSize = clamp(12.0 / max(1.0, -mv.z), 1.4, 3.4);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -1996,10 +1954,11 @@ export function buildInterior(
       uniform sampler2D uMap;
       varying float vLife;
       void main() {
-        vec4 t = texture2D(uMap, gl_PointCoord);
-        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.28, vLife);
-        vec3 col = vec3(2.4, 1.05, 0.25);
-        gl_FragColor = vec4(col, t.a * env * 0.92);
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float dotCore = smoothstep(0.5, 0.08, d);
+        float env = smoothstep(0.0, 0.12, vLife) * smoothstep(1.0, 0.3, vLife);
+        gl_FragColor = vec4(vec3(2.6, 1.18, 0.28) * dotCore, dotCore * env);
       }
     `,
   });
@@ -2109,7 +2068,145 @@ export function buildInterior(
   candleFlamesGroup.visible = false;
   group.add(candleFlamesGroup);
 
-  // ── 8. Zone D: Gallery Wall lighting (baked into Cycles GI via 4x 2850K picture lights) ─
+  // ── 8. Zone D: Gallery Wall lighting (Cycles GI 4x 2850K picture lights) + A-Frame Gable Moon Window (ref_20s) ─
+  const moonWinShape = new Shape();
+  // Tall angled A-frame gable window tucked cleanly under vaulted roof slope above Gallery Wall
+  moonWinShape.moveTo(-2.85, 2.74);
+  moonWinShape.lineTo(-0.15, 2.74);
+  moonWinShape.lineTo(-0.15, 4.24);
+  moonWinShape.lineTo(-2.85, 3.52);
+  moonWinShape.closePath();
+  const moonWinGeo = new BufferGeometry();
+  {
+    // Build planar quad with normalized [0..1] UVs so full moon & pine silhouettes render razor-sharp
+    const pos = new Float32Array([
+      -2.85, 2.74, 0, -0.15, 2.74, 0, -0.15, 4.24, 0,
+      -2.85, 2.74, 0, -0.15, 4.24, 0, -2.85, 3.52, 0,
+    ]);
+    const uv = new Float32Array([
+      0, 0, 1, 0, 1, 1,
+      0, 0, 1, 1, 0, 0.52,
+    ]);
+    moonWinGeo.setAttribute('position', new BufferAttribute(pos, 3));
+    moonWinGeo.setAttribute('uv', new BufferAttribute(uv, 2));
+    moonWinGeo.computeVertexNormals();
+  }
+  const moonWinMat = new ShaderMaterial({
+    precision: 'highp',
+    side: DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+        return v;
+      }
+      void main() {
+        vec2 uv = vec2(1.0 - vUv.x, vUv.y);
+        // Deep midnight indigo sky gradient (matches ref_20s mood)
+        vec3 sky = mix(vec3(0.11, 0.19, 0.32), vec3(0.025, 0.052, 0.115), smoothstep(0.0, 0.72, uv.y));
+        // Subtle pinpoint stars in upper panes & gaps between clouds
+        vec2 sg = floor(uv * vec2(110.0, 72.0));
+        float st = hash(sg);
+        if (st > 0.992 && uv.y > 0.16) {
+          vec2 sc = fract(uv * vec2(110.0, 72.0)) - 0.5;
+          sky += vec3(0.80, 0.90, 1.0) * smoothstep(0.22, 0.02, length(sc)) * 0.65;
+        }
+
+        // Luminous full moon framed cleanly inside the unobstructed center pane (matches ref_20s!)
+        vec2 moonCenter = vec2(0.495, 0.215);
+        vec2 dm = (uv - moonCenter) * vec2(1.8, 1.0);
+        float md = length(dm);
+        float moonHalo = exp(-md * 5.8) * 0.55 + exp(-md * 15.0) * 0.52;
+        sky += vec3(0.42, 0.56, 0.80) * moonHalo;
+
+        // Soft wispy silver-blue midnight cirrus clouds lit brighter near the moon
+        float cBase = fbm(uv * vec2(4.2, 5.5) + vec2(uTime * 0.008, 0.35));
+        float cWisps = fbm(uv * vec2(9.2, 11.5) - vec2(uTime * 0.006, 1.4));
+        float cloudMask = smoothstep(0.36, 0.78, cBase * 0.72 + cWisps * 0.28);
+        float moonRim = exp(-md * 3.6);
+        vec3 cloudCol = mix(vec3(0.11, 0.18, 0.29), vec3(0.44, 0.56, 0.72), moonRim * 0.75 + cWisps * 0.25);
+        sky = mix(sky, cloudCol, cloudMask * 0.58 * smoothstep(0.0, 0.12, uv.y));
+
+        // Crisp full moon disc with delicate maria cratering (sits slightly ahead of thin cloud haze)
+        float disc = smoothstep(0.068, 0.059, md);
+        if (disc > 0.01) {
+          float crater = fbm((uv - moonCenter) * 34.0 + 3.2);
+          vec3 moonCol = mix(vec3(0.70, 0.76, 0.84), vec3(1.18, 1.17, 1.12), smoothstep(0.26, 0.78, crater));
+          sky = mix(sky, moonCol, disc);
+        }
+
+        // Three razor-sharp drooping spruce treetops inside the unobstructed panes (zero blobby hills!)
+        float pineAlpha = 0.0;
+        for (int p = 0; p < 3; p++) {
+          float tx = p == 0 ? 0.15 : (p == 1 ? 0.255 : 0.845);
+          float baseH = p == 0 ? 0.335 : (p == 1 ? 0.235 : 0.315);
+          float maxW = p == 0 ? 0.115 : (p == 1 ? 0.075 : 0.112);
+          float relY = uv.y / baseH;
+          if (relY >= 0.0 && relY < 1.0) {
+            float dx = abs(uv.x - tx);
+            // Slender central spire/trunk
+            float trunk = smoothstep(0.0065, 0.0022, dx) * (1.0 - relY * 0.65);
+            // 13 distinct downward-drooping jagged bough tiers
+            float tierCount = p == 1 ? 10.0 : 13.0;
+            float droop = dx * 3.8;
+            float tierPos = fract((relY + droop * 0.11) * tierCount + float(p) * 0.37);
+            float boughShape = pow(max(0.0, 1.0 - tierPos), 1.45);
+            float fineNeedle = noise(vec2(uv.x * 135.0, uv.y * 92.0 + float(p) * 4.1));
+            float env = pow(1.0 - relY, 0.88) * maxW;
+            float span = env * (0.20 + 0.88 * boughShape * (0.58 + 0.62 * fineNeedle));
+            float branches = smoothstep(span, span - 0.0055, dx) * step(0.18, boughShape + fineNeedle * 0.38);
+            pineAlpha = max(pineAlpha, max(trunk, branches));
+          }
+        }
+        sky = mix(sky, vec3(0.016, 0.028, 0.048), pineAlpha * 0.96);
+
+        // Faint warm interior reflection sheen on glass
+        sky += vec3(0.06, 0.04, 0.02) * smoothstep(0.55, 0.0, abs(uv.x - 0.35 + uv.y * 0.2)) * 0.3;
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `,
+  });
+  disposableMaterials.push(moonWinMat);
+  const moonWinGroup = new Group();
+  moonWinGroup.name = 'aframe-gable-moon-window';
+  const moonWinMesh = new Mesh(moonWinGeo, moonWinMat);
+  moonWinMesh.position.z = 3.74;
+  moonWinGroup.add(moonWinMesh);
+  // Exposed dark timber outer frame & vertical/horizontal muntins facing into room
+  addBox(2.78, 0.09, 0.12, -1.5, 2.74, 3.7, darkTrimMat, moonWinGroup);
+  addBox(0.09, 0.86, 0.12, -2.85, 3.13, 3.7, darkTrimMat, moonWinGroup);
+  addBox(0.09, 1.56, 0.12, -0.15, 3.49, 3.7, darkTrimMat, moonWinGroup);
+  // Sloped top rafter beam capping the A-frame gable window
+  const mwLen = Math.hypot(2.7, 0.72);
+  const mwAng = Math.atan2(0.72, 2.7);
+  const mwTop = addBox(mwLen + 0.12, 0.11, 0.14, -1.5, 3.88, 3.7, darkTrimMat, moonWinGroup);
+  mwTop.rotation.z = mwAng;
+  // Crisp muntin crossbars
+  addBox(0.045, 1.38, 0.07, -1.96, 3.42, 3.69, darkTrimMat, moonWinGroup);
+  addBox(0.045, 1.38, 0.07, -1.06, 3.42, 3.69, darkTrimMat, moonWinGroup);
+  addBox(2.72, 0.045, 0.07, -1.5, 3.24, 3.69, darkTrimMat, moonWinGroup);
+  addBox(2.72, 0.045, 0.07, -1.5, 3.72, 3.69, darkTrimMat, moonWinGroup);
+  group.add(moonWinGroup);
 
   // Baked radial-gradient contact shadows for Lite tier (no shadow maps)
   const csCanvas = document.createElement('canvas');
@@ -2381,7 +2478,7 @@ export function buildInterior(
     }
 
     const tCenter = tBox.getCenter(new Vector3());
-    motePoints.position.set(3.88, deskTopY + 0.02, 0.04);
+    // motePoints stay distributed across desk, hearth & gallery lamp beams (room-wide origin 0,0,0)
 
     // Open Leather Journal (gently arched 2048px pages, flush on roll-top writing pad clear of green ink bottle)
     const journalW = 0.42;
@@ -2618,11 +2715,16 @@ export function buildInterior(
     const candleJar = new Mesh(new CylinderGeometry(0.042, 0.046, 0.088, 12), jarMat);
     candleJar.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.044, coffeeCenter.z - 0.1);
     group.add(candleJar);
-    const jarFlame = new Mesh(new ConeGeometry(0.008, 0.026, 6), candleFlameMat);
-    jarFlame.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.104, coffeeCenter.z - 0.1);
+    const jarFlame = new Mesh(new ConeGeometry(0.009, 0.032, 6), candleFlameMat);
+    jarFlame.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.106, coffeeCenter.z - 0.1);
     candleFlamesGroup.add(jarFlame);
     candleFlameMeshes.push(jarFlame);
     candleFlamesGroup.visible = true;
+    // Soft warm bounce light onto the round marble coffee table & open book (warm amber, no white blowout!)
+    const coffeeCandleLight = new PointLight(0xff9e42, 0.92, 2.3, 2.0);
+    coffeeCandleLight.position.set(coffeeCenter.x - 0.14, coffeeTopY + 0.22, coffeeCenter.z - 0.1);
+    coffeeCandleLight.castShadow = false;
+    group.add(coffeeCandleLight);
 
     // Open book resting on the coffee table beside the candleholders
     const ctBook = new Group();
@@ -2645,8 +2747,11 @@ export function buildInterior(
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const raw of mats) {
           if (raw instanceof MeshStandardMaterial && (raw.name || '').toLowerCase().includes('lamp')) {
-            raw.emissive.set('#ffbc6e');
-            raw.emissiveIntensity = 0.25;
+            // Turn ON the cream table lamp warmly (2600K emissive, zero white blowout!)
+            raw.color.multiplyScalar(1.04);
+            raw.emissive.set('#ffbe73');
+            raw.emissiveIntensity = 0.56;
+            raw.needsUpdate = true;
           }
         }
       });
@@ -2655,8 +2760,9 @@ export function buildInterior(
       wrap.position.set(-2.45, 0.012, 1.24);
       wrap.rotation.y = 2.38;
       group.add(wrap);
-      const loungeLampLight = new PointLight(0xffae58, 0.42, 3.0, 1.7);
-      loungeLampLight.position.set(-2.65, 1.28, 1.56);
+      // Warm 2600K lamp pool grazing tufted leather chair buttons, stone fireplace & brass gramophone!
+      const loungeLampLight = new PointLight(0xffae52, 2.05, 4.4, 2.0);
+      loungeLampLight.position.set(-2.65, 1.32, 1.56);
       loungeLampLight.castShadow = false;
       group.add(loungeLampLight);
       await yieldFrame();
@@ -2942,9 +3048,7 @@ export function buildInterior(
     isLowTier = cfg.tier === 'low';
     isHighTier = cfg.tier === 'high';
     motePoints.visible = cfg.enableVolumetrics;
-    const fCount = cfg.tier === 'low' ? 14 : cfg.tier === 'medium' ? 18 : fbFlameCount;
     const sCount = cfg.tier === 'low' ? 6 : cfg.tier === 'medium' ? 12 : fbSparkCount;
-    fbFlameGeo.setDrawRange(0, fCount);
     fbSparkGeo.setDrawRange(0, sCount);
     for (const gm of windowGlassMeshes) {
       gm.material = isLowTier ? glassLiteMat : glassPaneMat;
@@ -3026,8 +3130,8 @@ export function buildInterior(
     charLogMat.emissiveIntensity = (0.012 + flicker * 0.022) * (1.0 + stokeEnergy * 1.4);
     fireboxEmberMat.uniforms.uTime!.value = time;
     fireboxEmberMat.uniforms.uStoke!.value = stokeEnergy;
-    fbFlameMat.uniforms.uTime!.value = time;
-    fbFlameMat.uniforms.uStoke!.value = stokeEnergy;
+    hearthFire.update(time, (1.0 + stokeEnergy * 0.42) * (0.94 + flicker * 0.16));
+    moonWinMat.uniforms.uTime!.value = time;
     const fbSparkPosAttr = fbSparkGeo.attributes.position as BufferAttribute;
     const fbSparkLifeAttr = fbSparkGeo.attributes.aLife as BufferAttribute;
     for (let i = 0; i < fbSparkCount; i++) {
@@ -3102,8 +3206,8 @@ export function buildInterior(
     steamMat.dispose();
     moteGeo.dispose();
     moteMat.dispose();
-    fbFlameGeo.dispose();
-    fbFlameMat.dispose();
+    hearthFire.dispose();
+    moonWinGeo.dispose();
     fbSparkGeo.dispose();
     fbSparkMat.dispose();
     emberBedGeo.dispose();

@@ -1153,6 +1153,7 @@ export function buildCabin(
   let vestibuleGrp: Group | null = null;
   let vestibuleLight: PointLight | null = null;
   let vestibuleGlowMat: MeshBasicMaterial | null = null;
+  const vestibuleMats: MeshBasicMaterial[] = [];
 
   const doorInteriorCanvas = document.createElement('canvas');
   doorInteriorCanvas.width = 128;
@@ -1718,29 +1719,28 @@ export function buildCabin(
       vestGrp.visible = doorSwingOpen > 0.01;
       vestibuleGrp = vestGrp;
       const vestWallMat = planksPbr.material.clone();
-      vestWallMat.color.set('#442c1b');
-      vestWallMat.emissive.set('#2c1507');
-      vestWallMat.emissiveIntensity = 0.24;
-      vestWallMat.roughness = 0.88;
+      vestWallMat.color.set('#3a2516');
+      vestWallMat.emissive.set('#220f04');
+      vestWallMat.emissiveIntensity = 0.16;
+      vestWallMat.roughness = 0.9;
       vestWallMat.aoMap = null;
       vestWallMat.side = DoubleSide;
-      const vestFloorMat = planksPbr.material.clone();
-      vestFloorMat.color.set('#5e3e26');
-      vestFloorMat.emissive.set('#381c08');
-      vestFloorMat.emissiveIntensity = 0.34;
-      vestFloorMat.roughness = 0.68;
-      vestFloorMat.aoMap = null;
-      vestFloorMat.side = DoubleSide;
+      // Texture vestibule floor with dark oak planks immune to exterior sun/HDRI leak (matches ref_04s!)
+      const vestFloorMat = new MeshBasicMaterial({
+        map: planksPbr.material.map,
+        color: new Color('#7a4f30'),
+        side: DoubleSide,
+      });
       vestibuleGlowMat = new MeshBasicMaterial({
-        color: new Color(1.15, 0.58, 0.2),
+        color: new Color(0.95, 0.44, 0.14),
         transparent: true,
-        opacity: 0.08,
+        opacity: 0.04,
         blending: AdditiveBlending,
         depthWrite: false,
         side: DoubleSide,
       });
-      extShellMaterials.push(vestWallMat, vestFloorMat);
-      extGlowMats.push(vestibuleGlowMat);
+      extShellMaterials.push(vestWallMat);
+      vestibuleMats.push(vestFloorMat, vestibuleGlowMat);
 
       const vFloor = new Mesh(new PlaneGeometry(1.78, 1.92), vestFloorMat);
       vFloor.rotation.x = -Math.PI / 2;
@@ -2361,15 +2361,15 @@ export function buildCabin(
     lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
     doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale * (1 + doorSwingOpen * 1.15);
     if (vestibuleLight) {
-      vestibuleLight.intensity = (0.15 + doorSwingOpen * 2.2) * flicker;
+      vestibuleLight.intensity = (0.1 + doorSwingOpen * 1.15) * flicker;
     }
     if (vestibuleGlowMat) {
-      vestibuleGlowMat.opacity = Math.min(0.16, 0.03 + doorSwingOpen * 0.1);
+      vestibuleGlowMat.opacity = Math.min(0.08, 0.02 + doorSwingOpen * 0.05);
     }
 
     const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
-    wedgeMat.opacity = Math.min(0.24, doorSwingOpen * 0.2);
+    wedgeMat.opacity = Math.min(0.14, doorSwingOpen * 0.12);
 
     const preset = WINDOW_PRESETS[moodId];
     for (const m of extShellMaterials) {
@@ -2427,6 +2427,7 @@ export function buildCabin(
       signFaceMat,
       ...extShellMaterials,
       ...extGlowMats,
+      ...vestibuleMats,
     ]) {
       mat.dispose();
     }

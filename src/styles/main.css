@@ -1269,17 +1269,53 @@ html[data-quality='low'] .liquid-glass-card::after {
 
 /* Stop 01 Hero — clean left floating Clash Display typography */
 .chapter-panel--approach {
-  align-items: center;
-  justify-content: flex-start;
-  padding: 5.5rem var(--space-edge) 5rem;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 var(--space-edge) calc(env(safe-area-inset-bottom, 0px) + 4.3rem);
 }
 
 .chapter-panel--approach::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(96deg, rgba(6, 9, 16, 0.56) 0%, rgba(6, 9, 16, 0.22) 42%, transparent 68%);
-  pointer-events: none;
+  content: none;
+}
+
+.hero-minimal-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  padding: 0.42rem 0.48rem 0.42rem 0.92rem;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgba(14, 14, 16, 0.36);
+  border: 1px solid rgba(255, 240, 224, 0.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+}
+
+.hero-minimal-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.56rem;
+  padding: 0.28rem 0.35rem;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 237, 225, 0.88);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.hero-minimal-cue:hover {
+  color: #ffffff;
+}
+
+.hero-minimal-sound {
+  font-size: 0.68rem;
+  padding: 0.4rem 0.82rem;
 }
 
 .hero-content {
@@ -2450,11 +2486,12 @@ body.is-exploring .chapter-guidance {
   /* Mobile Approach Hero */
   .chapter-panel--approach {
     align-items: flex-end;
-    padding: calc(env(safe-area-inset-top, 0px) + 4.5rem) 1.05rem calc(env(safe-area-inset-bottom, 0px) + 2.2rem);
+    justify-content: center;
+    padding: calc(env(safe-area-inset-top, 0px) + 4.5rem) 1rem calc(env(safe-area-inset-bottom, 0px) + 5.2rem);
   }
 
   .chapter-panel--approach::before {
-    background: linear-gradient(0deg, rgba(6, 9, 16, 0.72) 0%, rgba(6, 9, 16, 0.25) 48%, transparent 78%);
+    content: none;
   }
 
   .hero-title {

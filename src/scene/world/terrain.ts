@@ -267,40 +267,18 @@ export function buildTerrain(
     fallbackColor: '#7b6852',
   });
 
-  // Procedural wetness/puddle roughness mask (512x512 covering world XZ in [-20..+20])
-  // Bright streaks = standing rainwater puddles (roughness 0.08–0.18); dark = damp forest floor (0.82–0.94)
+  // Procedural puddle/wetness mask (512x512 pre-baked organic roughness noise — 1 cheap lookup per fragment!)
   const buildWetnessMaskTexture = (): CanvasTexture => {
     const size = 512;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
     const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, size, size);
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
 
-    const wToPx = (wx: number, wz: number): [number, number] => [
-      ((wx + 20) / 40) * size,
-      ((wz + 20) / 40) * size,
-    ];
-    const drawPuddle = (wx: number, wz: number, rx: number, rz: number, rot: number, alpha: number) => {
-      const [px, py] = wToPx(wx, wz);
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(rot);
-      ctx.scale((rx / 40) * size, (rz / 40) * size);
-      const g = ctx.createRadialGradient(0, 0, 0.12, 0, 0, 1.0);
-      g.addColorStop(0.0, `rgba(255,255,255,${alpha})`);
-      g.addColorStop(0.55, `rgba(220,220,220,${alpha * 0.78})`);
-      g.addColorStop(1.0, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    // Main approach path rain puddles (matches ref_00s & ref_02s silver-blue glints)
-    const approachPuddles: Array<[number, number, number, number, number, number]> = [
+    // Seeded puddle center ellipses covering world XZ in [-20..+20]
+    const puddles: Array<[number, number, number, number, number, number]> = [
       [-3.15, 13.4, 1.35, 1.9, 0.25, 0.96],
       [-2.35, 11.4, 1.5, 1.65, -0.35, 0.92],
       [-1.05, 10.2, 1.4, 1.3, 0.4, 0.88],
@@ -311,9 +289,6 @@ export function buildTerrain(
       [1.8, 7.6, 1.55, 1.25, 0.35, 0.84],
       [-0.2, 6.2, 1.75, 1.5, 0.12, 0.88],
       [1.9, 5.4, 1.5, 1.35, -0.18, 0.85],
-    ];
-    // Cabin side trail puddles (matches ref_22s & ref_24s wet muddy side path beside firewood)
-    const sidePuddles: Array<[number, number, number, number, number, number]> = [
       [5.85, 4.1, 1.65, 2.2, 0.15, 0.96],
       [6.15, 1.4, 1.45, 2.4, -0.12, 0.95],
       [5.75, -1.2, 1.5, 1.9, 0.22, 0.9],
@@ -321,7 +296,60 @@ export function buildTerrain(
       [6.85, 5.6, 1.35, 1.5, -0.25, 0.86],
       [-5.95, 4.9, 1.25, 1.55, 0.2, 0.82],
     ];
-    for (const p of [...approachPuddles, ...sidePuddles]) drawPuddle(...p);
+    const hash = (x: number, y: number) => {
+      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const vnoise = (x: number, y: number) => {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const u = fx * fx * (3 - 2 * fx);
+      const v = fy * fy * (3 - 2 * fy);
+      return (
+        (hash(ix, iy) * (1 - u) + hash(ix + 1, iy) * u) * (1 - v) +
+        (hash(ix, iy + 1) * (1 - u) + hash(ix + 1, iy + 1) * u) * v
+      );
+    };
+
+    for (let py = 0; py < size; py++) {
+      const wz = (py / size) * 40 - 20;
+      for (let px = 0; px < size; px++) {
+        const wx = (px / size) * 40 - 20;
+        let base = 0;
+        for (let k = 0; k < puddles.length; k++) {
+          const [cx, cz, rx, rz, rot, a] = puddles[k]!;
+          const dx = wx - cx;
+          const dz = wz - cz;
+          const cr = Math.cos(rot);
+          const sr = Math.sin(rot);
+          const lx = (dx * cr + dz * sr) / rx;
+          const lz = (-dx * sr + dz * cr) / rz;
+          const d = Math.hypot(lx, lz);
+          if (d < 1.0) {
+            const w = Math.max(0, 1 - d);
+            base = Math.max(base, w * w * (3 - 2 * w) * a);
+          }
+        }
+        const idx = (py * size + px) * 4;
+        if (base > 0.01) {
+          const detail = vnoise(wx * 1.45, wz * 1.45) * 0.55 + vnoise(wx * 3.8, wz * 3.8) * 0.45;
+          const t = Math.max(0, Math.min(1, (base * 0.92 + detail * 0.42 - 0.12 - 0.28) / 0.46));
+          const val = Math.round(t * t * (3 - 2 * t) * 255);
+          data[idx] = val;
+          data[idx + 1] = Math.round(vnoise(wx * 8.5, wz * 8.5) * 255);
+          data[idx + 2] = Math.round(vnoise(wx * 8.5 + 7.1, wz * 8.5) * 255);
+          data[idx + 3] = 255;
+        } else {
+          data[idx] = 0;
+          data[idx + 1] = 128;
+          data[idx + 2] = 128;
+          data[idx + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
 
     const tex = new CanvasTexture(c);
     tex.minFilter = LinearFilter;
@@ -331,7 +359,7 @@ export function buildTerrain(
   };
   const wetnessTex = buildWetnessMaskTexture();
 
-  // Single-draw-call GPU blend of rocky_trail PBR + rain-slicked puddle speculars onto forest_leaves_02.
+  // Single-draw-call GPU blend of rocky_trail PBR + pre-baked rain puddle speculars (1 texture lookup!)
   const trailUniforms: {
     uTrailMap: { value: Texture | null };
     uTrailArm: { value: Texture | null };
@@ -362,32 +390,29 @@ export function buildTerrain(
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aTrailMask;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;'
+        '#include <common>\nattribute float aTrailMask;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;\nvarying vec2 vWetUv;'
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvTrailMask = aTrailMask;\nvTrailUv = position.xz * 0.24;\nvWetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        '#include <begin_vertex>\nvTrailMask = aTrailMask;\nvTrailUv = position.xz * 0.24;\nvWetWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWetUv = clamp((vWetWorldPos.xz + 20.0) / 40.0, 0.0, 1.0);'
       );
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D uTrailMap;\nuniform sampler2D uTrailArm;\nuniform float uTrailReady;\nuniform sampler2D uWetMask;\nuniform vec3 uMoonDir;\nuniform vec3 uMoonColor;\nuniform float uMoonSheen;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;\nfloat wetHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat wetNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(wetHash(i),wetHash(i+vec2(1.0,0.0)),f.x),mix(wetHash(i+vec2(0.0,1.0)),wetHash(i+vec2(1.0,1.0)),f.x),f.y);}'
+        '#include <common>\nuniform sampler2D uTrailMap;\nuniform sampler2D uTrailArm;\nuniform float uTrailReady;\nuniform sampler2D uWetMask;\nuniform vec3 uMoonDir;\nuniform vec3 uMoonColor;\nuniform float uMoonSheen;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;\nvarying vec2 vWetUv;'
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
         #include <map_fragment>
+        vec3 wetSample = texture2D(uWetMask, vWetUv).rgb;
+        float puddleMask = wetSample.r;
         if (uTrailReady > 0.5 && vTrailMask > 0.005) {
           vec4 trailCol = texture2D(uTrailMap, vTrailUv);
           float blend = smoothstep(0.08, 0.78, vTrailMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, trailCol.rgb * vColor.rgb, blend);
         }
-        vec2 wetUv = clamp((vWetWorldPos.xz + 20.0) / 40.0, 0.0, 1.0);
-        float wetBase = texture2D(uWetMask, wetUv).r;
-        float wetDetail = wetNoise(vWetWorldPos.xz * 1.45) * 0.55 + wetNoise(vWetWorldPos.xz * 3.8) * 0.45;
-        float puddleMask = smoothstep(0.28, 0.74, wetBase * 0.88 + wetDetail * 0.42 - 0.12);
-        // Darken rain-soaked mud & puddle edges realistically (dry dirt stays natural)
         diffuseColor.rgb *= mix(1.0, 0.48, puddleMask);
         `
       )
@@ -399,39 +424,29 @@ export function buildTerrain(
           float trailRough = texture2D(uTrailArm, vTrailUv).g;
           roughnessFactor = mix(roughnessFactor, trailRough, smoothstep(0.08, 0.78, vTrailMask));
         }
-        vec2 rWetUv = clamp((vWetWorldPos.xz + 20.0) / 40.0, 0.0, 1.0);
-        float rWetBase = texture2D(uWetMask, rWetUv).r;
-        float rWetDetail = wetNoise(vWetWorldPos.xz * 1.45) * 0.55 + wetNoise(vWetWorldPos.xz * 3.8) * 0.45;
-        float rPuddle = smoothstep(0.28, 0.74, rWetBase * 0.88 + rWetDetail * 0.42 - 0.12);
-        roughnessFactor = mix(clamp(roughnessFactor, 0.78, 0.94), 0.11, rPuddle);
+        roughnessFactor = mix(clamp(roughnessFactor, 0.78, 0.94), 0.11, puddleMask);
         `
       )
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `
-        // Silver-blue grazing Fresnel sky/moonlight sheen strictly inside rain puddles (zero plastic look!)
-        vec2 sWetUv = clamp((vWetWorldPos.xz + 20.0) / 40.0, 0.0, 1.0);
-        float sWetBase = texture2D(uWetMask, sWetUv).r;
-        float sWetDetail = wetNoise(vWetWorldPos.xz * 1.45) * 0.55 + wetNoise(vWetWorldPos.xz * 3.8) * 0.45;
-        float sPuddle = smoothstep(0.32, 0.76, sWetBase * 0.88 + sWetDetail * 0.42 - 0.12);
-        if (sPuddle > 0.02 && uMoonSheen > 0.01) {
+        if (puddleMask > 0.02 && uMoonSheen > 0.01) {
           vec3 Vw = normalize(cameraPosition - vWetWorldPos);
-          vec3 Nw = normalize(vec3((wetNoise(vWetWorldPos.xz * 9.0) - 0.5) * 0.08, 1.0, (wetNoise(vWetWorldPos.xz * 9.0 + 7.1) - 0.5) * 0.08));
+          vec3 Nw = normalize(vec3((wetSample.g - 0.5) * 0.08, 1.0, (wetSample.b - 0.5) * 0.08));
           vec3 Lmoon = normalize(uMoonDir);
           vec3 Hmoon = normalize(Vw + Lmoon);
           float fres = pow(clamp(1.0 - max(dot(Nw, Vw), 0.0), 0.0, 1.0), 3.4);
-          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 52.0) * 0.72;
-          float skyRefl = fres * 0.34;
-          // Fade sheen beyond 28m so distant valley stays softly fogged
+          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 52.0) * 0.78;
+          float skyRefl = fres * 0.36;
           float distFade = 1.0 - smoothstep(16.0, 30.0, length(cameraPosition - vWetWorldPos));
-          vec3 wetTint = uMoonColor * vec3(0.62, 0.78, 1.05);
-          outgoingLight += wetTint * (skyRefl + moonSpec) * sPuddle * uMoonSheen * distFade * 0.42;
+          vec3 wetTint = uMoonColor * vec3(0.64, 0.80, 1.08);
+          outgoingLight += wetTint * (skyRefl + moonSpec) * puddleMask * uMoonSheen * distFade * 0.44;
         }
         #include <opaque_fragment>
         `
       );
   };
-  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v2';
+  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v3';
   applyHeightFog(floorPbr.material, 8.2);
 
   const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {

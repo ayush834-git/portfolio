@@ -65,30 +65,16 @@ export class ChaptersOverlay {
       .join('');
 
     root.innerHTML = `
-      <!-- 01. Approach (Exterior Trailhead) -->
+      <!-- 01. Approach (Full-Bleed Moonlit Clearing — minimal whisper-quiet bottom prompt) -->
       <section class="chapter-panel chapter-panel--approach" data-chapter="approach" aria-label="Introduction">
-        <div class="chapter-content hero-content">
-          <div class="eyebrow" data-scramble-label="01 / APPROACH">${escapeHtml(config.hero.eyebrow)}</div>
-          <h1 class="hero-title" data-split-heading="true">${escapeHtml(config.hero.headlinePrefix)}<br /><span class="title-accent">${escapeHtml(config.hero.headlineItalic)}</span></h1>
-          <p class="lead-copy">${escapeHtml(config.hero.subline)}</p>
-          <div class="hero-cta-row">
-            <button type="button" class="scroll-cue" id="hero-scroll-cue">
-              <span class="scroll-cue-line" aria-hidden="true"></span>
-              <span>Walk toward the porch</span>
-            </button>
-            <button type="button" class="pill-btn pill-btn--accent hero-sound-btn" id="hero-enter-sound">
-              Enter with Sound
-            </button>
-            <button type="button" class="pill-btn hero-sec-btn liquid-glass-pill" id="hero-selected-work">
-              Selected Work
-            </button>
-            ${
-              config.owner.resumeUrl
-                ? `<a class="pill-btn hero-sec-btn liquid-glass-pill" id="hero-resume-link" href="${escapeHtml(config.owner.resumeUrl)}" target="_blank" rel="noopener">Resume PDF ↗</a>`
-                : ''
-            }
-          </div>
-          <p class="hero-guidance-line">${CHAPTER_GUIDANCE.approach}</p>
+        <div class="hero-minimal-bar">
+          <button type="button" class="hero-minimal-cue" id="hero-scroll-cue">
+            <span class="scroll-cue-line" aria-hidden="true"></span>
+            <span>Scroll to step inside</span>
+          </button>
+          <button type="button" class="pill-btn pill-btn--accent hero-minimal-sound" id="hero-enter-sound">
+            Enter with Sound
+          </button>
         </div>
       </section>
 
