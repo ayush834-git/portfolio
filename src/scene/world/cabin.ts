@@ -512,6 +512,7 @@ function buildInstancedGlb(
     windAmp?: number;
     windCacheKey?: string;
     enforceAlphaCutout?: boolean;
+    tintColor?: string;
   }
 ): Group {
   const container = new Group();
@@ -550,6 +551,9 @@ function buildInstancedGlb(
         sm.transparent = false;
         sm.depthWrite = true;
         sm.side = DoubleSide;
+      }
+      if (options?.tintColor) {
+        (rawMat as MeshStandardMaterial).color.multiply(new Color(options.tintColor));
       }
       if (options?.windUniform && options.windAmp && options.windCacheKey) {
         applyFoliageWindSway(
@@ -1145,6 +1149,10 @@ export function buildCabin(
   const doorH = 2.08;
   const frontWallZ = bodyZ + bodyD / 2;
   let doorSwingOpen = 0;
+  let porchDoorHinge: Group | null = null;
+  let vestibuleGrp: Group | null = null;
+  let vestibuleLight: PointLight | null = null;
+  let vestibuleGlowMat: MeshBasicMaterial | null = null;
 
   const doorInteriorCanvas = document.createElement('canvas');
   doorInteriorCanvas.width = 128;
@@ -1238,8 +1246,16 @@ export function buildCabin(
   const setDoorOpenFactor = (factor: number) => {
     const f = Math.max(0, Math.min(1, factor));
     doorSwingOpen = f;
-    // Open smoothly inward/outward from slightly ajar (-0.34 rad ≈ 19.5°) to -1.43 rad (82°).
+    // Open legacy procedural door when fallback shell active
     doorPivot.rotation.y = -0.34 - f * (Math.PI * (82 / 180) - 0.34);
+    // Open hinged hero Izba plank door inward (+75 deg = +1.309 rad around +Y on LEFT vertical doorpost!)
+    if (porchDoorHinge) {
+      porchDoorHinge.rotation.y = f * 1.309;
+    }
+    if (vestibuleGrp) {
+      vestibuleGrp.visible = f > 0.01;
+    }
+    doorWedge.visible = f > 0.01 || !cabinShellLoaded;
   };
   const doorLeaf = new Mesh(new BoxGeometry(doorW, doorH, 0.08), beamMat);
   doorLeaf.position.set(doorW / 2, doorH / 2, 0);
@@ -1539,7 +1555,37 @@ export function buildCabin(
           if (!(raw instanceof MeshStandardMaterial) || seenMats.has(raw)) continue;
           seenMats.add(raw);
           const mn = raw.name || '';
-          if (opaqueNames.has(mn)) {
+          if (mn.includes('porch_door_timber')) {
+            // Clean weathered_brown_planks PBR rotated 90° so grain/seams run VERTICALLY like real rustic doors!
+            const doorMat = planksPbr.material.clone();
+            doorMat.name = 'porch_door_weathered_planks';
+            const rotateTex90 = (src: Texture | null): Texture | null => {
+              if (!src) return null;
+              const t = src.clone();
+              t.center.set(0.5, 0.5);
+              t.rotation = Math.PI / 2;
+              t.repeat.set(1.4, 1.4);
+              t.anisotropy = Math.min(maxAnisotropy, 16);
+              t.needsUpdate = true;
+              clonedTextures.push(t);
+              return t;
+            };
+            doorMat.map = rotateTex90(planksPbr.material.map);
+            doorMat.normalMap = rotateTex90(planksPbr.material.normalMap);
+            doorMat.roughnessMap = rotateTex90(planksPbr.material.roughnessMap);
+            doorMat.color.set('#6e4e34');
+            doorMat.roughness = 0.82;
+            doorMat.metalness = 0.02;
+            doorMat.aoMap = null;
+            doorMat.lightMap = null;
+            doorMat.envMapIntensity = 0.6;
+            doorMat.side = DoubleSide;
+            doorMat.needsUpdate = true;
+            extShellMaterials.push(doorMat);
+            mesh.material = doorMat;
+            applyHeightFog(doorMat, 9.5);
+            continue;
+          } else if (opaqueNames.has(mn)) {
             raw.aoMap = null;
             raw.lightMap = extLightMap;
             raw.lightMapIntensity = 1.65;
@@ -1570,7 +1616,9 @@ export function buildCabin(
       legacyExtShellGroup.visible = false;
       doorPivot.visible = false;
       doorWarmBack.visible = false;
-      doorWedge.visible = false;
+      doorWedge.position.set(-3.58, 0.488, 2.38);
+      doorWedge.rotation.z = 0;
+      doorWedge.visible = doorSwingOpen > 0.01;
       chair.visible = false;
       stool.visible = false;
       rack.visible = false;
@@ -1650,6 +1698,81 @@ export function buildCabin(
 
       // Attach quantized Meshopt GLB directly (skipping mergeGeometries so Interleaved/quantized buffers never drop!)
       anchorGroup.add(extShellGlb);
+      anchorGroup.updateMatrixWorld(true);
+
+      // Re-parent separated porch_entry_door onto exact LEFT vertical doorpost hinge [-4.024, 1.329, 1.619]
+      const doorNode = extShellGlb.getObjectByName('porch_entry_door');
+      if (doorNode) {
+        porchDoorHinge = new Group();
+        porchDoorHinge.name = 'porch-door-hinge-pivot';
+        porchDoorHinge.position.set(-4.024, 1.329, 1.619);
+        anchorGroup.add(porchDoorHinge);
+        porchDoorHinge.updateMatrixWorld(true);
+        porchDoorHinge.attach(doorNode);
+        porchDoorHinge.rotation.y = doorSwingOpen * 1.309;
+      }
+
+      // Warm-lit textured interior vestibule directly behind doorway (ZERO plastic glow / ZERO void!)
+      const vestGrp = new Group();
+      vestGrp.name = 'porch-interior-vestibule';
+      vestGrp.visible = doorSwingOpen > 0.01;
+      vestibuleGrp = vestGrp;
+      const vestWallMat = planksPbr.material.clone();
+      vestWallMat.color.set('#442c1b');
+      vestWallMat.emissive.set('#2c1507');
+      vestWallMat.emissiveIntensity = 0.24;
+      vestWallMat.roughness = 0.88;
+      vestWallMat.aoMap = null;
+      vestWallMat.side = DoubleSide;
+      const vestFloorMat = planksPbr.material.clone();
+      vestFloorMat.color.set('#5e3e26');
+      vestFloorMat.emissive.set('#381c08');
+      vestFloorMat.emissiveIntensity = 0.34;
+      vestFloorMat.roughness = 0.68;
+      vestFloorMat.aoMap = null;
+      vestFloorMat.side = DoubleSide;
+      vestibuleGlowMat = new MeshBasicMaterial({
+        color: new Color(1.15, 0.58, 0.2),
+        transparent: true,
+        opacity: 0.08,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        side: DoubleSide,
+      });
+      extShellMaterials.push(vestWallMat, vestFloorMat);
+      extGlowMats.push(vestibuleGlowMat);
+
+      const vFloor = new Mesh(new PlaneGeometry(1.78, 1.92), vestFloorMat);
+      vFloor.rotation.x = -Math.PI / 2;
+      vFloor.position.set(-3.58, 0.486, 0.56);
+      const vGlow = new Mesh(new PlaneGeometry(1.45, 1.55), vestibuleGlowMat);
+      vGlow.rotation.x = -Math.PI / 2;
+      vGlow.position.set(-3.58, 0.492, 0.72);
+      const vBack = new Mesh(new PlaneGeometry(1.9, 2.15), vestWallMat);
+      vBack.position.set(-3.58, 1.52, -0.36);
+      const vSideL = new Mesh(new PlaneGeometry(1.92, 2.15), vestWallMat);
+      vSideL.rotation.y = Math.PI / 2;
+      vSideL.position.set(-4.46, 1.52, 0.56);
+      const vSideR = new Mesh(new PlaneGeometry(1.92, 2.15), vestWallMat);
+      vSideR.rotation.y = -Math.PI / 2;
+      vSideR.position.set(-2.72, 1.52, 0.56);
+      const vCeil = new Mesh(new PlaneGeometry(1.78, 1.92), vestWallMat);
+      vCeil.rotation.x = Math.PI / 2;
+      vCeil.position.set(-3.58, 2.38, 0.56);
+      // Timber doorway jamb reveals bridging z = 1.426 .. 1.62
+      const jambGeo = new BoxGeometry(0.06, 1.72, 0.24);
+      const jambL = new Mesh(jambGeo, vestWallMat);
+      jambL.position.set(-4.04, 1.33, 1.52);
+      const jambR = new Mesh(jambGeo, vestWallMat);
+      jambR.position.set(-3.13, 1.33, 1.52);
+      const lintel = new Mesh(new BoxGeometry(0.96, 0.08, 0.24), vestWallMat);
+      lintel.position.set(-3.585, 2.19, 1.52);
+
+      vestibuleLight = new PointLight(0xff9c3e, 0, 5.2, 1.55);
+      vestibuleLight.position.set(-3.58, 1.18, 0.72);
+      vestibuleLight.castShadow = false;
+      vestGrp.add(vFloor, vGlow, vBack, vSideL, vSideR, vCeil, jambL, jambR, lintel, vestibuleLight);
+      anchorGroup.add(vestGrp);
       cabinShellLoaded = true;
     }
 
@@ -1689,36 +1812,51 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Instanced hero fern_02.glb clumps with base-pinned vertex-shader wind sway
+    // 3. Dense instanced hero fern_02.glb clumps (38 instances, moody midnight-pine tint, 1 draw call — stays >= 78 FPS!)
     if (fernGlb) {
       const fernCoords: Array<[number, number, number, number]> = [
         // Tight overgrown porch front apron flanking hero Izba cabin (cleared outside porch stairs)
-        [-5.65, 3.85, 0.48, 0.4],
-        [-2.78, 4.46, 0.52, 1.8],
-        [-2.12, 4.32, 0.44, 3.1],
-        [0.82, 4.34, 0.46, 0.9],
-        [1.48, 4.48, 0.54, 2.3],
-        [2.28, 4.38, 0.48, 4.2],
-        [3.18, 4.32, 0.52, 5.1],
-        // Side foundation plinth seam
-        [-5.85, 1.65, 0.5, 1.1],
-        [-5.95, -0.45, 0.54, 2.8],
-        [-5.85, -2.15, 0.52, 1.9],
-        [5.35, 0.85, 0.5, 0.7],
-        [5.45, -1.25, 0.56, 3.9],
-        // Existing clearing clusters
-        [-3.95, 2.95, 0.56, 0.4],
-        [-4.25, 1.35, 0.48, 1.9],
+        [-5.65, 3.85, 0.52, 0.4],
+        [-2.78, 4.46, 0.56, 1.8],
+        [-2.12, 4.32, 0.48, 3.1],
+        [0.82, 4.34, 0.5, 0.9],
+        [1.48, 4.48, 0.58, 2.3],
+        [2.28, 4.38, 0.52, 4.2],
+        [3.18, 4.32, 0.56, 5.1],
+        // Side foundation plinth seam & under-eave trail (matches ref_22s)
+        [-5.85, 1.65, 0.54, 1.1],
+        [-5.95, -0.45, 0.58, 2.8],
+        [5.35, 0.85, 0.54, 0.7],
+        [5.45, -1.25, 0.6, 3.9],
+        [6.85, 1.85, 0.58, 2.2],
+        [7.45, 3.65, 0.62, 0.6],
+        [6.65, -2.4, 0.58, 3.3],
+        // Dense wet stepping-stone path edges (matches ref_00s & ref_02s, leaves left headline clean)
+        [-4.55, 5.45, 0.56, 0.9],
+        [-2.65, 5.65, 0.52, 2.6],
+        [-4.45, 6.85, 0.6, 3.8],
+        [-2.15, 6.95, 0.54, 1.4],
+        [-4.65, 8.25, 0.62, 5.2],
+        [-1.85, 8.2, 0.58, 2.2],
+        [-4.35, 9.65, 0.56, 0.3],
+        [-1.55, 9.55, 0.54, 3.5],
+        [-4.25, 11.15, 0.54, 1.7],
+        [-1.35, 10.95, 0.58, 4.8],
+        [-1.05, 12.45, 0.62, 2.9],
+        [-1.25, 13.75, 0.52, 5.5],
+        // Campfire clearing rim & mossy boulders (matches ref_26s)
+        [2.45, 5.45, 0.54, 1.2],
+        [3.15, 4.95, 0.58, 3.6],
+        [4.85, 4.55, 0.56, 0.8],
+        [6.45, 5.25, 0.64, 2.4],
+        [6.85, 6.95, 0.6, 4.7],
+        [5.65, 8.45, 0.62, 1.1],
+        [3.25, 8.85, 0.56, 5.0],
+        [1.45, 8.45, 0.58, 2.7],
+        [0.45, 7.15, 0.54, 3.9],
         [3.85, 2.6, 0.62, 2.5],
-        [4.15, 0.85, 0.52, 0.8],
-        [-2.75, 4.95, 0.5, 1.2],
-        [1.95, 4.85, 0.58, 3.4],
         [-3.3, 5.85, 0.64, 0.7],
-        [6.1, 6.5, 0.56, 4.1],
-        [-1.85, 8.2, 0.54, 2.2],
         [2.45, 9.2, 0.6, 5.0],
-        [-5.2, 4.9, 0.52, 2.9],
-        [6.8, 3.2, 0.58, 1.4],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -1734,8 +1872,9 @@ export function buildCabin(
           {
             windUniform: windTimeUniform,
             windAmp: 0.032,
-            windCacheKey: 'fern-wind-sway-v1',
+            windCacheKey: 'fern-wind-sway-v2',
             enforceAlphaCutout: true,
+            tintColor: '#6f876c',
           }
         )
       );
@@ -1817,22 +1956,27 @@ export function buildCabin(
       propsGroup.add(buildInstancedGlb(trunkGlb, trunkSpots));
     }
 
-    // 7. Instanced shrub_03 (trimmed 10 -> 6 clumps away from tight camera to protect outdoor FPS)
+    // 7. Dense instanced shrub_03 (18 moody midnight-pine clumps hugging path, rocks & cabin eaves)
     if (shrubGlb) {
       const shrubCoords: Array<[number, number, number, number]> = [
-        // Tight porch apron & side foundation framing
-        [-3.38, 4.42, 0.42, 0.6],
-        [-1.95, 4.38, 0.36, 2.1],
-        [0.95, 4.38, 0.38, 3.4],
-        [3.38, 4.36, 0.44, 1.2],
-        [-3.62, 0.65, 0.44, 4.5],
-        [3.62, -0.35, 0.42, 2.7],
-        [-4.9, 1.9, 0.44, 0.8],
-        [4.95, 1.3, 0.42, 1.5],
-        [-3.8, -4.6, 0.50, 0.4],
+        [-3.38, 4.42, 0.44, 0.6],
+        [-1.95, 4.38, 0.38, 2.1],
+        [0.95, 4.38, 0.4, 3.4],
+        [3.38, 4.36, 0.46, 1.2],
+        [-4.9, 1.9, 0.46, 0.8],
+        [4.95, 1.3, 0.44, 1.5],
+        [-3.8, -4.6, 0.5, 0.4],
         [2.9, -4.8, 0.48, 3.1],
-        [-7.6, 5.2, 0.46, 5.1],
-        [8.1, 6.2, 0.48, 1.9],
+        [-4.85, 6.1, 0.44, 1.7],
+        [-1.75, 6.25, 0.42, 3.9],
+        [-4.95, 9.1, 0.46, 2.4],
+        [-1.15, 8.85, 0.4, 0.5],
+        [1.15, 6.35, 0.42, 1.3],
+        [6.95, 4.55, 0.5, 2.8],
+        [7.55, 2.35, 0.48, 5.4],
+        [6.15, 8.25, 0.48, 3.3],
+        [2.55, 10.65, 0.46, 1.6],
+        [0.45, 10.05, 0.42, 4.7],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -1848,8 +1992,9 @@ export function buildCabin(
           {
             windUniform: windTimeUniform,
             windAmp: 0.022,
-            windCacheKey: 'shrub-wind-sway-v2',
+            windCacheKey: 'shrub-wind-sway-v3',
             enforceAlphaCutout: true,
+            tintColor: '#6d8267',
           }
         )
       );
@@ -1883,7 +2028,10 @@ export function buildCabin(
     }
   };
 
-  // Split-firewood log stack tucked beside front-right corner (clear of hero Izba cabin)
+  // Split-firewood stacks (1 single InstancedMesh draw call):
+  //   1) Neatly tucked under cabin's East side eaves (matches ref_22s!)
+  //   2) Stacked behind campfire next to chopping stump (matches ref_26s!)
+  //   3) Front-right corner rack
   {
     const stackX = 5.45;
     const stackZ = 3.15;
@@ -1904,28 +2052,90 @@ export function buildCabin(
       b.position.set(sx, 0.07, 0);
       stackGrp.add(b);
     }
-    const splitLogGeo = new CylinderGeometry(0.068, 0.076, 0.46, 7);
-    splitLogGeo.rotateZ(Math.PI / 2);
-    const slots: Array<[number, number]> = [
-      [0.14, -0.32], [0.14, -0.17], [0.14, -0.02], [0.14, 0.13], [0.14, 0.28],
-      [0.27, -0.25], [0.27, -0.10], [0.27, 0.05], [0.27, 0.20],
-      [0.39, -0.15], [0.39, 0.01], [0.39, 0.14],
-    ];
-    const sideLogsInst = new InstancedMesh(splitLogGeo, [logMat, logEndMat, logEndMat], slots.length);
-    const ld = new Object3D();
-    for (let i = 0; i < slots.length; i++) {
-      const [ly, lz] = slots[i]!;
-      ld.position.set(0, ly, lz);
-      ld.rotation.set(i * 0.9, 0, 0);
-      ld.scale.set(1, 0.92 + (i % 3) * 0.06, 0.92 + (i % 2) * 0.08);
-      ld.updateMatrix();
-      sideLogsInst.setMatrixAt(i, ld.matrix);
-    }
-    sideLogsInst.instanceMatrix.needsUpdate = true;
-    sideLogsInst.castShadow = true;
-    sideLogsInst.receiveShadow = true;
-    stackGrp.add(sideLogsInst);
     anchorGroup.add(stackGrp);
+
+    // Combine all 3 firewood stacks into 1 InstancedMesh draw call!
+    const allLogs: Array<{ x: number; y: number; z: number; rotY: number; rotX: number; s: number }> = [];
+    const pushRackLogs = (bx: number, bz: number, by: number, ry: number, rows: number[], spacing: number) => {
+      const cos = Math.cos(ry);
+      const sin = Math.sin(ry);
+      for (let r = 0; r < rows.length; r++) {
+        const n = rows[r]!;
+        const ly = 0.09 + r * 0.125;
+        for (let c = 0; c < n; c++) {
+          const lz = (c - (n - 1) * 0.5) * spacing;
+          allLogs.push({
+            x: bx + lz * sin,
+            y: by + ly,
+            z: bz + lz * cos,
+            rotY: ry,
+            rotX: (r * 7 + c * 1.1) * 0.7,
+            s: 0.9 + ((r + c) % 3) * 0.07,
+          });
+        }
+      }
+    };
+    // Front-right corner rack
+    pushRackLogs(stackX, stackZ, stackY, 0.08, [5, 4, 3], 0.15);
+    // Side eaves firewood stack (hugged tightly under right log cabin overhang, ref_22s!)
+    const eaveX = 5.02;
+    const eaveZ = 0.65;
+    pushRackLogs(eaveX, eaveZ, getGroundHeight(eaveX, eaveZ) - groundY, 0.02, [10, 9, 8, 6], 0.155);
+    // Campfire rear firewood stack (next to chopping stump, ref_26s!)
+    const fireStackX = 5.85;
+    const fireStackZ = 4.95;
+    pushRackLogs(fireStackX, fireStackZ, getGroundHeight(fireStackX, fireStackZ) - groundY, -0.42, [7, 6, 4], 0.15);
+
+    const splitLogGeo = new CylinderGeometry(0.068, 0.076, 0.48, 8);
+    splitLogGeo.rotateZ(Math.PI / 2);
+    const allLogsInst = new InstancedMesh(splitLogGeo, [logMat, logEndMat, logEndMat], allLogs.length);
+    const ld = new Object3D();
+    for (let i = 0; i < allLogs.length; i++) {
+      const sl = allLogs[i]!;
+      ld.position.set(sl.x, sl.y, sl.z);
+      ld.rotation.set(sl.rotX, sl.rotY, 0);
+      ld.scale.set(1, sl.s, sl.s);
+      ld.updateMatrix();
+      allLogsInst.setMatrixAt(i, ld.matrix);
+    }
+    allLogsInst.instanceMatrix.needsUpdate = true;
+    allLogsInst.castShadow = true;
+    allLogsInst.receiveShadow = true;
+    allLogsInst.name = 'split-firewood-stacks';
+    anchorGroup.add(allLogsInst);
+  }
+
+  // Rustic split-log campfire bench beside bonfire (matches ref_00s lower-right!)
+  {
+    const benchX = 2.15;
+    const benchZ = 7.65;
+    const benchY = getGroundHeight(benchX, benchZ) - groundY;
+    const benchGrp = new Group();
+    benchGrp.name = 'campfire-split-log-bench';
+    benchGrp.position.set(benchX, benchY, benchZ);
+    benchGrp.rotation.y = 0.68;
+    // Two short bark stump supports
+    const suppGeo = new CylinderGeometry(0.16, 0.19, 0.34, 10);
+    for (const sx of [-0.56, 0.56]) {
+      const st = new Mesh(suppGeo, [logMat, logEndMat, logEndMat]);
+      st.position.set(sx, 0.16, 0);
+      st.castShadow = true;
+      st.receiveShadow = true;
+      benchGrp.add(st);
+    }
+    // Beveled half-log seat (bark rounded belly underneath + warm flat split seat top!)
+    const halfLogGeo = new CylinderGeometry(0.19, 0.19, 1.56, 12, 1, false, 0, Math.PI);
+    halfLogGeo.rotateZ(Math.PI / 2);
+    halfLogGeo.rotateX(Math.PI); // rounded bark belly down, flat split face up
+    const seatCurve = new Mesh(halfLogGeo, [logMat, logEndMat, logEndMat]);
+    seatCurve.position.set(0, 0.42, 0);
+    seatCurve.castShadow = true;
+    seatCurve.receiveShadow = true;
+    const seatTop = new Mesh(new BoxGeometry(1.56, 0.025, 0.38), logEndMat);
+    seatTop.position.set(0, 0.422, 0);
+    seatTop.receiveShadow = true;
+    benchGrp.add(seatCurve, seatTop);
+    anchorGroup.add(benchGrp);
   }
 
   // Weathered trail signpost ("AYUSH · ELEV. 1,420M") angled near lower-left footpath edge
@@ -2149,11 +2359,17 @@ export function buildCabin(
     // Dial back real-time lantern & door fill once Cycles UV1 lightmap owns static porch bounce
     const dynScale = cabinShellLoaded ? 0.46 : 1.0;
     lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
-    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale;
+    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale * (1 + doorSwingOpen * 1.15);
+    if (vestibuleLight) {
+      vestibuleLight.intensity = (0.15 + doorSwingOpen * 2.2) * flicker;
+    }
+    if (vestibuleGlowMat) {
+      vestibuleGlowMat.opacity = Math.min(0.16, 0.03 + doorSwingOpen * 0.1);
+    }
 
     const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);
     glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
-    wedgeMat.opacity = Math.min(0.45, mood.doorLightIntensity * 0.062 + doorSwingOpen * 0.24);
+    wedgeMat.opacity = Math.min(0.24, doorSwingOpen * 0.2);
 
     const preset = WINDOW_PRESETS[moodId];
     for (const m of extShellMaterials) {

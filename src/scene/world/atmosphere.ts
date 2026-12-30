@@ -210,22 +210,22 @@ export function buildAtmosphere(
     group.add(shaft);
   }
 
-  // 3. Drifting Low-Lying Ground Mist Sheets (valley depth & trail atmosphere)
+  // 3. Drifting Cool Blue-Silver Valley Fog Sheets layered between dark spruce depth planes
   const mistMat = new MeshBasicMaterial({
     map: textures.mistSheet,
     transparent: true,
-    opacity: 0.22,
+    opacity: 0.26,
     depthWrite: false,
-    color: new Color('#cad5da'),
+    color: new Color('#7fa4cc'),
     side: DoubleSide,
   });
-  const mistGeo = new PlaneGeometry(24, 11);
+  const mistGeo = new PlaneGeometry(26, 12);
   const mistCards: Array<{ mesh: Mesh; baseX: number; speed: number; phase: number }> = [];
   const mistCoords: Array<[number, number, number, number, number]> = [
-    [-11, 2.1, -16, 1.75, 0.18],
-    [9, 1.9, -16, 1.6, -0.14],
-    [-3, 1.4, -8, 1.2, 0.08],
-    [12, 1.6, 4, 1.15, 0.75],
+    [-12, 2.2, -16, 1.9, 0.18],
+    [10, 2.0, -15, 1.8, -0.14],
+    [2, 1.75, -10.5, 1.62, 0.04],
+    [12.5, 1.75, 2.5, 1.48, 0.68],
   ];
   for (let i = 0; i < mistCoords.length; i++) {
     const [x, y, z, s, ry] = mistCoords[i]!;
@@ -324,16 +324,16 @@ export function buildAtmosphere(
   smokeMesh.instanceMatrix.needsUpdate = true;
   group.add(smokeMesh);
 
-  // 6. GPU Forest Fireflies (1 draw call, ~100 warm gold #FCD34D, fog-aware Lissajous wander)
+  // 6. GPU Forest Fireflies (1 draw call, ~100 low-altitude yellow-green #D6F56B over ferns & wet path!)
   const fireflyCount = 100;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffSpeed = new Float32Array(fireflyCount);
   for (let i = 0; i < fireflyCount; i++) {
-    const nearClearing = i < 55;
-    const x = nearClearing ? (rng() - 0.5) * 18 : (rng() - 0.5) * 34;
-    const y = 0.45 + rng() * 2.75;
-    const z = nearClearing ? 2.2 + rng() * 14.5 : -6.0 + rng() * 26.0;
+    const lowFernZone = i < 65;
+    const x = lowFernZone ? -5.8 + rng() * 14.5 : (rng() - 0.5) * 32;
+    const y = lowFernZone ? 0.35 + rng() * 1.65 : 1.0 + rng() * 2.8;
+    const z = lowFernZone ? 2.6 + rng() * 12.2 : -6.0 + rng() * 24.0;
     ffPos[i * 3] = x;
     ffPos[i * 3 + 1] = y;
     ffPos[i * 3 + 2] = z;
@@ -350,7 +350,7 @@ export function buildAtmosphere(
     {
       uTime: { value: 0 },
       uOpacity: { value: 1.0 },
-      uColor: { value: new Color('#FCD34D') },
+      uColor: { value: new Color('#d6f56b') },
     },
   ]);
   const ffMat = new ShaderMaterial({

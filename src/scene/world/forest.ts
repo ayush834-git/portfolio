@@ -500,22 +500,27 @@ export function buildForest(
   applyHeightFog(fernMat, 9.5);
 
   const fernPositions: Array<{ x: number; z: number; s: number; rot: number }> = [];
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 200; i++) {
     let x = 0;
     let z = 0;
-    if (i < 60) {
-      // Trail edge ferns framing approach parallax
-      z = 5.4 + rng() * 21;
-      const side = rng() > 0.5 ? 1 : -1;
-      x = getTrailCenterX(z) + side * (1.55 + rng() * 4.5);
+    if (i < 105) {
+      // Dense mossy ferns framing wet stepping-stone path & porch clearing parallax
+      z = 4.5 + rng() * 16.5;
+      const pathX = -3.62 + (z - 4.5) * 0.115;
+      const side = rng() > 0.42 ? -1 : 1;
+      const spread = i < 55 ? 0.95 + rng() * 2.2 : 1.8 + rng() * 4.8;
+      x = pathX + side * spread;
+      // Leave campfire ring clear
+      if (Math.hypot(x - 4.0, z - 6.7) < 1.55) continue;
     } else {
       const a = rng() * Math.PI * 2;
-      const r = 4.6 + rng() * 19;
+      const r = 4.8 + rng() * 19;
       x = Math.cos(a) * r;
       z = Math.sin(a) * r;
-      if (Math.abs(x) < 3.9 && z > -4.3 && z < 4.9) continue;
+      if (Math.abs(x) < 4.9 && z > -3.6 && z < 4.35) continue;
+      if (Math.hypot(x - 4.0, z - 6.7) < 1.65) continue;
     }
-    fernPositions.push({ x, z, s: 0.72 + rng() * 0.75, rot: rng() * Math.PI * 2 });
+    fernPositions.push({ x, z, s: 0.68 + rng() * 0.78, rot: rng() * Math.PI * 2 });
   }
   const ferns = new InstancedMesh(fernGeo, fernMat, fernPositions.length);
   ferns.receiveShadow = true;
@@ -526,7 +531,8 @@ export function buildForest(
     dummy.scale.setScalar(f.s);
     dummy.updateMatrix();
     ferns.setMatrixAt(i, dummy.matrix);
-    color.setHSL(0.24 + rng() * 0.05, 0.34, 0.52 + rng() * 0.16);
+    // Deep moody midnight-pine greens (zero neon saturation!)
+    color.setHSL(0.28 + rng() * 0.06, 0.28, 0.26 + rng() * 0.12);
     ferns.setColorAt(i, color);
   }
   ferns.instanceMatrix.needsUpdate = true;
@@ -565,13 +571,14 @@ export function buildForest(
     const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.3, rng() * Math.PI * 2, rng() * 0.3));
     rocks.push({ x, z, sx, sy, sz, rot: q });
   }
-  // Stepping stones curving from trail to front steps (-0.55, 5.5)
-  const stoneCount = 11;
+  // 14 flat wet dark-slate stepping stones curving right from porch stairs (-3.62, 4.55) to foreground (-2.42, 14.3)
+  const stoneCount = 14;
   for (let i = 0; i < stoneCount; i++) {
-    const z = 5.4 + i * 1.15;
-    const x = getTrailCenterX(z) * (i / stoneCount) - 0.55 * (1 - i / stoneCount) + (i % 2 === 0 ? -0.18 : 0.18);
-    const q = new Quaternion().setFromEuler(dummy.rotation.set(0, rng() * Math.PI, 0));
-    rocks.push({ x, z, sx: 0.52 + rng() * 0.22, sy: 0.12, sz: 0.42 + rng() * 0.16, rot: q });
+    const u = i / (stoneCount - 1);
+    const z = 4.55 + u * 9.75;
+    const x = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.34 + (i % 2 === 0 ? -0.09 : 0.09);
+    const q = new Quaternion().setFromEuler(dummy.rotation.set((rng() - 0.5) * 0.04, rng() * Math.PI, (rng() - 0.5) * 0.04));
+    rocks.push({ x, z, sx: 0.58 + rng() * 0.22, sy: 0.1, sz: 0.44 + rng() * 0.16, rot: q });
   }
   // Scatter additional woodland boulders
   for (let i = 0; i < 18; i++) {
@@ -603,20 +610,36 @@ export function buildForest(
   rockMesh.instanceMatrix.needsUpdate = true;
   group.add(rockMesh);
 
-  // Damp slate stepping stones along approach trail catching cool moonlight specular highlights
+  // Flat irregular dark-slate slab geometry for wet rain-slicked stepping stones (matches ref_00s & ref_02s!)
+  const slabGeo = new CylinderGeometry(0.68, 0.78, 0.36, 9, 2);
+  {
+    const sp = slabGeo.attributes.position!;
+    for (let i = 0; i < sp.count; i++) {
+      const vx = sp.getX(i);
+      const vy = sp.getY(i);
+      const vz = sp.getZ(i);
+      const ang = Math.atan2(vz, vx);
+      const edgeJit = 0.88 + 0.14 * Math.sin(ang * 3.0 + 0.6) + 0.08 * Math.cos(ang * 5.0);
+      // Slight wet micro-ripple across top surface (catches broken moonlight specular glints!)
+      const topWave = vy > 0.1 ? Math.sin(vx * 6.5) * Math.cos(vz * 5.5) * 0.022 : 0;
+      sp.setXYZ(i, vx * edgeJit, vy + topWave, vz * edgeJit);
+    }
+    slabGeo.computeVertexNormals();
+    ensureAoUv(slabGeo);
+  }
   const wetStoneMat = new MeshStandardMaterial({
-    color: '#46505c',
-    roughness: 0.22,
-    metalness: 0.16,
-    envMapIntensity: 1.55,
+    color: '#2c3542',
+    roughness: 0.16,
+    metalness: 0.26,
+    envMapIntensity: 2.25,
   });
-  applyHeightFog(wetStoneMat, 9.5);
-  const stepStoneMesh = new InstancedMesh(rockGeo, wetStoneMat, stepStones.length);
+  applyHeightFog(wetStoneMat, 8.2);
+  const stepStoneMesh = new InstancedMesh(slabGeo, wetStoneMat, stepStones.length);
   stepStoneMesh.castShadow = false;
   stepStoneMesh.receiveShadow = true;
   for (let i = 0; i < stepStones.length; i++) {
     const r = stepStones[i]!;
-    pVec.set(r.x, getGroundHeight(r.x, r.z) - 0.012, r.z);
+    pVec.set(r.x, getGroundHeight(r.x, r.z) + 0.008, r.z);
     sVec.set(r.sx, r.sy, r.sz);
     mat4.compose(pVec, r.rot, sVec);
     stepStoneMesh.setMatrixAt(i, mat4);
@@ -735,6 +758,7 @@ export function buildForest(
     fernGeo.dispose();
     fernMat.dispose();
     rockGeo.dispose();
+    slabGeo.dispose();
     rockPbr.dispose();
     wetStoneMat.dispose();
     overhangGeo.dispose();

@@ -36,12 +36,12 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
 // Framing asymmetric notched-log cabin heroically right of headline -> left-side covered entry porch & plaque!
 export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(-3.4, 1.62, 16.4),  // t = 0.00 asymmetric hero Izba cabin framing (porch left-center, bonfire lower-right)
-    new Vector3(-3.2, 1.62, 12.2),  // curving along trail toward left-side covered entry porch
-    new Vector3(-3.45, 1.62, 8.2),  // lining up cleanly with left-side descending porch stairs
-    new Vector3(-3.55, 1.60, 6.25), // porch stairs & carved handrail sweep
-    new Vector3(-3.42, 1.58, 5.45), // left-side covered entry porch, lantern & brass plaque framed cleanly
-    new Vector3(-3.75, 1.56, 4.15), // doorway approach clear of front porch posts
+    new Vector3(-2.65, 1.28, 15.3), // t = 0.00 low grazing hero view over wet slate stepping stones & ferns
+    new Vector3(-2.95, 1.42, 11.8), // curving closer over wet stones toward left-side entry porch
+    new Vector3(-3.38, 1.54, 8.0),  // lining up cleanly with left-side descending porch stairs
+    new Vector3(-3.55, 1.56, 6.2),  // porch stairs & carved handrail sweep
+    new Vector3(-3.45, 1.56, 5.4),  // 02 Porch: door closed (0°), lantern & brass plaque framed cleanly
+    new Vector3(-3.62, 1.54, 4.06), // threshold glide clear of porch posts as hinged door swings open inward (~75°)
   ],
   false,
   'centripetal',
@@ -50,12 +50,12 @@ export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
 
 export const EXTERIOR_LOOK_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(0.45, 2.38, 0.8),   // wide heroic view of all 4 glowing shuttered windows + roof crest + bonfire
-    new Vector3(-0.35, 2.15, 1.4),
-    new Vector3(-2.65, 1.88, 2.6),  // aiming toward left-side covered entry porch & lantern
-    new Vector3(-3.42, 1.68, 3.1),  // hanging lantern & brass nameplate
-    new Vector3(-3.52, 1.58, 3.05), // brass nameplate & porch doorway
-    new Vector3(-3.88, 1.52, 2.35), // into porch doorway
+    new Vector3(0.42, 2.02, 0.8),   // heroic framing: left text dark, porch left-center, glowing windows, campfire lower-right
+    new Vector3(-0.45, 1.98, 1.4),
+    new Vector3(-2.72, 1.78, 2.4),  // aiming toward left-side covered entry porch & lantern
+    new Vector3(-3.45, 1.62, 2.65), // hanging lantern & brass nameplate
+    new Vector3(-3.55, 1.54, 2.35), // brass nameplate & porch doorway
+    new Vector3(-3.62, 1.42, 0.85), // sightline straight through open doorway onto warm interior floorboards
   ],
   false,
   'centripetal',

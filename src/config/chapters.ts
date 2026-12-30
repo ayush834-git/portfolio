@@ -30,10 +30,10 @@ export interface ChapterDefinition {
 //   Act 3 — Maker's Desk (Work + Desk): 0.38 -> 0.68 (30%, generous linger)
 //   Act 4 — Hearth (+ Gallery):  0.68 -> 0.86 (18%)
 //   Act 5 — Night Sky Crane-Up:  0.86 -> 1.00 (14%)
-export const DOOR_THRESHOLD_OPEN_START = 0.24;
+export const DOOR_THRESHOLD_OPEN_START = 0.3;
 export const WINDOW_SWAP_T = 0.38;
 export const DOOR_SWAP_T = WINDOW_SWAP_T;
-export const DOOR_THRESHOLD_OPEN_END = 0.38;
+export const DOOR_THRESHOLD_OPEN_END = 0.375;
 export const DESK_CUT_T = 0.49;
 export const HEARTH_CUT_T = 0.68;
 export const GALLERY_CUT_T = 0.8;

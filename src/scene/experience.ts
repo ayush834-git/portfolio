@@ -112,6 +112,11 @@ export function createCabinExperience(
   const isDebugMode =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('debug') === '1';
+  let debugCamOverride: {
+    pos: [number, number, number];
+    target: [number, number, number];
+    fov: number;
+  } | null = null;
   const isCoarseTouch =
     typeof window !== 'undefined' &&
     window.matchMedia('(hover: none), (pointer: coarse)').matches;
@@ -893,7 +898,18 @@ export function createCabinExperience(
       }
 
       const isMacroOrFinale = currentProgress >= DESK_CUT_T;
-      if (pose.quaternion) {
+      const debugOverride = isDebugMode ? debugCamOverride : null;
+      if (debugOverride) {
+        camera.position.set(debugOverride.pos[0], debugOverride.pos[1], debugOverride.pos[2]);
+        lookTarget.set(debugOverride.target[0], debugOverride.target[1], debugOverride.target[2]);
+        camera.lookAt(lookTarget);
+        if (Math.abs(debugOverride.fov - camera.fov) > 0.01) {
+          camera.fov = debugOverride.fov;
+          camera.updateProjectionMatrix();
+        }
+        camera.updateMatrixWorld();
+        lastScrollCamValid = false;
+      } else if (pose.quaternion) {
         // Stop 07 Quaternion slerp sky reveal (zero gimbal lock, zero idle breathing drift)
         const px = pose.position.x;
         const py = pose.position.y;
@@ -989,7 +1005,7 @@ export function createCabinExperience(
         prefersReducedMotion || pose.isFinale ? 0 : Math.min(2.0, Math.abs(scrollVelocity) * 0.02);
       const maxFov = pose.isFinale && aspect < 0.85 ? 72 : 75;
       const nextFov = Math.min(maxFov, pose.fov + velocityKick);
-      if (Math.abs(nextFov - camera.fov) > 0.01) {
+      if (!debugOverride && Math.abs(nextFov - camera.fov) > 0.01) {
         camera.fov = snapDamp(camera.fov, nextFov, pose.isFinale ? 10.0 : 12.0, dt, 1e-2);
         camera.updateProjectionMatrix();
       }
@@ -1064,6 +1080,16 @@ export function createCabinExperience(
         cameraNear: camera.near,
         cameraFov: Number(camera.fov.toFixed(6)),
         cameraMatrix: Array.from(camera.matrixWorld.elements),
+        setDebugCamera: (
+          pos: [number, number, number],
+          target: [number, number, number],
+          fov = 50
+        ) => {
+          debugCamOverride = { pos, target, fov };
+        },
+        clearDebugCamera: () => {
+          debugCamOverride = null;
+        },
       };
     }
 

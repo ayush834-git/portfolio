@@ -39,9 +39,9 @@ export interface BonfireRig {
 const BONFIRE_X = 4.0;
 const BONFIRE_Z = 6.7;
 
-const FLAME_COUNT = 26;
-const SPARK_COUNT = 24;
-const SMOKE_COUNT = 12;
+const FLAME_COUNT = 34;
+const SPARK_COUNT = 38;
+const SMOKE_COUNT = 18;
 
 function createRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -159,17 +159,16 @@ export function buildBonfire(
   groundGlow.position.y = 0.022;
   group.add(groundGlow);
 
-  // 4. Instanced 10-stone ring (organic displaced low-poly boulders + rock_wall_02 2K PBR)
-  // Using rock_wall_02 keeps tris ~3k instead of +1.2M from instancing the full hero GLB 10x.
-  const stoneCount = 10;
+  // 4. Tightened 14-stone mossy ring around glowing ember bed (matches ref_00s & ref_26s)
+  const stoneCount = 14;
   const stoneMatrices: Matrix4[] = [];
   const dummy = new Object3D();
   for (let i = 0; i < stoneCount; i++) {
-    const angle = (i / stoneCount) * Math.PI * 2 + (rng() - 0.5) * 0.12;
-    const radius = 0.82 + (rng() - 0.5) * 0.08;
-    dummy.position.set(Math.cos(angle) * radius, 0.075, Math.sin(angle) * radius);
-    dummy.rotation.set((rng() - 0.5) * 0.22, angle + rng() * 1.4, (rng() - 0.5) * 0.22);
-    dummy.scale.set(0.95 + rng() * 0.36, 0.68 + rng() * 0.24, 0.86 + rng() * 0.3);
+    const angle = (i / stoneCount) * Math.PI * 2 + (rng() - 0.5) * 0.1;
+    const radius = 0.72 + (rng() - 0.5) * 0.08;
+    dummy.position.set(Math.cos(angle) * radius, 0.09, Math.sin(angle) * radius);
+    dummy.rotation.set((rng() - 0.5) * 0.2, angle + rng() * 1.4, (rng() - 0.5) * 0.2);
+    dummy.scale.set(0.88 + rng() * 0.34, 0.72 + rng() * 0.24, 0.8 + rng() * 0.26);
     dummy.updateMatrix();
     stoneMatrices.push(dummy.matrix.clone());
   }
@@ -210,7 +209,7 @@ export function buildBonfire(
     void _rockGlbRoot;
   };
 
-  // 5. Flat crossed star-pattern firewood logs (1 InstancedMesh draw call, charred inner vertex colors)
+  // 5. Flat crossed star-pattern firewood logs (charred dark bark silhouettes — never bright orange!)
   const logGeo = new CylinderGeometry(0.068, 0.078, 0.92, 8, 4);
   logGeo.rotateZ(Math.PI / 2);
   ensureAoUv(logGeo);
@@ -218,10 +217,10 @@ export function buildBonfire(
   const logColors = new Float32Array(lp.count * 3);
   for (let i = 0; i < lp.count; i++) {
     const x = Math.abs(lp.getX(i)); // 0 = charred center inside fire, 0.46 = outer bark end
-    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.14) / 0.22));
-    const r = 0.85 * (1 - charMask) + 0.09 * charMask;
-    const g = 0.78 * (1 - charMask) + 0.07 * charMask;
-    const b = 0.7 * (1 - charMask) + 0.06 * charMask;
+    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.14) / 0.24));
+    const r = 0.24 * (1 - charMask) + 0.035 * charMask;
+    const g = 0.18 * (1 - charMask) + 0.025 * charMask;
+    const b = 0.13 * (1 - charMask) + 0.02 * charMask;
     logColors[i * 3] = r;
     logColors[i * 3 + 1] = g;
     logColors[i * 3 + 2] = b;
@@ -243,18 +242,23 @@ export function buildBonfire(
   logPbr.material.emissive = new Color('#ff5a14');
   logPbr.material.emissiveIntensity = 0.0;
 
-  const logCount = 6;
+  const logCount = 8;
   const logsMesh = new InstancedMesh(logGeo, logPbr.material, logCount);
   logsMesh.castShadow = true;
   logsMesh.receiveShadow = true;
   const q = new Quaternion();
   for (let i = 0; i < logCount; i++) {
-    const ang = (i / logCount) * Math.PI * 2 + (i % 2) * 0.15;
-    const tilt = 0.18 + (i % 2) * 0.09;
+    const ang = (i / logCount) * Math.PI * 2 + (i % 2) * 0.18;
+    const isTepee = i >= 4;
+    const tilt = isTepee ? 0.52 + (i % 2) * 0.14 : 0.2 + (i % 2) * 0.08;
     q.setFromEuler(dummy.rotation.set(0, ang, tilt));
-    dummy.position.set(Math.cos(ang) * 0.1, 0.16 + (i % 2) * 0.045, Math.sin(ang) * 0.1);
+    dummy.position.set(
+      Math.cos(ang) * (isTepee ? 0.18 : 0.1),
+      isTepee ? 0.28 : 0.16 + (i % 2) * 0.04,
+      Math.sin(ang) * (isTepee ? 0.18 : 0.1)
+    );
     dummy.quaternion.copy(q);
-    dummy.scale.set(0.92 + (i % 3) * 0.08, 1, 1);
+    dummy.scale.set(isTepee ? 0.86 : 0.94 + (i % 3) * 0.08, 1, 1);
     dummy.updateMatrix();
     logsMesh.setMatrixAt(i, dummy.matrix);
   }
@@ -304,9 +308,9 @@ export function buildBonfire(
         p.z *= (1.0 - life * 0.55);
         p.x += sway;
         p.z += cos(uTime * 4.1 + aSeed * 2.0 + life * 3.5) * 0.08 * life;
-        p.y = 0.14 + life * (0.35 + 0.65 * uIntensity);
+        p.y = 0.16 + life * (0.48 + 0.92 * uIntensity);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        float size = mix(118.0, 42.0, life) * (0.45 + 0.55 * uIntensity);
+        float size = mix(132.0, 48.0, life) * (0.48 + 0.52 * uIntensity);
         gl_PointSize = min(220.0, size * (6.2 / max(1.0, -mv.z)));
         gl_Position = projectionMatrix * mv;
       }
@@ -329,14 +333,14 @@ export function buildBonfire(
         float d = length(uv) * 2.0;
         float n = noise(uv * 5.0 + vec2(vSeed, uTime * 3.2));
         float shape = smoothstep(1.0, 0.18, d + (n - 0.5) * 0.42);
-        // Softer additive energy + warmer amber stops keep distinct flame tongues (no white blowout)
-        float env = smoothstep(0.0, 0.2, vLife) * smoothstep(1.0, 0.24, vLife);
-        float alpha = shape * env * uIntensity * 0.26;
-        vec3 core = vec3(1.18, 0.70, 0.22);
-        vec3 mid = vec3(1.06, 0.32, 0.05);
-        vec3 tip = vec3(0.55, 0.08, 0.01);
-        vec3 col = mix(core, mid, smoothstep(0.08, 0.50, vLife));
-        col = mix(col, tip, smoothstep(0.46, 0.96, vLife));
+        // Rich layered golden-white core -> bright orange -> crimson licking tips (matches ref_00s & ref_26s)
+        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife);
+        float alpha = shape * env * uIntensity * 0.34;
+        vec3 core = vec3(1.55, 1.05, 0.44);
+        vec3 mid = vec3(1.28, 0.42, 0.06);
+        vec3 tip = vec3(0.68, 0.10, 0.01);
+        vec3 col = mix(core, mid, smoothstep(0.08, 0.46, vLife));
+        col = mix(col, tip, smoothstep(0.44, 0.96, vLife));
         gl_FragColor = vec4(col * alpha, alpha);
       }
     `,
@@ -417,7 +421,7 @@ export function buildBonfire(
       void main() {
         vLife = aLife;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = min(140.0, mix(26.0, 128.0, aLife) * (8.5 / max(1.0, -mv.z)));
+        gl_PointSize = clamp(mix(34.0, 146.0, aLife) * (8.5 / max(1.0, -mv.z)), 18.0, 148.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -427,8 +431,12 @@ export function buildBonfire(
       varying float vLife;
       void main() {
         vec4 tex = texture2D(uMap, gl_PointCoord);
-        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.25, vLife);
-        gl_FragColor = vec4(vec3(0.11, 0.10, 0.12), tex.a * env * 0.16 * uIntensity);
+        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.22, vLife);
+        // Dual-lit smoke plume: warm amber belly lit by fire underneath -> cool moonlit slate above!
+        vec3 warmUnder = vec3(0.42, 0.22, 0.11);
+        vec3 coolMoon = vec3(0.24, 0.31, 0.42);
+        vec3 col = mix(warmUnder, coolMoon, smoothstep(0.08, 0.52, vLife));
+        gl_FragColor = vec4(col, tex.a * env * 0.26 * uIntensity);
       }
     `,
   });
@@ -484,11 +492,11 @@ export function buildBonfire(
     sparkMat.uniforms.uIntensity!.value = clamped;
     smokeMat.uniforms.uIntensity!.value = clamped;
 
-    logPbr.material.emissiveIntensity = 0.25 + flicker * 0.65;
-    glowMat.opacity = Math.min(0.45, flicker * 0.34);
+    logPbr.material.emissiveIntensity = 0.02 + flicker * 0.04;
+    glowMat.opacity = Math.min(0.45, flicker * 0.36);
 
     // Animate ONLY intensity & subtle warm color shift (fixed position prevents shadow-edge crawl!)
-    fireLight.intensity = flicker * 7.8;
+    fireLight.intensity = flicker * 7.6;
     const warmShift = (flicker - 0.72) * 0.14;
     fireLight.color.setRGB(
       1.0,
