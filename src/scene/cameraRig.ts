@@ -27,7 +27,7 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.54, fov: 34 }, // Intimate Maker's Desk macro linger
   { t: 0.64, fov: 34 },
   { t: 0.72, fov: 38 }, // Hearth Lounge linger
-  { t: 0.81, fov: 46 }, // Gallery Wall glance inside late Act 4
+  { t: 0.81, fov: 52 }, // Gallery Wall glance inside late Act 4 (room for 4 mitered frames + rail)
   { t: 0.86, fov: 48 },
   { t: 1.0, fov: 60 }, // Wide Milky Way sky reveal
 ];

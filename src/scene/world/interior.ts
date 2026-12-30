@@ -922,8 +922,8 @@ export function buildInterior(
   const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 8), ironMat);
   chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
   group.add(chandRod);
-  // Gentle non-shadow-casting accent light for chandelier & live furniture (Cycles lightMap owns room GI)
-  const chandLight = new PointLight(0xffb46c, 1.05, 11.5, 1.6);
+  // Lightweight non-shadow specular catch for chandelier & live furniture (Cycles GI lightMap owns room bounce)
+  const chandLight = new PointLight(0xffb46c, 0.58, 11.0, 1.6);
   chandLight.position.set(chandAnchor.x, chandAnchor.y - 0.1, chandAnchor.z);
   chandLight.castShadow = false;
   group.add(chandLight);
@@ -1381,12 +1381,7 @@ export function buildInterior(
     });
   }
 
-  // Neutral-warm subtle gallery wash (no harsh orange sepia wash over white UI screens!)
-  const craftLightL = new PointLight(0xfff0dc, 1.35, 6.2, 1.7);
-  craftLightL.position.set(-1.44, 2.72, -3.15);
-  const craftLightR = new PointLight(0xfff0dc, 1.35, 6.2, 1.7);
-  craftLightR.position.set(1.44, 2.72, -3.15);
-  group.add(craftLightL, craftLightR);
+  // 03 Craft Wall lighting is fully baked in Cycles (4x 2900K picture lights + credenza lamp)
 
   // Foreground Weathered Timber Studio Credenza / Bench centered beneath Craft Wall frames ([0, 0, -3.52])
   const credenza = new Group();
@@ -1448,22 +1443,14 @@ export function buildInterior(
   credLamp.add(cLampBase, cLampStem, cLampShade);
   credenza.add(credLamp);
 
-  const credenzaBounceLight = new PointLight(0xffa452, 1.05, 3.4, 1.7);
+  const credenzaBounceLight = new PointLight(0xffa452, 0.62, 3.2, 1.7);
   credenzaBounceLight.position.set(1.62, credH + 0.3, 0.28);
   credenzaBounceLight.castShadow = false;
-  const credenzaLeftFill = new PointLight(0xffb878, 0.45, 2.8, 1.7);
-  credenzaLeftFill.position.set(-1.42, credH + 0.35, 0.28);
-  credenzaLeftFill.castShadow = false;
-  credenza.add(credenzaBounceLight, credenzaLeftFill);
+  credenza.add(credenzaBounceLight);
 
   group.add(credenza);
 
   // ── 6. Zone B: Study Desk (lighting baked in Cycles), Soft Steam Wisps, Curtains, Skills Corkboard & Dust Motes ──
-  // Soft warm wall bounce behind desk so left East wall, Skills Corkboard & radio catch practical light
-  const deskWallBounce = new PointLight(0xffaa52, 0.95, 3.2, 1.5);
-  deskWallBounce.position.set(3.88, 1.32, -0.15);
-  deskWallBounce.castShadow = false;
-  group.add(deskWallBounce);
 
   // Pleated dark-linen fabric curtains flanking East desk window (keeps night pines crisp in center)
   const curtainMat = new MeshStandardMaterial({
@@ -2122,19 +2109,7 @@ export function buildInterior(
   candleFlamesGroup.visible = false;
   group.add(candleFlamesGroup);
 
-  // ── 8. Zone D: Gallery Wall Sconce Lights (South-West z = +3.78) ─────────
-  const galLightL = new PointLight(0xff9a46, 1.85, 5.6, 1.7);
-  galLightL.position.set(-2.92, 2.55, 3.22);
-  const galLightR = new PointLight(0xff9a46, 1.85, 5.6, 1.7);
-  galLightR.position.set(-0.48, 2.55, 3.22);
-  const galWash = new PointLight(0xff9240, 0.95, 5.2, 1.8);
-  galWash.position.set(-1.7, 1.45, 3.05);
-  group.add(galLightL, galLightR, galWash);
-
-  // Subtle ambient fill (Cycles lightMap carries primary multi-bounce room GI)
-  const bounceLight = new PointLight(0xe8a462, 0.22, 13, 1.5);
-  bounceLight.position.set(0.3, 2.65, 0.2);
-  group.add(bounceLight);
+  // ── 8. Zone D: Gallery Wall lighting (baked into Cycles GI via 4x 2850K picture lights) ─
 
   // Baked radial-gradient contact shadows for Lite tier (no shadow maps)
   const csCanvas = document.createElement('canvas');
@@ -2228,18 +2203,17 @@ export function buildInterior(
       chandelierGlb,
       radioGlb,
       heroPhonoGlb,
-      heroFrameGlb,
       rugDiffTex,
       rugNorTex,
       rugArmTex,
     ] = await Promise.all([
       loadProp('./models/hero_desk.glb', loader),
       loader
-        .loadAsync('./models/room_shell_uv1.glb?v=2')
-        .catch(() => new Promise((r) => setTimeout(r, 350)).then(() => loader.loadAsync('./models/room_shell_uv1.glb?v=2')))
+        .loadAsync('./models/cabin_interior_uv1.glb')
+        .catch(() => new Promise((r) => setTimeout(r, 350)).then(() => loader.loadAsync('./models/cabin_interior_uv1.glb')))
         .then((g) => g.scene)
         .catch(() => null),
-      loadTexAsync('./textures/baked_room_lightmap_2k.webp?v=2', true),
+      loadTexAsync('./textures/baked_cabin_int_2k.webp', true),
       loadProp('./models/industrial_wall_sconce.glb', loader),
       loadProp('./models/hero_lounge.glb', loader),
       loadProp('./models/vintage_cabinet_01.glb', loader),
@@ -2251,7 +2225,6 @@ export function buildInterior(
       loadProp('./models/Chandelier_01.glb', loader),
       loadProp('./models/vintage_radio_transceiver.glb', loader),
       loadProp('./models/hero_phonograph.glb', loader),
-      loadProp('./models/hero_frame.glb', loader),
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
       loadTexAsync('./textures/hearth_rug/nor_gl.webp', false),
       loadTexAsync('./textures/hearth_rug/arm.webp', false),
@@ -2302,7 +2275,7 @@ export function buildInterior(
         // Clear aoMap so arm.webp never samples BakeUV (uv1) instead of tiled uv0; Cycles GI carries occlusion!
         m.aoMap = null;
         m.lightMap = roomLightMap;
-        m.lightMapIntensity = 1.35;
+        m.lightMapIntensity = 1.55;
         m.needsUpdate = true;
         disposableMaterials.push(m);
         return m;
@@ -2373,15 +2346,11 @@ export function buildInterior(
       deskWrap.position.set(deskCenterX, 0, deskCenterZ);
       deskWrap.rotation.y = -Math.PI / 2;
       group.add(deskWrap);
-      // Warm amber practical glow from twin green glass lampshades across the writing pad
-      const rolltopLampLight = new PointLight(0xffb868, 2.35, 3.8, 1.6);
+      // Subtle dynamic specular catch across the writing pad (Cycles GI owns desk pool & green bounce)
+      const rolltopLampLight = new PointLight(0xffb868, 0.55, 2.8, 1.6);
       rolltopLampLight.position.set(deskCenterX - 0.08, 1.06, deskCenterZ + 0.34);
       rolltopLampLight.castShadow = false;
       group.add(rolltopLampLight);
-      const rolltopGreenBounce = new PointLight(0x7be09a, 0.45, 2.0, 1.8);
-      rolltopGreenBounce.position.set(deskCenterX - 0.06, 1.24, deskCenterZ + 0.42);
-      rolltopGreenBounce.castShadow = false;
-      group.add(rolltopGreenBounce);
     } else {
       addBox(0.92, 0.78, 1.72, deskCenterX, 0.39, deskCenterZ, walnutMat, group, true);
       const studyChair = createWoodenStudyChair(walnutMat, darkTrimMat);
@@ -2554,7 +2523,7 @@ export function buildInterior(
       );
       dialBar.position.set(bCenter.x, bBox.min.y + bSize.y * 0.68, bBox.max.z + 0.002);
       radioWrap.add(dialBar);
-      const radioFaceLight = new PointLight(0xffb870, 0.35, 0.85, 1.6);
+      const radioFaceLight = new PointLight(0xffb870, 0.28, 0.85, 1.6);
       radioFaceLight.position.set(bCenter.x, bBox.min.y + bSize.y * 0.6, bBox.max.z + 0.16);
       radioFaceLight.castShadow = false;
       radioWrap.add(radioFaceLight);
@@ -2567,13 +2536,11 @@ export function buildInterior(
     group.add(radioWrap);
     await yieldFrame();
 
-    // Wall sconces (2x Craft Wall North, 2x Gallery Wall South-West)
+    // Wall sconces (2x Craft Wall North only — South Gallery uses 4 focused museum picture-light bars)
     if (sconceGlb) {
       const sconceSpots: Array<[number, number, number, number]> = [
         [-1.44, 2.66, -3.76, 0],
         [1.44, 2.66, -3.76, 0],
-        [-2.92, 2.64, 3.74, Math.PI],
-        [-0.48, 2.64, 3.74, Math.PI],
       ];
       for (const [sx, sy, sz, ry] of sconceSpots) {
         const wrap = new Group();
@@ -2595,9 +2562,6 @@ export function buildInterior(
       wrap.position.set(-3.66, mantelTopY - 0.004, -1.04);
       wrap.rotation.y = Math.PI / 2 + 0.14;
       group.add(wrap);
-      const mantelGlow = new PointLight(0xffb454, 0.95, 2.4, 1.9);
-      mantelGlow.position.set(-3.52, mantelTopY + 0.26, -1.04);
-      group.add(mantelGlow);
     }
 
     // Small framed accent painting resting cleanly on the timber mantelpiece
@@ -2691,7 +2655,7 @@ export function buildInterior(
       wrap.position.set(-2.45, 0.012, 1.24);
       wrap.rotation.y = 2.38;
       group.add(wrap);
-      const loungeLampLight = new PointLight(0xffae58, 1.25, 3.6, 1.7);
+      const loungeLampLight = new PointLight(0xffae58, 0.42, 3.0, 1.7);
       loungeLampLight.position.set(-2.65, 1.28, 1.56);
       loungeLampLight.castShadow = false;
       group.add(loungeLampLight);
@@ -2735,24 +2699,83 @@ export function buildInterior(
       setHover: (h) => phonograph.setHover(h),
     });
 
-    // Warm pinboard/phonograph glow light so corkboard schematics & brass horn remain warmly lit
-    const pinLight = new PointLight(0xffaa52, 1.45, 4.4, 1.7);
-    pinLight.castShadow = false;
-    pinLight.position.set(-3.92, cabinetTopY + 0.42, 1.62);
-    group.add(pinLight);
-
     if (oilLampGlb) {
       const wrap = new Group();
       fitToHeight(oilLampGlb, 0.3, false);
       wrap.add(oilLampGlb);
       wrap.position.set(-3.66, mantelTopY - 0.004, 0.14);
-      const oilLight = new PointLight(0xffa448, 0.95, 2.8, 1.8);
-      oilLight.position.set(0.08, 0.22, 0);
-      wrap.add(oilLight);
       group.add(wrap);
     }
 
-    // ── Gallery Wall (South-West z = +3.78) ───────────────────────────────
+    // ── Gallery Wall: Crisp Mitered Museum Frames + 4 Focused Picture Lights (South-West z = +3.78) ──
+    const galWalnutMat = new MeshStandardMaterial({
+      color: '#3c291d',
+      emissive: new Color('#24150c'),
+      emissiveIntensity: 0.16,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const galPasseMat = new MeshStandardMaterial({
+      color: '#e8dfd1',
+      emissive: new Color('#dfd1ba'),
+      emissiveIntensity: 0.24,
+      roughness: 0.92,
+      metalness: 0.0,
+    });
+    disposableMaterials.push(galWalnutMat, galPasseMat);
+
+    const buildMiteredBarGeo = (
+      outerSpan: number,
+      barWidth: number,
+      depth: number,
+      bevel = 0.002
+    ): ExtrudeGeometry => {
+      const halfOut = outerSpan * 0.5;
+      const halfIn = halfOut - barWidth;
+      const s = new Shape();
+      s.moveTo(-halfOut, barWidth * 0.5);
+      s.lineTo(halfOut, barWidth * 0.5);
+      s.lineTo(halfIn, -barWidth * 0.5);
+      s.lineTo(-halfIn, -barWidth * 0.5);
+      s.closePath();
+      const geo = new ExtrudeGeometry(s, {
+        depth,
+        bevelEnabled: bevel > 0,
+        bevelThickness: bevel,
+        bevelSize: bevel,
+        bevelSegments: 2,
+      });
+      return geo;
+    };
+
+    const addMiteredRect = (
+      parent: Group,
+      outerW: number,
+      outerH: number,
+      barW: number,
+      depth: number,
+      zStart: number,
+      mat: MeshStandardMaterial,
+      bevel = 0.002
+    ) => {
+      const topGeo = buildMiteredBarGeo(outerW, barW, depth, bevel);
+      const top = new Mesh(topGeo, mat);
+      top.position.set(0, outerH * 0.5 - barW * 0.5, zStart);
+      const bot = new Mesh(topGeo, mat);
+      bot.rotation.z = Math.PI;
+      bot.position.set(0, -outerH * 0.5 + barW * 0.5, zStart);
+
+      const sideGeo = buildMiteredBarGeo(outerH, barW, depth, bevel);
+      const left = new Mesh(sideGeo, mat);
+      left.rotation.z = Math.PI * 0.5;
+      left.position.set(-outerW * 0.5 + barW * 0.5, 0, zStart);
+      const right = new Mesh(sideGeo, mat);
+      right.rotation.z = -Math.PI * 0.5;
+      right.position.set(outerW * 0.5 - barW * 0.5, 0, zStart);
+
+      parent.add(top, bot, left, right);
+    };
+
     const galleryLoads: Array<Promise<void>> = [];
     for (const item of GALLERY_ITEMS) {
       const frameWrap = new Group();
@@ -2763,44 +2786,77 @@ export function buildInterior(
       const artH = (item.portrait ? 0.78 : 0.6) * item.frameScale;
       const targetAspect = artW / artH;
 
-      // Carved bronze/gold ornate artist frame on 06 Gallery (Craft Wall stays clean matte studio!)
-      const hoverMat = new MeshStandardMaterial({
-        color: '#a37a45',
-        emissive: new Color('#ff9f43'),
-        emissiveIntensity: 0.04,
-        roughness: 0.36,
-        metalness: 0.85,
-      });
-      disposableMaterials.push(hoverMat);
-      if (heroFrameGlb) {
-        const fClone = heroFrameGlb.clone(true);
-        fClone.scale.set(artW + 0.14, artH + 0.14, 1.0);
-        fClone.position.z = 0.028;
-        fClone.traverse((c) => {
-          const m = c as Mesh;
-          if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-            if (m.material.normalMap && !hoverMat.normalMap) {
-              hoverMat.normalMap = m.material.normalMap;
-              hoverMat.normalScale.set(1.2, 1.2);
-            }
-            m.material = hoverMat;
-          }
-        });
-        frameWrap.add(fClone);
-        const backing = new Mesh(new BoxGeometry(artW + 0.08, artH + 0.08, 0.02), walnutMat);
-        backing.position.z = 0.01;
-        frameWrap.add(backing);
-      } else {
-        const galFrame = createBeveledPictureFrame(artW, artH, walnutMat, disposableMaterials, 0.04);
-        frameWrap.add(galFrame.group);
-      }
+      const passeMargin = 0.055;
+      const matW = artW + passeMargin * 2;
+      const matH = artH + passeMargin * 2;
+      const brassW = 0.01;
+      const brassOuterW = matW + brassW * 2;
+      const brassOuterH = matH + brassW * 2;
+      const walnutW = 0.034;
+      const walnutOuterW = brassOuterW + walnutW * 2;
+      const walnutOuterH = brassOuterH + walnutW * 2;
 
-      const picMat = new MeshStandardMaterial({ color: '#1b1d22', roughness: 0.55 });
+      // Backing board (z = 0.000 .. +0.014)
+      const backing = new Mesh(new BoxGeometry(walnutOuterW - 0.02, walnutOuterH - 0.02, 0.014), darkTrimMat);
+      backing.position.z = 0.007;
+      frameWrap.add(backing);
+
+      // Unfiltered photo plane recessed cleanly behind passe-partout matte (z = 0.021)
+      // Subtle faithful self-lit response matches overhead 2850K picture light (zero sepia/wash!)
+      const picMat = new MeshStandardMaterial({
+        color: '#383838',
+        emissive: new Color(0xffffff),
+        emissiveIntensity: 0.62,
+        roughness: 0.46,
+      });
       disposableMaterials.push(picMat);
       const pic = new Mesh(new PlaneGeometry(artW, artH), picMat);
-      // >= 0.014m above back panel to prevent Z-fighting
-      pic.position.z = 0.056;
+      pic.position.z = 0.021;
       frameWrap.add(pic);
+
+      // Archival cream passe-partout matte (4 non-overlapping BoxGeometry strips, z = 0.025 .. +0.029)
+      const passeThick = 0.004;
+      const passeZ = 0.027;
+      const pTop = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
+      pTop.position.set(0, artH * 0.5 + passeMargin * 0.5, passeZ);
+      const pBot = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
+      pBot.position.set(0, -(artH * 0.5 + passeMargin * 0.5), passeZ);
+      const pLeft = new Mesh(new BoxGeometry(passeMargin, artH, passeThick), galPasseMat);
+      pLeft.position.set(-(artW * 0.5 + passeMargin * 0.5), 0, passeZ);
+      const pRight = new Mesh(new BoxGeometry(passeMargin, artH, passeThick), galPasseMat);
+      pRight.position.set(artW * 0.5 + passeMargin * 0.5, 0, passeZ);
+      frameWrap.add(pTop, pBot, pLeft, pRight);
+
+      // Slim aged-brass inner fillet (z = 0.028 .. +0.042, highlights warmly on hover)
+      const hoverMat = new MeshStandardMaterial({
+        color: '#8d7142',
+        emissive: new Color('#b88948'),
+        emissiveIntensity: 0.14,
+        roughness: 0.42,
+        metalness: 0.72,
+      });
+      disposableMaterials.push(hoverMat);
+      addMiteredRect(frameWrap, brassOuterW, brassOuterH, brassW, 0.014, 0.028, hoverMat, 0.001);
+
+      // Matte dark walnut outer museum molding (4 true 45° mitered bars, depth 0.045 m)
+      addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.045, 0.002, galWalnutMat, 0.002);
+
+      // Slim aged-brass gallery picture-light bar mounted directly above each frame
+      const galPicLight = new Group();
+      galPicLight.position.set(0, walnutOuterH * 0.5 + 0.12, 0.14);
+      const barLen = item.portrait ? 0.34 : 0.46;
+      const gArmL = new Mesh(new BoxGeometry(0.016, 0.016, 0.14), hoverMat);
+      gArmL.position.set(-barLen * 0.3, 0, -0.06);
+      const gArmR = new Mesh(new BoxGeometry(0.016, 0.016, 0.14), hoverMat);
+      gArmR.position.set(barLen * 0.3, 0, -0.06);
+      const gBarTube = new Mesh(new CylinderGeometry(0.014, 0.014, barLen, 12), hoverMat);
+      gBarTube.rotation.z = Math.PI / 2;
+      gBarTube.position.set(0, 0, 0.01);
+      const gBulbStrip = new Mesh(new PlaneGeometry(barLen - 0.06, 0.012), pictureLightBulbMat);
+      gBulbStrip.rotation.x = Math.PI / 2;
+      gBulbStrip.position.set(0, -0.015, 0.01);
+      galPicLight.add(gArmL, gArmR, gBarTube, gBulbStrip);
+      frameWrap.add(galPicLight);
 
       galleryLoads.push(
         new Promise<void>((resolve) => {
@@ -2823,7 +2879,10 @@ export function buildInterior(
               }
               disposableTextures.push(t);
               picMat.map = t;
-              picMat.color.setHex(0xffffff);
+              picMat.emissiveMap = t;
+              picMat.color.setHex(0x383838);
+              picMat.emissive.setHex(0xffffff);
+              picMat.emissiveIntensity = 0.62;
               picMat.needsUpdate = true;
               resolve();
             },
@@ -2838,7 +2897,7 @@ export function buildInterior(
         mesh: pic,
         payload: { kind: 'gallery', item, label: item.title },
         setHover: (h) => {
-          hoverMat.emissiveIntensity = h ? 1.05 : 0.04;
+          hoverMat.emissiveIntensity = h ? 1.05 : 0.14;
         },
       });
     }
@@ -2957,7 +3016,7 @@ export function buildInterior(
     // Lightweight non-shadow-casting warm fire flicker on leather sofa/armchair & brass phonograph
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
-    hearthLight.intensity = (2.35 + mood.lanternIntensity * 0.25) * flicker * stokeBoost;
+    hearthLight.intensity = (2.05 + mood.lanternIntensity * 0.22) * flicker * stokeBoost;
     const hShift = (flicker - 0.72) * 0.08;
     hearthLight.color.setRGB(
       1.0,
@@ -2985,7 +3044,7 @@ export function buildInterior(
     }
     fbSparkPosAttr.needsUpdate = true;
     fbSparkLifeAttr.needsUpdate = true;
-    chandLight.intensity = 1.05 + Math.min(0.45, mood.lanternIntensity * 0.12);
+    chandLight.intensity = 0.58 + Math.min(0.2, mood.lanternIntensity * 0.06);
     // Real-time deskLampLight stays disabled (Cycles bake owns 04 Desk lighting & shadows)
 
     if (candleFlameMeshes.length > 0) {

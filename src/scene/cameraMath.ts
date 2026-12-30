@@ -167,14 +167,14 @@ const INTERIOR_SEGMENTS: readonly StopSegment[] = [
     look0: [-2.76, 1.04, -0.32],
     look1: [-2.78, 1.04, -0.32],
   },
-  // 06 Gallery Wall inside late Act 4
+  // 06 Gallery Wall inside late Act 4 — museum frames clear VI · GALLERY rail & push past lounge chair
   {
     t0: 0.8,
     t1: 0.86,
-    pos0: [-1.95, 1.71, 0.1],
-    pos1: [-1.72, 1.72, -0.18],
-    look0: [-1.7, 1.86, 3.78],
-    look1: [-1.72, 1.86, 3.78],
+    pos0: [-1.92, 1.84, -0.05],
+    pos1: [-1.86, 1.84, -0.16],
+    look0: [-2.06, 1.88, 3.78],
+    look1: [-2.1, 1.88, 3.78],
     ease: 'linear',
   },
 ];
