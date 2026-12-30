@@ -78,6 +78,8 @@ export interface ExperienceController {
   stokeFireplace: () => void;
   triggerWishMeteor: () => void;
   toggleZone: () => void;
+  ensureInteriorReady: () => Promise<void>;
+  ensureWatchtowerReady: () => Promise<void>;
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
   setPaused: (paused: boolean) => void;
@@ -256,17 +258,18 @@ export function createCabinExperience(
   let focusedWall: { wall: 'craft' | 'gallery'; index: number } | null = null;
   let focusBlendPose: CameraPose | null = null;
   let assetsBooted = false;
-  let stage2Started = false;
   let stage2DataLoaded = false;
   let stage2Ready = false;
   let stage2Warming = false;
-  let stage2WarmupQueued = false;
   let stage2CompileActive = false;
   let stage2Promise: Promise<void> | null = null;
+  let watchtowerReady = false;
+  let watchtowerPromise: Promise<void> | null = null;
+  let bgStreamStarted = false;
   const textureWarmupQueue: Array<{ isTexture?: boolean }> = [];
   const warmedTextures = new Set<object>();
 
-  const collectTexturesFrom = (root: Group) => {
+  const collectTexturesFrom = (root: Object3D) => {
     const pushTex = (tex: unknown) => {
       if (!tex || typeof tex !== 'object') return;
       const t = tex as { isTexture?: boolean };
@@ -337,41 +340,179 @@ export function createCabinExperience(
     }
   };
 
-  const finalizeStage2Warmup = async () => {
-    if (destroyed || stage2Ready || stage2Warming) return;
-    stage2Warming = true;
+  const markPerf = (name: string) => {
     try {
-      interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
-      // 1) Precompile strictly against matching HalfFloat MSAA target (when composer is active)
-      //    while exterior stays live -> zero doorway hitch and zero 1-frame flash.
-      await sceneRenderer.precompile(interiorGroup, scene, activeQualityConfig.useComposer, 'interior');
-      if (destroyed) return;
+      performance.mark(name);
+    } catch {
+      // Ignore missing Performance API in constrained contexts
+    }
+  };
 
-      // 2) Strictly AFTER precompile finishes: capture CubeCamera reflection probe (desktop High only)
-      //    and run 1-frame hidden warmUp draw in the same tick before showing interiorGroup.
+  let interiorFastTrack = false;
+  const uploadTexturesSliced = async (
+    root: Object3D,
+    perFrame: number,
+    onProgress?: (done: number, total: number) => void,
+    fastWhenUrgent = false
+  ) => {
+    const startIdx = textureWarmupQueue.length;
+    collectTexturesFrom(root);
+    const slice = textureWarmupQueue.splice(startIdx);
+    const total = Math.max(1, slice.length);
+    let done = 0;
+    while (slice.length > 0) {
       await yieldRaf();
       if (destroyed) return;
-      stage2CompileActive = true;
-      exteriorGroup.visible = false;
-      interiorGroup.visible = true;
-      sceneRenderer.setZone('interior', false);
-      sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-      if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
-        interior.captureReflectionProbe(renderer, scene);
+      const batch = fastWhenUrgent && interiorFastTrack ? Math.max(perFrame, 6) : perFrame;
+      for (let i = 0; i < batch && slice.length > 0; i++) {
+        const tex = slice.shift();
+        if (tex) renderer.initTexture(tex as never);
+        done += 1;
       }
-      freezeStaticMatrices(interiorGroup);
-      warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(128, 128));
-      stage2Ready = true;
-    } finally {
-      stage2CompileActive = false;
-      exteriorGroup.visible = currentZone === 'exterior';
-      interiorGroup.visible = currentZone === 'interior';
-      sceneRenderer.setZone(currentZone, false);
-      sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-      stage2Warming = false;
+      onProgress?.(done, total);
     }
-    // On desktop idle, prefetch Dawn/Dusk HDRIs after 3.5s. On mobile, load lazily only on tap
-    // to prevent a 2.5s PMREM bake stall right after stepping inside the cabin!
+  };
+
+  // ── Priority 2A: Silent Background Cabin Interior Streaming & Idle Layer-31 Warm-Up ──
+  const ensureInteriorReady = (urgent = false): Promise<void> => {
+    if (stage2Ready || destroyed) return Promise.resolve();
+    if (urgent) interiorFastTrack = true;
+    if (stage2Promise) return stage2Promise;
+    stage2Warming = true;
+    stage2Promise = (async () => {
+      try {
+        await interior.startBackgroundLoad();
+        if (destroyed) return;
+        interior.setQuality(qualityController.getConfig());
+        interior.update(elapsed, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
+        stage2DataLoaded = true;
+
+        // Idle slice: 1 texture initTexture per rAF while 01 Approach renders smoothly
+        // (accelerates to 6/frame behind #cut-veil if user clicks WORK/DESK/STEP INSIDE early!)
+        await uploadTexturesSliced(interiorGroup, 1, undefined, true);
+        if (destroyed) return;
+
+        // Idle slice: 1 material compile per rAF using exact v52 layer-31 light masking!
+        // Toggle visibility ONLY synchronously inside each compile slice so tickerFn never flashes both zones.
+        let savedExtVis = exteriorGroup.visible;
+        let savedIntVis = interiorGroup.visible;
+        const enterIntCompile = () => {
+          savedExtVis = exteriorGroup.visible;
+          savedIntVis = interiorGroup.visible;
+          exteriorGroup.visible = false;
+          interiorGroup.visible = true;
+        };
+        const exitIntCompile = () => {
+          exteriorGroup.visible = savedExtVis;
+          interiorGroup.visible = savedIntVis;
+        };
+        await sceneRenderer.precompile(
+          interiorGroup,
+          scene,
+          activeQualityConfig.useComposer,
+          'interior',
+          undefined,
+          { sliceSize: 1, beforeSlice: enterIntCompile, afterSlice: exitIntCompile }
+        );
+        if (destroyed) return;
+
+        // Desktop High only: capture static 256x256 CubeCamera probe strictly after precompile finishes
+        await yieldRaf();
+        if (destroyed) return;
+        const prevExt = exteriorGroup.visible;
+        const prevInt = interiorGroup.visible;
+        const prevZone = currentZone;
+        try {
+          stage2CompileActive = true;
+          exteriorGroup.visible = false;
+          interiorGroup.visible = true;
+          sceneRenderer.setZone('interior', false);
+          sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+          if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
+            interior.captureReflectionProbe(renderer, scene);
+          }
+          freezeStaticMatrices(interiorGroup);
+          warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(64, 64));
+        } finally {
+          stage2CompileActive = false;
+          exteriorGroup.visible = prevExt;
+          interiorGroup.visible = prevInt;
+          sceneRenderer.setZone(prevZone, false);
+          sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+        }
+        stage2Ready = true;
+        markPerf('cabin:stage2a-ready');
+      } finally {
+        stage2Warming = false;
+      }
+    })();
+    return stage2Promise;
+  };
+
+  // ── Priority 2B: Silent Background Watchtower Finale Streaming & Idle Layer-31 Warm-Up ──
+  const ensureWatchtowerReady = (): Promise<void> => {
+    if (watchtowerReady || destroyed) return Promise.resolve();
+    if (watchtowerPromise) return watchtowerPromise;
+    watchtowerPromise = (async () => {
+      await watchtower.startBackgroundLoad();
+      if (destroyed) return;
+      watchtower.group.visible = false;
+
+      // Idle slice: 1 texture initTexture per rAF
+      await uploadTexturesSliced(watchtower.group, 1);
+      if (destroyed) return;
+
+      // Compile watchtower strictly with exterior clearing light count (NUM_POINT_LIGHTS = 2)
+      let savedExtVis = exteriorGroup.visible;
+      let savedIntVis = interiorGroup.visible;
+      let savedWtVis = watchtower.group.visible;
+      const enterWtCompile = () => {
+        savedExtVis = exteriorGroup.visible;
+        savedIntVis = interiorGroup.visible;
+        savedWtVis = watchtower.group.visible;
+        exteriorGroup.visible = true;
+        interiorGroup.visible = false;
+        watchtower.group.visible = true;
+        watchtower.setLightsActive(false);
+        cabin.setLanternLightActive(true);
+        bonfire.setLightActive(true);
+      };
+      const exitWtCompile = () => {
+        exteriorGroup.visible = savedExtVis;
+        interiorGroup.visible = savedIntVis;
+        watchtower.group.visible = savedWtVis;
+        const nearWatchtower = !exploreController.isExploring() && currentProgress >= 0.885;
+        watchtower.setLightsActive(currentZone === 'exterior' && nearWatchtower);
+        cabin.setLanternLightActive(currentZone === 'exterior' && !nearWatchtower);
+        bonfire.setLightActive(currentZone === 'exterior' && !nearWatchtower);
+      };
+      await sceneRenderer.precompile(
+        watchtower.group,
+        scene,
+        activeQualityConfig.useComposer,
+        'exterior',
+        undefined,
+        { sliceSize: 1, beforeSlice: enterWtCompile, afterSlice: exitWtCompile }
+      );
+      if (destroyed) return;
+
+      freezeStaticMatrices(watchtower.group);
+      watchtower.group.visible = true;
+      watchtowerReady = true;
+      markPerf('cabin:stage2b-ready');
+    })();
+    return watchtowerPromise;
+  };
+
+  const streamRemainingZones = async () => {
+    if (bgStreamStarted || destroyed) return;
+    bgStreamStarted = true;
+    await ensureInteriorReady();
+    if (destroyed) return;
+    await yieldRaf();
+    if (destroyed) return;
+    await ensureWatchtowerReady();
+    if (destroyed) return;
     if (!isCoarseTouch) {
       hdriTimerId = window.setTimeout(() => {
         if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
@@ -380,36 +521,11 @@ export function createCabinExperience(
   };
 
   const scheduleStage2Warmup = () => {
-    if (destroyed || stage2Ready || stage2Warming || stage2WarmupQueued || !stage2Promise) return;
-    if (stage2DataLoaded) {
-      if (textureWarmupQueue.length === 0) {
-        stage2WarmupQueued = true;
-        void finalizeStage2Warmup();
-      }
-      return;
-    }
-    stage2WarmupQueued = true;
-    void stage2Promise.then(() => {
-      stage2WarmupQueued = false;
-      if (!destroyed && textureWarmupQueue.length === 0) {
-        void finalizeStage2Warmup();
-      }
-    });
+    if (!stage2Ready) void ensureInteriorReady();
   };
 
   const kickOffStage2Background = () => {
-    if (stage2Started || destroyed) return;
-    stage2Started = true;
-    stage2Promise = interior.startBackgroundLoad().then(() => {
-      if (destroyed) return;
-      interior.setQuality(qualityController.getConfig());
-      collectTexturesFrom(interiorGroup);
-      stage2DataLoaded = true;
-      if (textureWarmupQueue.length === 0) {
-        scheduleStage2Warmup();
-      }
-      // Warmup queue trickles smoothly inside tickerFn (1 tex every 2 frames, or 1/frame near doorway!)
-    });
+    if (!stage2Ready) void ensureInteriorReady();
   };
 
   // Night (3) is the default starting mood; Dawn (1) and Dusk (2) remain switchable anytime.
@@ -499,21 +615,40 @@ export function createCabinExperience(
     cb.onZoneChange?.(zone);
   };
 
+  const fadeWaitFor = async (guard: () => Promise<void>) => {
+    if (zoneFadeActive) return;
+    zoneFadeActive = true;
+    if (cutVeil) {
+      cutVeil.style.transition = 'opacity 120ms ease';
+      cutVeil.style.opacity = '0.96';
+    }
+    await new Promise<void>((r) => window.setTimeout(r, 120));
+    try {
+      await guard();
+    } finally {
+      if (cutVeil) {
+        cutVeil.style.opacity = '0';
+        await new Promise<void>((r) => window.setTimeout(r, 120));
+        cutVeil.style.transition = '';
+      }
+      zoneFadeActive = false;
+    }
+  };
+
   const toggleZone = () => {
     if (exploreController.isExploring()) {
       const nextZone: ExploreZone = currentZone === 'exterior' ? 'interior' : 'exterior';
       if (zoneFadeActive) return;
       zoneFadeActive = true;
       const runSwap = async () => {
-        if (nextZone === 'interior' && !stage2Ready) {
-          kickOffStage2Background();
-          scheduleStage2Warmup();
-        }
         if (cutVeil) {
           cutVeil.style.transition = 'opacity 125ms ease';
           cutVeil.style.opacity = '0.96';
         }
         await new Promise<void>((r) => window.setTimeout(r, 125));
+        if (nextZone === 'interior' && !stage2Ready) {
+          await ensureInteriorReady(true);
+        }
         if (destroyed) return;
         applyZone(nextZone, true);
         if (cutVeil) {
@@ -888,13 +1023,16 @@ export function createCabinExperience(
       const desiredZone: ExploreZone = rawWantInterior ? 'interior' : 'exterior';
       const holdingAtDoorway = desiredZone === 'interior' && !stage2Ready;
       if (holdingAtDoorway) {
-        scheduleStage2Warmup();
+        void ensureInteriorReady();
         if (currentZone !== 'exterior') {
           applyZone('exterior', false);
         }
         pose = sampleRailPose(WINDOW_SWAP_T - 0.002, aspect);
       } else if (desiredZone !== currentZone) {
         applyZone(desiredZone, false);
+      }
+      if (currentProgress >= 0.84 && !watchtowerReady) {
+        void ensureWatchtowerReady();
       }
 
       // Detect editorial direct cuts and fire a crisp ~120ms subtle fade pulse
@@ -1164,49 +1302,37 @@ export function createCabinExperience(
   const blendVeil = document.getElementById('blend-veil');
   const cutVeil = document.getElementById('cut-veil');
 
-  // ── Budgeted Time-Sliced Warm-Up Queue (exterior + interior + watchtower pre-warmed BEFORE #preloader hides) ──
-  const warmupSceneTimeSliced = async () => {
-    const mark = (name: string) => {
-      try { performance.mark(name); } catch {}
-    };
-    mark('v52:warmup-start');
-
-    // 1) Keep heavy render() loop stopped; upload ALL unique textures from exterior + sky + interior (max 2 / rAF)
-    exteriorGroup.visible = true;
-    interiorGroup.visible = true;
-    interior.update(0, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
-    collectTexturesFrom(exteriorGroup);
-    collectTexturesFrom(atmosphere.skyGroup);
-    collectTexturesFrom(interiorGroup);
-    const totalTex = Math.max(1, textureWarmupQueue.length);
-    let doneTex = 0;
-    while (textureWarmupQueue.length > 0) {
-      await yieldRaf();
-      if (destroyed) return;
-      for (let i = 0; i < 2 && textureWarmupQueue.length > 0; i++) {
-        const tex = textureWarmupQueue.shift();
-        if (tex) renderer.initTexture(tex as never);
-        doneTex += 1;
-      }
-      onLoadProgress(56 + Math.round((doneTex / totalTex) * 20), 'WARMING TEXTURES');
-    }
-    if (destroyed) return;
-    mark('v52:tex-done');
-
-    // 2) Compile EXTERIOR in isolation so NUM_POINT_LIGHTS matches runtime EXACTLY (2 lights, zero recompile on 06->07!)
+  // ── STAGE 1 Blocking Boot (01 Approach + 02 Porch ONLY; interior & watchtower stream in background!) ──
+  const warmupStage1TimeSliced = async () => {
+    markPerf('v53:stage1-warmup-start');
     interiorGroup.visible = false;
+    watchtower.group.visible = false;
     exteriorGroup.visible = true;
     watchtower.setLightsActive(false);
     cabin.setLanternLightActive(true);
     bonfire.setLightActive(true);
     sceneRenderer.setZone('exterior', false);
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+
+    // 3 textures/rAF behind pure-compositor preloader lantern (Stage 2 background stays strictly 1/rAF)
+    await uploadTexturesSliced(exteriorGroup, 3, (d, tot) =>
+      onLoadProgress(52 + Math.round((d / tot) * 20), 'WARMING EXTERIOR')
+    );
+    if (destroyed) return;
+    await uploadTexturesSliced(atmosphere.skyGroup, 3, (d, tot) =>
+      onLoadProgress(72 + Math.round((d / tot) * 4), 'WARMING SKY')
+    );
+    if (destroyed) return;
+    markPerf('v53:stage1-tex-done');
+
+    // 1 unique material compile per rAF with exact v52 layer-31 light masking (NUM_POINT_LIGHTS = 2)
     await sceneRenderer.precompile(
       exteriorGroup,
       scene,
       activeQualityConfig.useComposer,
       'exterior',
-      (d, tot) => onLoadProgress(76 + Math.round((d / Math.max(1, tot)) * 8), 'COMPILING EXTERIOR')
+      (d, tot) => onLoadProgress(76 + Math.round((d / Math.max(1, tot)) * 16), 'COMPILING EXTERIOR'),
+      { sliceSize: 1 }
     );
     if (destroyed) return;
     await sceneRenderer.precompile(
@@ -1214,52 +1340,12 @@ export function createCabinExperience(
       scene,
       activeQualityConfig.useComposer,
       'exterior',
-      (d, tot) => onLoadProgress(84 + Math.round((d / Math.max(1, tot)) * 3), 'COMPILING SKY')
+      (d, tot) => onLoadProgress(92 + Math.round((d / Math.max(1, tot)) * 5), 'COMPILING SKY'),
+      { sliceSize: 1 }
     );
     if (destroyed) return;
-    mark('v52:ext-compile-done');
+    markPerf('v53:stage1-compile-done');
 
-    // 3) Compile INTERIOR in isolation so NUM_POINT_LIGHTS matches runtime EXACTLY (3 lights, zero recompile on 02->03!)
-    exteriorGroup.visible = false;
-    interiorGroup.visible = true;
-    watchtower.setLightsActive(false);
-    cabin.setLanternLightActive(false);
-    bonfire.setLightActive(false);
-    sceneRenderer.setZone('interior', false);
-    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    await sceneRenderer.precompile(
-      interiorGroup,
-      scene,
-      activeQualityConfig.useComposer,
-      'interior',
-      (d, tot) => onLoadProgress(87 + Math.round((d / Math.max(1, tot)) * 8), 'COMPILING INTERIOR')
-    );
-    if (destroyed) return;
-    mark('v52:int-compile-done');
-
-    // 4) Capture interior CubeCamera probe (desktop High only) strictly AFTER precompile finishes
-    await yieldRaf();
-    if (destroyed) return;
-    if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
-      interior.captureReflectionProbe(renderer, scene);
-    }
-    mark('v52:probe-done');
-
-    // 5) Warm interior offscreen once (with exterior hidden) so 02->03 never renders un-uploaded VBOs/textures
-    freezeStaticMatrices(interiorGroup);
-    await yieldRaf();
-    if (destroyed) return;
-    warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(64, 64));
-    mark('v52:int-warmup-done');
-
-    // 6) Restore exterior-only state before dismissing #preloader (never render both zones in one frame!)
-    interiorGroup.visible = false;
-    exteriorGroup.visible = true;
-    watchtower.setLightsActive(false);
-    cabin.setLanternLightActive(true);
-    bonfire.setLightActive(true);
-    sceneRenderer.setZone('exterior', false);
-    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
     freezeStaticMatrices(exteriorGroup);
@@ -1267,48 +1353,36 @@ export function createCabinExperience(
     await yieldRaf();
     if (destroyed) return;
     warmUp(exteriorGroup, () => sceneRenderer.renderOffscreen(64, 64));
-    mark('v52:ext-warmup-done');
-
-    stage2Started = true;
-    stage2DataLoaded = true;
-    stage2Ready = true;
-    stage2Warming = false;
-    stage2WarmupQueued = false;
-    if (!isCoarseTouch) {
-      hdriTimerId = window.setTimeout(() => {
-        if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
-      }, 3500);
-    }
+    markPerf('v53:stage1-warmup-done');
   };
 
-  // ── Preloader Asset Boot (zero heavy 3D render() loop until warmupSceneTimeSliced finishes) ──
   const bootstrapAssets = async () => {
-    onLoadProgress(18, 'NIGHT HDRI');
+    onLoadProgress(16, 'NIGHT HDRI');
     await sceneRenderer.loadEnvironmentHDRIs(activeMoodId);
     if (destroyed) return;
+    markPerf('v53:stage1-hdri-done');
+    await yieldRaf();
+    if (destroyed) return;
 
-    onLoadProgress(34, 'EXTERIOR & CABIN');
+    onLoadProgress(32, 'EXTERIOR & CABIN');
     const loads: Array<Promise<unknown>> = [
       terrain.ready,
       cabin.ready,
       bonfire.ready,
       forest.ready,
-      watchtower.ready,
       atmosphere.ready,
-      interior.ready,
+      interior.ready, // shared PBR cache only — zero interior GLB downloads in Stage 1
     ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
     }
     await Promise.all(loads);
     if (destroyed) return;
-
-    onLoadProgress(48, 'INTERIOR PROPS');
-    await interior.startBackgroundLoad();
+    markPerf('v53:stage1-loads-done');
+    await yieldRaf();
     if (destroyed) return;
 
     applyQualityToWorld(qualityController.getConfig());
-    interior.setQuality(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
@@ -1324,8 +1398,8 @@ export function createCabinExperience(
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
 
-    onLoadProgress(56, 'WARMING SCENES');
-    await warmupSceneTimeSliced();
+    onLoadProgress(52, 'WARMING TRAILHEAD');
+    await warmupStage1TimeSliced();
     if (destroyed) return;
 
     lastTime = performance.now() / 1000;
@@ -1335,23 +1409,23 @@ export function createCabinExperience(
     tickerAttached = true;
 
     onLoadProgress(100, 'READY · TRAILHEAD');
-    try {
-      performance.mark('cabin:stage1-ready');
-    } catch {
-      // Ignore missing Performance API in constrained contexts
-    }
+    markPerf('cabin:stage1-ready');
     requestAnimationFrame(() => {
       if (destroyed) return;
       requestAnimationFrame(() => {
         if (destroyed) return;
         onReady();
+        // Start silent Stage 2 background streaming ~300ms after #preloader dismisses
+        stage2TimerId = window.setTimeout(() => {
+          if (!destroyed) void streamRemainingZones();
+        }, 300);
       });
     });
   };
 
   void bootstrapAssets();
 
-  const scrollToProgress = (progress: number) => {
+  const doScrollToProgress = (progress: number) => {
     if (exploreController.isExploring()) {
       exploreController.setMode('story');
     }
@@ -1372,6 +1446,25 @@ export function createCabinExperience(
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
       });
     }
+  };
+
+  const scrollToProgress = (progress: number) => {
+    const clamped = Math.max(0, Math.min(1, progress));
+    const needsInt = clamped >= 0.35 && clamped < 0.84 && !stage2Ready;
+    const needsWt = clamped >= 0.84 && !watchtowerReady;
+    if (needsInt || needsWt) {
+      void fadeWaitFor(async () => {
+        if (needsInt) await ensureInteriorReady(true);
+        if (needsWt) {
+          await ensureWatchtowerReady();
+          if (!stage2Ready) void ensureInteriorReady();
+        }
+      }).then(() => {
+        if (!destroyed) doScrollToProgress(clamped);
+      });
+      return;
+    }
+    doScrollToProgress(clamped);
   };
 
   const setScrollLocked = (locked: boolean) => {
@@ -1510,6 +1603,8 @@ export function createCabinExperience(
     stokeFireplace: () => interior.stokeFireplace(),
     triggerWishMeteor: () => atmosphere.triggerWishMeteor(),
     toggleZone,
+    ensureInteriorReady,
+    ensureWatchtowerReady,
     toggleExploreMode: () => exploreController.toggleMode(),
     getExploreMode: () => exploreController.getMode(),
     setPaused: (nextPaused: boolean) => {

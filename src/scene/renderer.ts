@@ -58,7 +58,12 @@ export interface SceneRenderer {
     targetScene?: Scene,
     usesComposer?: boolean,
     zoneOverride?: 'exterior' | 'interior',
-    onSlice?: (done: number, total: number) => void
+    onSlice?: (done: number, total: number) => void,
+    options?: {
+      sliceSize?: number;
+      beforeSlice?: () => void;
+      afterSlice?: () => void;
+    }
   ) => Promise<void>;
   renderOffscreen: (width?: number, height?: number) => void;
   resize: (width: number, height: number) => void;
@@ -244,6 +249,7 @@ export function createSceneRenderer(
 
     try {
       for (const id of missing) {
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
         const rt = buildSmoothGradientPmrem(id, pmrem);
         const prev = envRenderTargets.get(id);
         if (prev) prev.dispose();
@@ -505,7 +511,12 @@ export function createSceneRenderer(
     targetScene: Scene = scene,
     usesComposer = activeQuality.useComposer,
     zoneOverride?: 'exterior' | 'interior',
-    onSlice?: (done: number, total: number) => void
+    onSlice?: (done: number, total: number) => void,
+    options?: {
+      sliceSize?: number;
+      beforeSlice?: () => void;
+      afterSlice?: () => void;
+    }
   ): Promise<void> => {
     let scratchRt: WebGLRenderTarget | null = null;
     const prevRt = renderer.getRenderTarget();
@@ -593,9 +604,10 @@ export function createSceneRenderer(
       });
 
       const compiledMaterials = new Set<object>();
-      const SLICE_SIZE = 2;
+      const SLICE_SIZE = Math.max(1, options?.sliceSize ?? 2);
       for (let i = 0; i < targets.length; i += SLICE_SIZE) {
         await yieldFrame();
+        options?.beforeSlice?.();
         if (scratchRt) renderer.setRenderTarget(scratchRt);
         applyZoneLights();
         const end = Math.min(targets.length, i + SLICE_SIZE);
@@ -605,6 +617,7 @@ export function createSceneRenderer(
         }
         restoreZoneLights();
         renderer.setRenderTarget(prevRt ?? null);
+        options?.afterSlice?.();
         onSlice?.(end, targets.length);
       }
 

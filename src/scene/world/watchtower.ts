@@ -58,12 +58,15 @@ export interface WatchtowerRig {
   group: Group;
   setLightsActive: (active: boolean) => void;
   ready: Promise<void>;
+  startBackgroundLoad: () => Promise<void>;
   dispose: () => void;
 }
 
 export function buildWatchtower(): WatchtowerRig {
   const group = new Group();
   group.name = 'hero-watchtower-rig';
+  // Stay hidden during Stage 1 blocking boot; Stage 2B mounts, compiles, and reveals it silently.
+  group.visible = false;
   const baseY = getWatchtowerBaseY();
   group.position.set(WATCHTOWER_WORLD_X, baseY, WATCHTOWER_WORLD_Z);
   group.rotation.y = WATCHTOWER_ROT_Y;
@@ -86,24 +89,6 @@ export function buildWatchtower(): WatchtowerRig {
 
   let lightMapTex: Texture | null = null;
   const texLoader = new TextureLoader();
-  const lightMapReady = new Promise<void>((resolve) => {
-    texLoader.load(
-      './textures/baked_watchtower_ao_2k.webp',
-      (tex) => {
-        tex.colorSpace = SRGBColorSpace;
-        tex.flipY = false;
-        tex.channel = 1;
-        tex.needsUpdate = true;
-        lightMapTex = tex;
-        cedarPbr.material.lightMap = tex;
-        cedarPbr.material.lightMapIntensity = 1.65;
-        cedarPbr.material.needsUpdate = true;
-        resolve();
-      },
-      undefined,
-      () => resolve()
-    );
-  });
 
   // Warm 2500K brass lookout lantern hanging beneath the front gable overhang
   const [lx, ly, lz] = WATCHTOWER_LOCAL.lanternPos;
@@ -143,27 +128,51 @@ export function buildWatchtower(): WatchtowerRig {
     stairMoonRim.visible = active;
   };
 
-  const gltfLoader = new GLTFLoader();
-  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-  const glbReady = gltfLoader
-    .loadAsync('./models/hero_watchtower.glb')
-    .then((gltf) => {
-      const root = gltf.scene;
-      root.name = 'hero-watchtower-glb';
-      root.traverse((obj) => {
-        const mesh = obj as Mesh;
-        if (!mesh.isMesh) return;
-        mesh.material = cedarPbr.material;
-        mesh.castShadow = false;
-        mesh.receiveShadow = true;
-      });
-      group.add(root);
-    })
-    .catch((err) => {
-      console.warn('[watchtower] Failed to load hero_watchtower.glb:', err);
+  // Stage 1: zero blocking watchtower GLB/AO download; Stage 2B calls startBackgroundLoad().
+  const ready = Promise.resolve();
+  let bgLoadPromise: Promise<void> | null = null;
+  const startBackgroundLoad = (): Promise<void> => {
+    if (bgLoadPromise) return bgLoadPromise;
+    const lightMapReady = new Promise<void>((resolve) => {
+      texLoader.load(
+        './textures/baked_watchtower_ao_2k.webp',
+        (tex) => {
+          tex.colorSpace = SRGBColorSpace;
+          tex.flipY = false;
+          tex.channel = 1;
+          tex.needsUpdate = true;
+          lightMapTex = tex;
+          cedarPbr.material.lightMap = tex;
+          cedarPbr.material.lightMapIntensity = 1.65;
+          cedarPbr.material.needsUpdate = true;
+          resolve();
+        },
+        undefined,
+        () => resolve()
+      );
     });
-
-  const ready = Promise.all([cedarPbr.ready, lightMapReady, glbReady]).then(() => undefined);
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    const glbReady = gltfLoader
+      .loadAsync('./models/hero_watchtower.glb')
+      .then((gltf) => {
+        const root = gltf.scene;
+        root.name = 'hero-watchtower-glb';
+        root.traverse((obj) => {
+          const mesh = obj as Mesh;
+          if (!mesh.isMesh) return;
+          mesh.material = cedarPbr.material;
+          mesh.castShadow = false;
+          mesh.receiveShadow = true;
+        });
+        group.add(root);
+      })
+      .catch((err) => {
+        console.warn('[watchtower] Failed to load hero_watchtower.glb:', err);
+      });
+    bgLoadPromise = Promise.all([cedarPbr.ready, lightMapReady, glbReady]).then(() => undefined);
+    return bgLoadPromise;
+  };
 
   const dispose = () => {
     cedarPbr.dispose();
@@ -176,5 +185,5 @@ export function buildWatchtower(): WatchtowerRig {
     bulb.geometry.dispose();
   };
 
-  return { group, setLightsActive, ready, dispose };
+  return { group, setLightsActive, ready, startBackgroundLoad, dispose };
 }
