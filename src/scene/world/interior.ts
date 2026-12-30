@@ -1384,6 +1384,62 @@ export function buildInterior(
 
   // 03 Craft Wall lighting is fully baked in Cycles (4x 2900K picture lights + credenza lamp)
 
+  // Diegetic Dark-Walnut + Slim Aged-Brass Header Plaques for 03 Craft Wall & 06 Gallery
+  const addWallHeaderPlaque = (
+    text: string,
+    x: number,
+    y: number,
+    z: number,
+    rotY: number,
+    width: number,
+    height: number
+  ) => {
+    const cv = document.createElement('canvas');
+    cv.width = 1024;
+    cv.height = 144;
+    const ctx = cv.getContext('2d')!;
+    ctx.fillStyle = '#1b140e';
+    ctx.fillRect(0, 0, 1024, 144);
+    ctx.strokeStyle = '#9a7644';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(10, 10, 1004, 124);
+    ctx.fillStyle = '#f2e0c4';
+    ctx.font = '600 40px "Geist Mono", "Segoe UI", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 512, 74);
+    const tex = new CanvasTexture(cv);
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = Math.min(maxAnisotropy, 16);
+    disposableTextures.push(tex);
+    const rimMat = new MeshStandardMaterial({
+      color: '#9c7844',
+      roughness: 0.44,
+      metalness: 0.72,
+    });
+    const faceMat = new MeshStandardMaterial({
+      map: tex,
+      emissive: new Color('#ffe7c6'),
+      emissiveMap: tex,
+      emissiveIntensity: 0.16,
+      roughness: 0.68,
+      metalness: 0.04,
+    });
+    disposableMaterials.push(rimMat, faceMat);
+    const grp = new Group();
+    grp.position.set(x, y, z);
+    grp.rotation.y = rotY;
+    const back = new Mesh(new BoxGeometry(width + 0.036, height + 0.032, 0.024), rimMat);
+    const face = new Mesh(new PlaneGeometry(width, height), faceMat);
+    face.position.z = 0.014;
+    grp.add(back, face);
+    group.add(grp);
+  };
+  // 03 Craft Wall header centered cleanly above frame picture lights (y=2.58) & clear of ceiling beam (y=3.06)
+  addWallHeaderPlaque('SELECTED PROJECTS · SHIPPED WORK', 0.0, 2.86, -3.79, 0, 2.28, 0.18);
+  // 06 Gallery header tucked neatly between frame picture lights (y=2.44) & recessed moon window sill (y=2.67)
+  addWallHeaderPlaque('HACKATHONS & FIELD MOMENTS', -1.5, 2.55, 3.74, Math.PI, 2.02, 0.13);
+
   // Foreground Weathered Timber Studio Credenza / Bench centered beneath Craft Wall frames ([0, 0, -3.52])
   const credenza = new Group();
   credenza.name = 'craft-wall-credenza';

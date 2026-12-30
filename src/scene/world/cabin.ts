@@ -1317,32 +1317,46 @@ export function buildCabin(
   lanternPivot.name = 'lanternPivot';
   lanternPivot.position.set(0.18, deckY + wallH - 0.04, frontWallZ + 1.15);
 
-  const chain = new Mesh(new CylinderGeometry(0.018, 0.018, 0.48, 6), ironMat);
-  chain.position.y = -0.24;
+  const chain = new Mesh(new CylinderGeometry(0.014, 0.014, 0.2, 6), ironMat);
+  chain.position.y = -0.1;
   lanternPivot.add(chain);
 
-  const hood = new Mesh(new CylinderGeometry(0.08, 0.2, 0.14, 4), ironMat);
+  const bracketBack = new Mesh(new BoxGeometry(0.06, 0.18, 0.03), ironMat);
+  bracketBack.position.set(0, -0.02, -0.34);
+  const bracketArm = new Mesh(new BoxGeometry(0.032, 0.032, 0.36), ironMat);
+  bracketArm.position.set(0, 0.02, -0.17);
+  const bracketBrace = new Mesh(new BoxGeometry(0.024, 0.24, 0.024), ironMat);
+  bracketBrace.rotation.x = Math.PI / 4;
+  bracketBrace.position.set(0, -0.04, -0.24);
+  lanternPivot.add(bracketBack, bracketArm, bracketBrace);
+
+  const hood = new Mesh(new CylinderGeometry(0.06, 0.15, 0.11, 4), ironMat);
   hood.rotation.y = Math.PI / 4;
-  hood.position.y = -0.52;
+  hood.position.y = -0.24;
   lanternPivot.add(hood);
 
-  const glassMat = new MeshBasicMaterial({ color: new Color(3.2, 1.95, 0.78) });
-  const glassCore = new Mesh(new BoxGeometry(0.18, 0.26, 0.18), glassMat);
-  glassCore.position.y = -0.71;
+  // Warm 2400K translucent golden filament glass (no harsh pure-white HDR blowout!)
+  const glassMat = new MeshBasicMaterial({
+    color: new Color('#ffb85c'),
+    transparent: true,
+    opacity: 0.72,
+  });
+  const glassCore = new Mesh(new SphereGeometry(0.055, 10, 10), glassMat);
+  glassCore.position.y = -0.37;
   lanternPivot.add(glassCore);
 
-  const baseCap = new Mesh(new BoxGeometry(0.22, 0.04, 0.22), ironMat);
-  baseCap.position.y = -0.85;
+  const baseCap = new Mesh(new BoxGeometry(0.16, 0.03, 0.16), ironMat);
+  baseCap.position.y = -0.49;
   lanternPivot.add(baseCap);
 
-  const lanternLight = new PointLight(0xffb454, 1.4, 9.5, 1.75);
-  lanternLight.position.set(0, -0.7, 0);
+  const lanternLight = new PointLight(0xffb454, 1.35, 9.5, 1.75);
+  lanternLight.position.set(0, -0.37, 0);
   lanternLight.castShadow = false;
   lanternPivot.add(lanternLight);
 
   const lanternHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-  const lanternHitMesh = new Mesh(new SphereGeometry(0.38, 10, 10), lanternHitMat);
-  lanternHitMesh.position.set(0, -0.7, 0);
+  const lanternHitMesh = new Mesh(new SphereGeometry(0.28, 10, 10), lanternHitMat);
+  lanternHitMesh.position.set(0, -0.36, 0);
   lanternHitMesh.name = 'porch-lantern-hitbox';
   lanternPivot.add(lanternHitMesh);
 
@@ -1690,12 +1704,12 @@ export function buildCabin(
       addHeroWindowGlow(0.90, 1.769, -3.20, 0.60, 0.74, Math.PI);
       addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2);
 
-      // Re-anchor hanging lantern, flush brass nameplate on left log wall under lantern, & doorway spill light
-      lanternPivot.position.set(-4.133, 2.58, 3.32);
-      plaqueGroup.position.set(-4.46, 1.56, 2.66);
+      // Re-anchor porch nameplate flush beside left door jamb (~0.18m trim gap) & scaled warm bracket lantern clear of top HUD
+      lanternPivot.position.set(-4.38, 2.28, 2.02);
+      plaqueGroup.position.set(-4.46, 1.5, 1.88);
       plaqueGroup.scale.setScalar(0.76);
       plaqueGroup.rotation.y = 0;
-      doorLight.position.set(-3.963, 1.55, 3.10);
+      doorLight.position.set(-3.96, 1.55, 2.38);
 
       // Attach quantized Meshopt GLB directly (skipping mergeGeometries so Interleaved/quantized buffers never drop!)
       anchorGroup.add(extShellGlb);
@@ -1812,11 +1826,11 @@ export function buildCabin(
     if (lanternGlb) {
       hood.visible = false;
       baseCap.visible = false;
-      glassCore.scale.setScalar(0.55);
-      glassCore.position.y = -0.68;
+      glassCore.scale.setScalar(0.68);
+      glassCore.position.y = -0.36;
       const lanternWrap = new Group();
-      lanternWrap.position.y = -0.46;
-      fitPropToTargetHeight(lanternGlb, 0.44, 'top');
+      lanternWrap.position.y = -0.19;
+      fitPropToTargetHeight(lanternGlb, 0.315, 'top');
       lanternWrap.add(lanternGlb);
       lanternPivot.add(lanternWrap);
     }
@@ -1896,21 +1910,13 @@ export function buildCabin(
       );
     }
 
-    // 4. Instanced mossy rock sets framing porch corners, chimney base & clearing edge
+    // 4. Perimeter mossy boulders only (leaves wet stepping-stone path & porch steps 100% clear!)
     if (rocksGlb) {
       onRockGlbLoaded?.(rocksGlb);
       const rockCoords: Array<[number, number, number, number]> = [
-        [-2.35, 4.44, 0.28, 1.2],
-        [1.18, 4.42, 0.3, 2.7],
-        [2.85, 4.46, 0.34, 4.1],
-        [-3.45, 3.45, 0.36, 0.8],
-        [3.48, 3.35, 0.34, 5.0],
-        [-4.6, 4.2, 0.68, 0.5],
-        [4.7, 3.6, 0.74, 2.1],
-        [4.55, -2.2, 0.82, 3.6],
-        [-5.95, -1.85, 0.72, 1.4],
-        [1.9, 7.6, 0.48, 0.9],
-        [-3.45, 7.6, 0.52, 4.4],
+        [4.7, 3.6, 0.72, 2.1],
+        [4.55, -2.2, 0.78, 3.6],
+        [-5.95, -1.85, 0.7, 1.4],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -2323,8 +2329,12 @@ export function buildCabin(
       vestibuleGlowMat.opacity = Math.min(0.18, 0.05 + doorSwingOpen * 0.12);
     }
 
-    const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);
-    glassMat.color.setRGB(2.8 * glowScale, 1.65 * glowScale, 0.65 * glowScale);
+    const glowScale = (0.55 + mood.lanternIntensity * 0.42) * (lanternBoosted ? 1.28 : 1.0);
+    glassMat.color.setRGB(
+      Math.min(1.18, 0.98 * glowScale),
+      Math.min(0.84, 0.68 * glowScale),
+      Math.min(0.42, 0.31 * glowScale)
+    );
     wedgeMat.opacity = Math.min(0.14, doorSwingOpen * 0.12);
 
     const preset = WINDOW_PRESETS[moodId];

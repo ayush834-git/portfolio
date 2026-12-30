@@ -1,16 +1,22 @@
 import {
+  BoxGeometry,
   BufferGeometry,
+  CanvasTexture,
   Color,
   CylinderGeometry,
   DodecahedronGeometry,
   DoubleSide,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
+  Mesh,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
+  Shape,
+  SRGBColorSpace,
   Vector3,
 } from 'three';
 import { sampleRailPose } from '../cameraMath.ts';
@@ -525,14 +531,9 @@ export function buildForest(
   applyHeightFog(rockMat, 9.5);
   const rocks: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rot: Quaternion }> = [];
   const fixedRocks: Array<[number, number, number, number, number]> = [
-    [3.8, 5.4, 0.95, 0.52, 0.78],
-    [-4.3, 6.2, 0.88, 0.45, 0.72],
-    [2.9, 11.4, 1.05, 0.58, 0.84],
-    [-3.1, 13.8, 0.78, 0.42, 0.7],
-    [5.6, -2.5, 1.25, 0.65, 1.05],
-    // Two dark mossy foreground framing boulders anchored at lower-left & lower-right of 01 Approach
-    [-4.85, 11.55, 1.48, 0.82, 1.15],
-    [1.82, 11.15, 1.38, 0.76, 1.12],
+    [5.6, -2.5, 1.2, 0.62, 1.02],
+    [-6.95, 9.8, 1.15, 0.62, 0.94],
+    [6.5, 9.2, 1.08, 0.56, 0.88],
   ];
   for (const [x, z, sx, sy, sz] of fixedRocks) {
     const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.3, rng() * Math.PI * 2, rng() * 0.3));
@@ -547,19 +548,137 @@ export function buildForest(
     const q = new Quaternion().setFromEuler(dummy.rotation.set((rng() - 0.5) * 0.04, rng() * Math.PI, (rng() - 0.5) * 0.04));
     rocks.push({ x, z, sx: 0.58 + rng() * 0.22, sy: 0.1, sz: 0.44 + rng() * 0.16, rot: q });
   }
-  // Scatter additional woodland boulders
-  for (let i = 0; i < 18; i++) {
+  // Scatter outer woodland boulders (strictly clear of the 01 Approach wet path & porch steps!)
+  for (let i = 0; i < 16; i++) {
     const a = rng() * Math.PI * 2;
-    const r = 8.2 + rng() * 20;
+    const r = 11.2 + rng() * 19;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    if (isTooCloseToCamera(x, z, 2.0)) continue;
+    if (x > -6.0 && x < 4.5 && z > 2.0 && z < 16.0) continue;
+    if (isTooCloseToCamera(x, z, 2.2)) continue;
     const q = new Quaternion().setFromEuler(dummy.rotation.set(rng() * 0.25, rng() * Math.PI * 2, rng() * 0.25));
-    rocks.push({ x, z, sx: 0.7 + rng() * 1.1, sy: 0.36 + rng() * 0.5, sz: 0.65 + rng() * 0.9, rot: q });
+    rocks.push({ x, z, sx: 0.7 + rng() * 1.0, sy: 0.36 + rng() * 0.48, sz: 0.65 + rng() * 0.85, rot: q });
   }
 
   const dryRocks = rocks.filter((r) => r.sy >= 0.2);
   const stepStones = rocks.filter((r) => r.sy < 0.2);
+
+  // Diegetic weathered cedar Trailhead Fingerpost clearly between right cabin corner & split-log bench (off campfire sightline!)
+  const fpGroup = new Group();
+  fpGroup.name = 'trailhead-fingerpost';
+  const fpX = 1.25;
+  const fpZ = 7.8;
+  fpGroup.position.set(fpX, getGroundHeight(fpX, fpZ) - 0.06, fpZ);
+  fpGroup.rotation.y = -0.44;
+
+  const fpWoodMat = new MeshStandardMaterial({
+    color: '#523826',
+    emissive: new Color('#361d0b'),
+    emissiveIntensity: 0.22,
+    roughness: 0.8,
+    metalness: 0.04,
+  });
+  const fpCapMat = new MeshStandardMaterial({ color: '#8f6c3c', roughness: 0.44, metalness: 0.78 });
+  const fpPost = new Mesh(new BoxGeometry(0.074, 1.24, 0.074), fpWoodMat);
+  fpPost.position.y = 0.62;
+  fpPost.castShadow = true;
+  fpPost.receiveShadow = true;
+  const fpCap = new Mesh(new BoxGeometry(0.104, 0.03, 0.104), fpCapMat);
+  fpCap.position.y = 1.25;
+  fpGroup.add(fpPost, fpCap);
+
+  const fpDisposables: Array<{ dispose: () => void }> = [fpWoodMat, fpCapMat, fpPost.geometry, fpCap.geometry];
+  const makeArrowSlat = (label: string, dirLeft: boolean, y: number, yawOffset: number) => {
+    const w = 0.86;
+    const tip = 0.095;
+    const h = 0.15;
+    const totalW = w + tip;
+    const sh = new Shape();
+    if (dirLeft) {
+      sh.moveTo(-w * 0.5 - tip, 0);
+      sh.lineTo(-w * 0.5 + 0.02, h * 0.5);
+      sh.lineTo(w * 0.5, h * 0.5);
+      sh.lineTo(w * 0.5, -h * 0.5);
+      sh.lineTo(-w * 0.5 + 0.02, -h * 0.5);
+    } else {
+      sh.moveTo(w * 0.5 + tip, 0);
+      sh.lineTo(w * 0.5 - 0.02, h * 0.5);
+      sh.lineTo(-w * 0.5, h * 0.5);
+      sh.lineTo(-w * 0.5, -h * 0.5);
+      sh.lineTo(w * 0.5 - 0.02, -h * 0.5);
+    }
+    sh.closePath();
+    const slatGeo = new ExtrudeGeometry(sh, { depth: 0.032, bevelEnabled: false });
+    slatGeo.translate(0, 0, -0.016);
+    const slat = new Mesh(slatGeo, fpWoodMat);
+    slat.position.set(dirLeft ? -0.18 : 0.2, y, 0.044);
+    slat.rotation.y = yawOffset;
+    slat.castShadow = true;
+
+    const cw = 896;
+    const ch = 144;
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const ctx = cv.getContext('2d')!;
+    ctx.clearRect(0, 0, cw, ch);
+
+    const drawArrowPath = (pad: number) => {
+      const shoulderPx = ((tip + 0.02) / totalW) * cw;
+      ctx.beginPath();
+      if (dirLeft) {
+        ctx.moveTo(pad, ch * 0.5);
+        ctx.lineTo(shoulderPx + pad * 0.5, pad);
+        ctx.lineTo(cw - pad, pad);
+        ctx.lineTo(cw - pad, ch - pad);
+        ctx.lineTo(shoulderPx + pad * 0.5, ch - pad);
+      } else {
+        ctx.moveTo(cw - pad, ch * 0.5);
+        ctx.lineTo(cw - shoulderPx - pad * 0.5, pad);
+        ctx.lineTo(pad, pad);
+        ctx.lineTo(pad, ch - pad);
+        ctx.lineTo(cw - shoulderPx - pad * 0.5, ch - pad);
+      }
+      ctx.closePath();
+    };
+
+    drawArrowPath(2);
+    ctx.fillStyle = '#2d1e14';
+    ctx.fill();
+    drawArrowPath(6);
+    ctx.strokeStyle = '#b98f56';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fff0d4';
+    ctx.font = '600 35px "Geist Mono", "Segoe UI", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const textCenterX = dirLeft ? cw * 0.53 : cw * 0.47;
+    ctx.fillText(label, textCenterX, ch * 0.52);
+
+    const tex = new CanvasTexture(cv);
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = Math.min(maxAnisotropy, 16);
+    const faceMat = new MeshStandardMaterial({
+      map: tex,
+      alphaTest: 0.45,
+      emissive: new Color('#ffe2b8'),
+      emissiveMap: tex,
+      emissiveIntensity: 0.34,
+      roughness: 0.72,
+      metalness: 0.06,
+    });
+    const faceGeo = new BoxGeometry(totalW, h, 0.002);
+    const face = new Mesh(faceGeo, faceMat);
+    face.position.set(dirLeft ? -tip * 0.5 : tip * 0.5, 0, 0.0175);
+    slat.add(face);
+    fpGroup.add(slat);
+    fpDisposables.push(slatGeo, faceGeo, faceMat, tex);
+  };
+  makeArrowSlat('CABIN · PROJECTS & DESK', true, 1.07, 0.06);
+  makeArrowSlat('TRAIL · WATCHTOWER & SKY', false, 0.85, -0.05);
+  group.add(fpGroup);
 
   const rockMesh = new InstancedMesh(rockGeo, rockMat, dryRocks.length);
   rockMesh.castShadow = true;
@@ -729,6 +848,7 @@ export function buildForest(
     rockPbr.dispose();
     wetStoneMat.dispose();
     overhangGeo.dispose();
+    for (const d of fpDisposables) d.dispose();
   };
 
   return { group, ready, setQuality, update, dispose };
