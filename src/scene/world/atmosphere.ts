@@ -11,7 +11,6 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   NormalBlending,
   PlaneGeometry,
   Points,
@@ -187,10 +186,14 @@ export function buildAtmosphere(
       varying vec2 vUv;
       varying vec3 vNormalView;
       void main() {
-        float vertical = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.52, vUv.y);
-        float edge = pow(max(abs(vNormalView.z), 0.0001), 1.55);
+        float edgeMask =
+          smoothstep(0.0, 0.28, vUv.x) *
+          smoothstep(1.0, 0.72, vUv.x) *
+          smoothstep(0.0, 0.28, vUv.y) *
+          smoothstep(1.0, 0.72, vUv.y);
+        float edge = pow(max(abs(vNormalView.z), 0.0001), 1.8);
         float dust = 0.74 + 0.26 * sin(vUv.y * 16.0 - uTime * 0.6 + vUv.x * 8.0);
-        float alpha = vertical * edge * dust * uOpacity * 0.19;
+        float alpha = edgeMask * edge * dust * uOpacity * 0.11;
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -210,14 +213,43 @@ export function buildAtmosphere(
     group.add(shaft);
   }
 
-  // 3. Drifting Cool Blue-Silver Valley Fog Sheets layered between dark spruce depth planes
-  const mistMat = new MeshBasicMaterial({
-    map: textures.mistSheet,
+  // 3. Drifting Cool Blue-Silver Valley Fog Sheets with strict 4-edge alpha falloff (zero visible quad borders!)
+  const mistMat = new ShaderMaterial({
+    precision: 'highp',
     transparent: true,
-    opacity: 0.26,
     depthWrite: false,
-    color: new Color('#7fa4cc'),
     side: DoubleSide,
+    fog: false,
+    uniforms: {
+      uMap: { value: textures.mistSheet },
+      uColor: { value: new Color('#7fa4cc') },
+      uOpacity: { value: 0.22 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        float edgeMask =
+          smoothstep(0.0, 0.28, vUv.x) *
+          smoothstep(1.0, 0.72, vUv.x) *
+          smoothstep(0.0, 0.28, vUv.y) *
+          smoothstep(1.0, 0.72, vUv.y);
+        float texA = texture2D(uMap, vUv).a;
+        float alpha = texA * edgeMask * uOpacity;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
   });
   const mistGeo = new PlaneGeometry(26, 12);
   const mistCards: Array<{ mesh: Mesh; baseX: number; speed: number; phase: number }> = [];
@@ -545,8 +577,8 @@ export function buildAtmosphere(
     }
 
     // Mist drift (slightly richer cool blue-silver valley depth haze across clearing & watchtower trail!)
-    mistMat.color.setRGB(mood.fogColor.r * 1.18, mood.fogColor.g * 1.2, mood.fogColor.b * 1.24);
-    mistMat.opacity = Math.min(0.42, mood.mistOpacity * 0.38);
+    mistMat.uniforms.uColor!.value.setRGB(mood.fogColor.r * 1.18, mood.fogColor.g * 1.2, mood.fogColor.b * 1.24);
+    mistMat.uniforms.uOpacity!.value = Math.min(0.28, mood.mistOpacity * 0.28);
     for (const mc of mistCards) {
       mc.mesh.position.x = mc.baseX + Math.sin(time * mc.speed + mc.phase) * 2.8;
     }

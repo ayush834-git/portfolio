@@ -45,29 +45,21 @@ function createRng(seed: number): () => number {
  * porch lantern) plus 1 GPU-animated draw call for ~120 warm confined dust motes inside those cones.
  */
 export function buildExteriorVolumetrics(
-  windowOrigins: readonly Vector3[],
+  _windowOrigins: readonly Vector3[],
   lanternWorld: Vector3
 ): ExteriorVolumetricsRig {
   const group = new Group();
   group.name = 'exterior-volumetrics';
   const rng = createRng(4021);
 
+  // Only keep the soft downward hanging porch lantern cone — zero protruding window light-shaft boxes/cones!
   const specs: VolumetricConeSpec[] = [
-    // Two front cabin windows angling gently downward/outward onto the porch & clearing
-    ...windowOrigins.map((origin) => ({
-      origin: origin.clone(),
-      dir: new Vector3(0, -0.44, 0.9).normalize(),
-      topRadius: 0.44,
-      bottomRadius: 1.55,
-      length: 3.3,
-    })),
-    // Hanging porch lantern pouring warm 2500K cone straight down onto deck & steps
     {
       origin: lanternWorld.clone().add(new Vector3(0, -0.06, 0)),
       dir: new Vector3(0, -1, 0),
       topRadius: 0.14,
-      bottomRadius: 1.65,
-      length: 2.38,
+      bottomRadius: 1.55,
+      length: 2.25,
     },
   ];
 
@@ -93,7 +85,6 @@ export function buildExteriorVolumetrics(
     }
     nonIdx.setAttribute('aDist', new BufferAttribute(distArr, 1));
     nonIdx.setAttribute('aLength', new BufferAttribute(lenArr, 1));
-    nonIdx.deleteAttribute('uv');
 
     quat.setFromUnitVectors(downVec, s.dir);
     mat4.compose(s.origin, quat, new Vector3(1, 1, 1));
@@ -114,18 +105,20 @@ export function buildExteriorVolumetrics(
     fog: false,
     uniforms: {
       uColor: { value: new Color('#FFA757') },
-      uIntensity: { value: 0.13 },
+      uIntensity: { value: 0.042 },
     },
     vertexShader: /* glsl */ `
       attribute float aDist;
       attribute float aLength;
       varying float vDist;
       varying float vLength;
+      varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPosition;
       void main() {
         vDist = aDist;
         vLength = aLength;
+        vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewPosition = -mvPos.xyz;
         vNormalView = normalize(normalMatrix * normal);
@@ -138,18 +131,22 @@ export function buildExteriorVolumetrics(
       uniform float uIntensity;
       varying float vDist;
       varying float vLength;
+      varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPosition;
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewPosition);
-        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 3.0);
+        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 3.2);
         float normDist = clamp(vDist / max(0.001, vLength), 0.0, 1.0);
-        float falloff = pow(max(1.0 - normDist, 0.0001), 1.85);
-        float topSoft = smoothstep(0.0, 0.28, normDist);
-        float botSoft = smoothstep(1.0, 0.44, normDist);
-        float camFade = smoothstep(1.6, 4.2, length(vViewPosition));
-        float alpha = clamp(fresnel * falloff * topSoft * botSoft * camFade * uIntensity, 0.0, 0.24);
+        float falloff = pow(max(1.0 - normDist, 0.0001), 2.0);
+        float edgeMask =
+          smoothstep(0.0, 0.28, vUv.x) *
+          smoothstep(1.0, 0.72, vUv.x) *
+          smoothstep(0.0, 0.28, vUv.y) *
+          smoothstep(1.0, 0.72, vUv.y);
+        float camFade = smoothstep(1.8, 4.4, length(vViewPosition));
+        float alpha = clamp(fresnel * falloff * edgeMask * camFade * uIntensity, 0.0, 0.08);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -165,25 +162,25 @@ export function buildExteriorVolumetrics(
   // 1b. Cool Cyan-Blue Moonlight Volumetric God-Rays (1 merged draw call, Alan Wake 2 contrast)
   const moonShaftSpecs: VolumetricConeSpec[] = [
     {
-      origin: new Vector3(7.4, 12.2, 6.4),
-      dir: new Vector3(-0.46, -0.84, 0.28).normalize(),
-      topRadius: 1.0,
-      bottomRadius: 3.3,
-      length: 15.2,
-    },
-    {
-      origin: new Vector3(11.6, 13.0, 4.2),
-      dir: new Vector3(-0.5, -0.82, 0.26).normalize(),
-      topRadius: 1.15,
-      bottomRadius: 3.6,
-      length: 16.4,
-    },
-    {
-      origin: new Vector3(4.8, 12.8, 0.6),
+      origin: new Vector3(10.8, 12.6, -4.5),
       dir: new Vector3(-0.44, -0.86, 0.24).normalize(),
+      topRadius: 1.0,
+      bottomRadius: 3.1,
+      length: 14.8,
+    },
+    {
+      origin: new Vector3(14.8, 13.2, -6.2),
+      dir: new Vector3(-0.48, -0.84, 0.22).normalize(),
+      topRadius: 1.15,
+      bottomRadius: 3.4,
+      length: 15.8,
+    },
+    {
+      origin: new Vector3(6.2, 12.8, -8.8),
+      dir: new Vector3(-0.42, -0.88, 0.2).normalize(),
       topRadius: 0.9,
-      bottomRadius: 3.0,
-      length: 15.6,
+      bottomRadius: 2.8,
+      length: 15.2,
     },
   ];
   const moonGeos: BufferGeometry[] = [];
@@ -201,7 +198,6 @@ export function buildExteriorVolumetrics(
     }
     nonIdx.setAttribute('aDist', new BufferAttribute(distArr, 1));
     nonIdx.setAttribute('aLength', new BufferAttribute(lenArr, 1));
-    nonIdx.deleteAttribute('uv');
     quat.setFromUnitVectors(downVec, s.dir);
     mat4.compose(s.origin, quat, new Vector3(1, 1, 1));
     nonIdx.applyMatrix4(mat4);
@@ -220,7 +216,7 @@ export function buildExteriorVolumetrics(
     fog: false,
     uniforms: {
       uColor: { value: new Color('#6ba3e8') },
-      uIntensity: { value: 0.05 },
+      uIntensity: { value: 0.032 },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -228,11 +224,13 @@ export function buildExteriorVolumetrics(
       attribute float aLength;
       varying float vDist;
       varying float vLength;
+      varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPosition;
       void main() {
         vDist = aDist;
         vLength = aLength;
+        vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewPosition = -mvPos.xyz;
         vNormalView = normalize(normalMatrix * normal);
@@ -246,16 +244,21 @@ export function buildExteriorVolumetrics(
       uniform float uTime;
       varying float vDist;
       varying float vLength;
+      varying vec2 vUv;
       varying vec3 vNormalView;
       varying vec3 vViewPosition;
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewPosition);
-        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 2.5);
+        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 2.8);
+        float edgeMask =
+          smoothstep(0.0, 0.28, vUv.x) *
+          smoothstep(1.0, 0.72, vUv.x) *
+          smoothstep(0.0, 0.28, vUv.y) *
+          smoothstep(1.0, 0.72, vUv.y);
         float normDist = clamp(vDist / max(0.001, vLength), 0.0, 1.0);
-        float fadeY = smoothstep(0.0, 0.26, normDist) * smoothstep(1.0, 0.26, normDist);
         float shimmer = 0.88 + 0.12 * sin(normDist * 9.0 - uTime * 0.18);
-        float alpha = clamp(fresnel * fadeY * shimmer * uIntensity, 0.0, 0.09);
+        float alpha = clamp(fresnel * edgeMask * shimmer * uIntensity, 0.0, 0.055);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -356,8 +359,8 @@ export function buildExteriorVolumetrics(
   const update = (time: number, mood: MoodState) => {
     // Strongest at night (lanternIntensity ~3.65), soft at dusk, off at dawn
     const nightStrength = Math.max(0, Math.min(1, (mood.lanternIntensity - 0.5) / 2.8));
-    coneMat.uniforms.uIntensity!.value = nightStrength * 0.072;
-    moonShaftMat.uniforms.uIntensity!.value = nightStrength * 0.056;
+    coneMat.uniforms.uIntensity!.value = nightStrength * 0.042;
+    moonShaftMat.uniforms.uIntensity!.value = nightStrength * 0.024;
     moonShaftMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uOpacity!.value = nightStrength * 0.48;

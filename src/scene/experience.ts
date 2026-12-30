@@ -281,7 +281,7 @@ export function createCabinExperience(
       for (const mat of mats) {
         if (!mat || typeof mat !== 'object') continue;
         const rec = mat as Record<string, unknown>;
-        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'alphaMap']) {
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'lightMap', 'emissiveMap', 'bumpMap', 'alphaMap', 'envMap']) {
           pushTex(rec[k]);
         }
         const uniforms = rec.uniforms as Record<string, { value?: unknown }> | undefined;
@@ -478,6 +478,12 @@ export function createCabinExperience(
     currentZone = zone;
     exteriorGroup.visible = zone === 'exterior';
     interiorGroup.visible = zone === 'interior';
+    if (zone === 'exterior') {
+      const nearWatchtower = !exploreController.isExploring() && currentProgress >= 0.885;
+      watchtower.setLightsActive(nearWatchtower);
+      cabin.setLanternLightActive(!nearWatchtower);
+      bonfire.setLightActive(!nearWatchtower);
+    }
     sceneRenderer.setZone(zone, false);
     document.body.dataset.zone = zone;
     if (snapExplorePose) {
@@ -875,11 +881,11 @@ export function createCabinExperience(
         scheduleStage2Warmup();
       }
 
-      // Physical exterior door swing & seamless zone swap at doorway (0.38) and finale (0.86).
-      // Hold exterior smoothly at doorway threshold while Stage 2 finishes trickling + compileAsync
-      // so mobile never renders uncompiled interior meshes synchronously (zero doorway freeze!).
+      // Physical exterior door swing & non-overlapping zone swap at doorway (t >= 0.378) and finale (0.855).
+      // Doorway vestibule fills the sightline during 02b Door Open while interiorGroup stays hidden until t >= 0.378.
       cabin.setDoorOpenFactor(getDoorOpenFactor(currentProgress));
-      const desiredZone: ExploreZone = getZoneForProgress(currentProgress);
+      const rawWantInterior = currentProgress >= 0.378 && currentProgress < FINALE_SWAP_T;
+      const desiredZone: ExploreZone = rawWantInterior ? 'interior' : 'exterior';
       const holdingAtDoorway = desiredZone === 'interior' && !stage2Ready;
       if (holdingAtDoorway) {
         scheduleStage2Warmup();
@@ -1046,12 +1052,20 @@ export function createCabinExperience(
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
 
     if (currentZone === 'exterior') {
+      // Strictly <= 2 active exterior PointLights at all times (clearing: campfire+lantern | watchtower: lantern+moonRim)
+      const nearWatchtower = !exploreController.isExploring() && currentProgress >= 0.885;
+      watchtower.setLightsActive(nearWatchtower);
+      cabin.setLanternLightActive(!nearWatchtower);
+      bonfire.setLightActive(!nearWatchtower);
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, dt, currentFireIntensity);
       forest.update(elapsed);
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), true);
     } else {
+      watchtower.setLightsActive(false);
+      cabin.setLanternLightActive(false);
+      bonfire.setLightActive(false);
       interior.update(elapsed, dt, currentMood, activeMoodId, cb.getPlaybackState?.());
       atmosphere.update(elapsed, dt, currentMood, renderer.getPixelRatio(), false);
     }
@@ -1074,9 +1088,14 @@ export function createCabinExperience(
       }
     }
     if (cutVeil && !zoneFadeActive) {
-      // Smooth dark-vignette moonlit cross-fade breath across 06b -> 07a (0.845 -> 0.870)
-      const isWindowExit = currentProgress >= 0.84 && currentProgress <= 0.878;
-      const rawCut = Math.max(cutFlashAlpha, telemetry.cutPulse * (isWindowExit ? 0.92 : 0.42));
+      // Clean doorway-step dark breath (0.372 -> 0.382) & moonlit cross-fade breath (0.848 -> 0.865)
+      let stepBreath = 0;
+      if (currentProgress >= 0.372 && currentProgress <= 0.382) {
+        stepBreath = Math.sin(((currentProgress - 0.372) / 0.01) * Math.PI) * 0.72;
+      } else if (currentProgress >= 0.848 && currentProgress <= 0.865) {
+        stepBreath = Math.sin(((currentProgress - 0.848) / 0.017) * Math.PI) * 0.94;
+      }
+      const rawCut = Math.max(cutFlashAlpha, stepBreath, telemetry.cutPulse * 0.42);
       const nextCut = exploreController.isExploring() || rawCut < 0.001 ? '0' : rawCut.toFixed(3);
       if (nextCut !== lastCutVeil) {
         lastCutVeil = nextCut;
@@ -1105,6 +1124,7 @@ export function createCabinExperience(
         triangles: stats.triangles,
         geometries: stats.geometries,
         textures: stats.textures,
+        programs: renderer.info.programs?.length ?? 0,
         camera: {
           x: Number(camera.position.x.toFixed(2)),
           y: Number(camera.position.y.toFixed(2)),
@@ -1144,13 +1164,130 @@ export function createCabinExperience(
   const blendVeil = document.getElementById('blend-veil');
   const cutVeil = document.getElementById('cut-veil');
 
-  // ── STAGE 1 (Blocking): Load ONLY 01 Approach exterior + default Night HDRI ──
+  // ── Budgeted Time-Sliced Warm-Up Queue (exterior + interior + watchtower pre-warmed BEFORE #preloader hides) ──
+  const warmupSceneTimeSliced = async () => {
+    const mark = (name: string) => {
+      try { performance.mark(name); } catch {}
+    };
+    mark('v52:warmup-start');
+
+    // 1) Keep heavy render() loop stopped; upload ALL unique textures from exterior + sky + interior (max 2 / rAF)
+    exteriorGroup.visible = true;
+    interiorGroup.visible = true;
+    interior.update(0, 0.016, currentMood, activeMoodId, cb.getPlaybackState?.());
+    collectTexturesFrom(exteriorGroup);
+    collectTexturesFrom(atmosphere.skyGroup);
+    collectTexturesFrom(interiorGroup);
+    const totalTex = Math.max(1, textureWarmupQueue.length);
+    let doneTex = 0;
+    while (textureWarmupQueue.length > 0) {
+      await yieldRaf();
+      if (destroyed) return;
+      for (let i = 0; i < 2 && textureWarmupQueue.length > 0; i++) {
+        const tex = textureWarmupQueue.shift();
+        if (tex) renderer.initTexture(tex as never);
+        doneTex += 1;
+      }
+      onLoadProgress(56 + Math.round((doneTex / totalTex) * 20), 'WARMING TEXTURES');
+    }
+    if (destroyed) return;
+    mark('v52:tex-done');
+
+    // 2) Compile EXTERIOR in isolation so NUM_POINT_LIGHTS matches runtime EXACTLY (2 lights, zero recompile on 06->07!)
+    interiorGroup.visible = false;
+    exteriorGroup.visible = true;
+    watchtower.setLightsActive(false);
+    cabin.setLanternLightActive(true);
+    bonfire.setLightActive(true);
+    sceneRenderer.setZone('exterior', false);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    await sceneRenderer.precompile(
+      exteriorGroup,
+      scene,
+      activeQualityConfig.useComposer,
+      'exterior',
+      (d, tot) => onLoadProgress(76 + Math.round((d / Math.max(1, tot)) * 8), 'COMPILING EXTERIOR')
+    );
+    if (destroyed) return;
+    await sceneRenderer.precompile(
+      atmosphere.skyGroup,
+      scene,
+      activeQualityConfig.useComposer,
+      'exterior',
+      (d, tot) => onLoadProgress(84 + Math.round((d / Math.max(1, tot)) * 3), 'COMPILING SKY')
+    );
+    if (destroyed) return;
+    mark('v52:ext-compile-done');
+
+    // 3) Compile INTERIOR in isolation so NUM_POINT_LIGHTS matches runtime EXACTLY (3 lights, zero recompile on 02->03!)
+    exteriorGroup.visible = false;
+    interiorGroup.visible = true;
+    watchtower.setLightsActive(false);
+    cabin.setLanternLightActive(false);
+    bonfire.setLightActive(false);
+    sceneRenderer.setZone('interior', false);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    await sceneRenderer.precompile(
+      interiorGroup,
+      scene,
+      activeQualityConfig.useComposer,
+      'interior',
+      (d, tot) => onLoadProgress(87 + Math.round((d / Math.max(1, tot)) * 8), 'COMPILING INTERIOR')
+    );
+    if (destroyed) return;
+    mark('v52:int-compile-done');
+
+    // 4) Capture interior CubeCamera probe (desktop High only) strictly AFTER precompile finishes
+    await yieldRaf();
+    if (destroyed) return;
+    if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
+      interior.captureReflectionProbe(renderer, scene);
+    }
+    mark('v52:probe-done');
+
+    // 5) Warm interior offscreen once (with exterior hidden) so 02->03 never renders un-uploaded VBOs/textures
+    freezeStaticMatrices(interiorGroup);
+    await yieldRaf();
+    if (destroyed) return;
+    warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(64, 64));
+    mark('v52:int-warmup-done');
+
+    // 6) Restore exterior-only state before dismissing #preloader (never render both zones in one frame!)
+    interiorGroup.visible = false;
+    exteriorGroup.visible = true;
+    watchtower.setLightsActive(false);
+    cabin.setLanternLightActive(true);
+    bonfire.setLightActive(true);
+    sceneRenderer.setZone('exterior', false);
+    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
+    sceneRenderer.bakeZoneShadows('exterior');
+    document.body.dataset.zone = 'exterior';
+    freezeStaticMatrices(exteriorGroup);
+    freezeStaticMatrices(atmosphere.skyGroup);
+    await yieldRaf();
+    if (destroyed) return;
+    warmUp(exteriorGroup, () => sceneRenderer.renderOffscreen(64, 64));
+    mark('v52:ext-warmup-done');
+
+    stage2Started = true;
+    stage2DataLoaded = true;
+    stage2Ready = true;
+    stage2Warming = false;
+    stage2WarmupQueued = false;
+    if (!isCoarseTouch) {
+      hdriTimerId = window.setTimeout(() => {
+        if (!destroyed) void sceneRenderer.loadRemainingEnvironmentHDRIs();
+      }, 3500);
+    }
+  };
+
+  // ── Preloader Asset Boot (zero heavy 3D render() loop until warmupSceneTimeSliced finishes) ──
   const bootstrapAssets = async () => {
-    onLoadProgress(30, 'STAGE 1 · NIGHT HDRI');
+    onLoadProgress(18, 'NIGHT HDRI');
     await sceneRenderer.loadEnvironmentHDRIs(activeMoodId);
     if (destroyed) return;
 
-    onLoadProgress(68, 'STAGE 1 · EXTERIOR CLEARING & CABIN');
+    onLoadProgress(34, 'EXTERIOR & CABIN');
     const loads: Array<Promise<unknown>> = [
       terrain.ready,
       cabin.ready,
@@ -1158,7 +1295,7 @@ export function createCabinExperience(
       forest.ready,
       watchtower.ready,
       atmosphere.ready,
-      interior.ready, // shared PBR cache only (zero interior GLB downloads in Stage 1)
+      interior.ready,
     ];
     if (config.sceneOptions.cabinModelUrl) {
       loads.push(loadOptionalCabinGLB(config.sceneOptions.cabinModelUrl, cabin.anchorGroup));
@@ -1166,13 +1303,20 @@ export function createCabinExperience(
     await Promise.all(loads);
     if (destroyed) return;
 
-    onLoadProgress(92, 'STAGE 1 · WARMING TRAILHEAD');
+    onLoadProgress(48, 'INTERIOR PROPS');
+    await interior.startBackgroundLoad();
+    if (destroyed) return;
+
     applyQualityToWorld(qualityController.getConfig());
+    interior.setQuality(qualityController.getConfig());
     sceneRenderer.setEnvironmentPreset(activeMoodId, 1.0);
     terrain.updateMood(currentMood);
     cabin.update(0, currentMood, activeMoodId, 1.0);
     bonfire.update(0, 0.016, currentFireIntensity);
     atmosphere.update(0, 0.016, currentMood, renderer.getPixelRatio());
+    watchtower.setLightsActive(false);
+    cabin.setLanternLightActive(true);
+    bonfire.setLightActive(true);
 
     const initialPose = sampleRailPose(0, window.innerWidth / Math.max(1, window.innerHeight));
     camera.position.set(initialPose.position.x, initialPose.position.y, initialPose.position.z);
@@ -1180,34 +1324,9 @@ export function createCabinExperience(
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
 
-    // Upload exterior textures gently across animation frames so the CSS brass lantern preloader stays silky smooth!
-    interiorGroup.visible = false;
-    exteriorGroup.visible = true;
-    sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
-    collectTexturesFrom(exteriorGroup);
-    collectTexturesFrom(atmosphere.skyGroup);
-    let initTexIdx = 0;
-    while (textureWarmupQueue.length > 0) {
-      const tex = textureWarmupQueue.shift();
-      if (tex) renderer.initTexture(tex as never);
-      initTexIdx += 1;
-      if (initTexIdx % 2 === 0 && !destroyed) {
-        await yieldRaf();
-      }
-    }
+    onLoadProgress(56, 'WARMING SCENES');
+    await warmupSceneTimeSliced();
     if (destroyed) return;
-    await sceneRenderer.precompile(exteriorGroup, scene, activeQualityConfig.useComposer);
-    if (destroyed) return;
-    await yieldRaf();
-    await sceneRenderer.precompile(atmosphere.skyGroup, scene, activeQualityConfig.useComposer);
-    if (destroyed) return;
-    await yieldRaf();
-    sceneRenderer.bakeZoneShadows('exterior');
-    document.body.dataset.zone = 'exterior';
-    freezeStaticMatrices(exteriorGroup);
-    freezeStaticMatrices(atmosphere.skyGroup);
-    await yieldRaf();
-    warmUp(exteriorGroup, () => sceneRenderer.renderOffscreen(64, 64));
 
     lastTime = performance.now() / 1000;
     assetsBooted = true;
@@ -1221,16 +1340,11 @@ export function createCabinExperience(
     } catch {
       // Ignore missing Performance API in constrained contexts
     }
-    // Hold the loading overlay for 2 extra animation frames so exterior shaders/N8AO finish warming behind it
     requestAnimationFrame(() => {
       if (destroyed) return;
       requestAnimationFrame(() => {
         if (destroyed) return;
         onReady();
-        // Wait 500ms after Stage 1 is interactive before kicking off Stage 2 background loading
-        stage2TimerId = window.setTimeout(() => {
-          if (!destroyed) kickOffStage2Background();
-        }, 500);
       });
     });
   };
@@ -1318,6 +1432,10 @@ export function createCabinExperience(
     camera.updateProjectionMatrix();
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     if (currentZone === 'exterior') {
+      const nearWatchtower = !exploreController.isExploring() && clamped >= 0.885;
+      watchtower.setLightsActive(nearWatchtower);
+      cabin.setLanternLightActive(!nearWatchtower);
+      bonfire.setLightActive(!nearWatchtower);
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, 0.016, currentFireIntensity);

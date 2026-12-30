@@ -53,7 +53,13 @@ export interface SceneRenderer {
   bakeZoneShadows: (zone: 'exterior' | 'interior') => void;
   requestShadowUpdate: () => void;
   applyMood: (mood: MoodState, fogScale: number) => void;
-  precompile: (root: Object3D, targetScene?: Scene, usesComposer?: boolean, zoneOverride?: 'exterior' | 'interior') => Promise<void>;
+  precompile: (
+    root: Object3D,
+    targetScene?: Scene,
+    usesComposer?: boolean,
+    zoneOverride?: 'exterior' | 'interior',
+    onSlice?: (done: number, total: number) => void
+  ) => Promise<void>;
   renderOffscreen: (width?: number, height?: number) => void;
   resize: (width: number, height: number) => void;
   render: (dt?: number) => void;
@@ -498,20 +504,51 @@ export function createSceneRenderer(
     root: Object3D,
     targetScene: Scene = scene,
     usesComposer = activeQuality.useComposer,
-    zoneOverride?: 'exterior' | 'interior'
+    zoneOverride?: 'exterior' | 'interior',
+    onSlice?: (done: number, total: number) => void
   ): Promise<void> => {
     let scratchRt: WebGLRenderTarget | null = null;
     const prevRt = renderer.getRenderTarget();
     const prevSunVis = sunLight.visible;
     const prevIntVis = interiorSunLight.visible;
     const prevZone = activeZone;
+    const hiddenLightsForCompile: Array<{ obj: Object3D; prevMask: number }> = [];
+    const isEffectivelyVisible = (obj: Object3D): boolean => {
+      let cur: Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+    const hideInactiveLights = () => {
+      if (hiddenLightsForCompile.length > 0) return;
+      // Three.js WebGLRenderer.compile() ignores light.visible & parent.visible when collecting lights,
+      // compiling every shader with ALL scene lights unless excluded via camera layers (layer 31 != layer 0).
+      targetScene.traverse((obj) => {
+        if (!(obj as { isLight?: boolean }).isLight) return;
+        if (!isEffectivelyVisible(obj)) {
+          hiddenLightsForCompile.push({ obj, prevMask: obj.layers.mask });
+          obj.layers.set(31);
+        }
+      });
+    };
+    const restoreInactiveLights = () => {
+      for (const entry of hiddenLightsForCompile) {
+        entry.obj.layers.mask = entry.prevMask;
+      }
+      hiddenLightsForCompile.length = 0;
+    };
     const applyZoneLights = () => {
-      if (!zoneOverride) return;
-      sunLight.visible = zoneOverride === 'exterior';
-      interiorSunLight.visible = zoneOverride === 'interior';
-      interiorSunLight.castShadow = false;
+      if (zoneOverride) {
+        sunLight.visible = zoneOverride === 'exterior';
+        interiorSunLight.visible = zoneOverride === 'interior';
+        interiorSunLight.castShadow = false;
+      }
+      hideInactiveLights();
     };
     const restoreZoneLights = () => {
+      restoreInactiveLights();
       if (!zoneOverride) return;
       sunLight.visible = prevSunVis;
       interiorSunLight.visible = prevIntVis;
@@ -556,14 +593,19 @@ export function createSceneRenderer(
       });
 
       const compiledMaterials = new Set<object>();
-      for (const obj of targets) {
+      const SLICE_SIZE = 2;
+      for (let i = 0; i < targets.length; i += SLICE_SIZE) {
         await yieldFrame();
         if (scratchRt) renderer.setRenderTarget(scratchRt);
         applyZoneLights();
-        const batch = renderer.compile(obj, camera, targetScene);
+        const end = Math.min(targets.length, i + SLICE_SIZE);
+        for (let j = i; j < end; j++) {
+          const batch = renderer.compile(targets[j]!, camera, targetScene);
+          batch.forEach((m) => compiledMaterials.add(m));
+        }
         restoreZoneLights();
         renderer.setRenderTarget(prevRt ?? null);
-        batch.forEach((m) => compiledMaterials.add(m));
+        onSlice?.(end, targets.length);
       }
 
       const ext = renderer.extensions.get('KHR_parallel_shader_compile');

@@ -32,6 +32,7 @@ export interface BonfireRig {
   ready: Promise<void>;
   /** Replaces fallback ring stones with instanced stones cloned from loaded rock_moss_set_01.glb */
   attachRingStonesFromGlb: (rockGlbRoot: Object3D) => void;
+  setLightActive: (active: boolean) => void;
   setQuality: (cfg: QualityTierConfig) => void;
   update: (time: number, dt: number, intensity: number) => void;
   dispose: () => void;
@@ -486,5 +487,9 @@ export function buildBonfire(
     smokeMat.dispose();
   };
 
-  return { group, worldPos, ready, attachRingStonesFromGlb, setQuality, update, dispose };
+  const setLightActive = (active: boolean) => {
+    fireLight.visible = active;
+  };
+
+  return { group, worldPos, ready, attachRingStonesFromGlb, setLightActive, setQuality, update, dispose };
 }

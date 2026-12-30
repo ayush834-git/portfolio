@@ -771,7 +771,6 @@ html[data-quality='low'] .liquid-glass-card::after {
   transform-origin: 50% 4px;
   will-change: transform;
   animation: lanternSway 4.4s ease-in-out infinite;
-  filter: drop-shadow(0 10px 26px rgba(245, 158, 11, 0.28));
 }
 
 .lantern-flame-group {

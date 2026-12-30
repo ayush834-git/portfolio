@@ -924,10 +924,7 @@ export function buildInterior(
   chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
   group.add(chandRod);
   // Lightweight non-shadow specular catch for chandelier & live furniture (Cycles GI lightMap owns room bounce)
-  const chandLight = new PointLight(0xffb46c, 0.58, 11.0, 1.6);
-  chandLight.position.set(chandAnchor.x, chandAnchor.y - 0.1, chandAnchor.z);
-  chandLight.castShadow = false;
-  group.add(chandLight);
+  // Chandelier PointLight removed (2K Cycles GI bake owns room overhead lighting; keeps <= 3 interior PointLights)
 
   // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (real shared nightSky / mood sky shows behind!) ─
   const firFoliageGeo = buildDroopingConiferFoliageGeometry();
@@ -1500,10 +1497,7 @@ export function buildInterior(
   credLamp.add(cLampBase, cLampStem, cLampShade);
   credenza.add(credLamp);
 
-  const credenzaBounceLight = new PointLight(0xffa452, 0.62, 3.2, 1.7);
-  credenzaBounceLight.position.set(1.62, credH + 0.3, 0.28);
-  credenzaBounceLight.castShadow = false;
-  credenza.add(credenzaBounceLight);
+  // Credenza bounce PointLight removed (baked into 2K Cycles GI lightmap)
 
   group.add(credenza);
 
@@ -1696,10 +1690,7 @@ export function buildInterior(
   skBulb.position.set(0, -0.015, 0.01);
   skPicLight.add(skArmL, skArmR, skTube, skBulb);
   skillsBoard.add(skPicLight);
-  const skLight = new PointLight(0xffbe74, 1.65, 2.8, 1.8);
-  skLight.position.set(0, 0.42, 0.34);
-  skLight.castShadow = false;
-  skillsBoard.add(skLight);
+  // Skills board PointLight removed (emissive picture-light strip + Cycles GI keep board crisp within 3-light budget)
   group.add(skillsBoard);
 
   interactables.push({
@@ -1710,11 +1701,7 @@ export function buildInterior(
     },
   });
 
-  // Real-time desk PointLight disabled since 04 Desk shadows & warm 2700K pool are baked into desk_baked.glb
-  const deskLampLight = new PointLight(0xffb46c, 0, 3.2, 2.0);
-  deskLampLight.visible = false;
-  deskLampLight.castShadow = false;
-  group.add(deskLampLight);
+  // Real-time deskLampLight removed (04 Desk lighting & shadows live in Cycles GI + single rolltopLampLight)
 
   // Very subtle slow-rising steam wisps above ceramic coffee mug
   const softSteamTex = createSoftSteamTexture();
@@ -2267,10 +2254,7 @@ export function buildInterior(
   addBox(0.068, 0.66, 0.12, -1.06, 3.06, 3.68, mwWoodMat, moonWinGroup);
 
   // Subtle cool-blue moonlight spill grazing the inner wooden sill & jambs (kept soft so tie_beam stays matte!)
-  const moonWinSpill = new PointLight(0x82b0ee, 0.95, 4.8, 1.8);
-  moonWinSpill.position.set(-1.5, 3.04, 3.38);
-  moonWinSpill.castShadow = false;
-  moonWinGroup.add(moonWinSpill);
+  // Clerestory moonlight spill PointLight removed (moon window parallax shader carries cool glow within 3-light budget)
   group.add(moonWinGroup);
 
   // Baked radial-gradient contact shadows for Lite tier (no shadow maps)
@@ -2706,10 +2690,7 @@ export function buildInterior(
       );
       dialBar.position.set(bCenter.x, bBox.min.y + bSize.y * 0.68, bBox.max.z + 0.002);
       radioWrap.add(dialBar);
-      const radioFaceLight = new PointLight(0xffb870, 0.28, 0.85, 1.6);
-      radioFaceLight.position.set(bCenter.x, bBox.min.y + bSize.y * 0.6, bBox.max.z + 0.16);
-      radioFaceLight.castShadow = false;
-      radioWrap.add(radioFaceLight);
+      // Radio dial PointLight removed (emissive amber dial carries glow within 3-light budget)
     } else {
       addBox(0.34, 0.18, 0.14, 0, 0.09, 0, darkTrimMat, radioWrap);
       const dialBar = new Mesh(new BoxGeometry(0.13, 0.032, 0.01), dialMat);
@@ -3231,8 +3212,7 @@ export function buildInterior(
     }
     fbSparkPosAttr.needsUpdate = true;
     fbSparkLifeAttr.needsUpdate = true;
-    chandLight.intensity = 0.58 + Math.min(0.2, mood.lanternIntensity * 0.06);
-    // Real-time deskLampLight stays disabled (Cycles bake owns 04 Desk lighting & shadows)
+    // Active interior PointLights capped strictly at 3 (hearthLight + rolltopLampLight + coffeeCandleLight)
 
     if (candleFlameMeshes.length > 0) {
       for (let i = 0; i < candleFlameMeshes.length; i++) {

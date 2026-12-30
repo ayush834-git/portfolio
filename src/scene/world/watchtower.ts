@@ -56,6 +56,7 @@ export function watchtowerLocalToWorld(lx: number, ly: number, lz: number, out =
 
 export interface WatchtowerRig {
   group: Group;
+  setLightsActive: (active: boolean) => void;
   ready: Promise<void>;
   dispose: () => void;
 }
@@ -122,18 +123,25 @@ export function buildWatchtower(): WatchtowerRig {
   bulb.position.y = -0.06;
   lanternGrp.add(rod, cap, basePlate, bulb);
 
-  // Local warm amber PointLight bathing top steps, deck planks & balustrade (no shadows)
+  // Local warm amber PointLight bathing top steps, deck planks & balustrade (off until Act 5 trail!)
   const lanternLight = new PointLight(0xffa44a, 24, 13.5, 1.5);
   lanternLight.position.set(0, -0.18, 0.08);
   lanternLight.castShadow = false;
+  lanternLight.visible = false;
   lanternGrp.add(lanternLight);
   group.add(lanternGrp);
 
-  // Crisp cool-silver moonlight rim grazing the angled wooden stair treads & X-braced rails
+  // Crisp cool-silver moonlight rim grazing the angled wooden stair treads & X-braced rails (off until Act 5 trail!)
   const stairMoonRim = new PointLight(0x8cb8f5, 22, 22, 1.45);
   stairMoonRim.position.set(-3.8, 7.6, 12.6);
   stairMoonRim.castShadow = false;
+  stairMoonRim.visible = false;
   group.add(stairMoonRim);
+
+  const setLightsActive = (active: boolean) => {
+    lanternLight.visible = active;
+    stairMoonRim.visible = active;
+  };
 
   const gltfLoader = new GLTFLoader();
   gltfLoader.setMeshoptDecoder(MeshoptDecoder);
@@ -168,5 +176,5 @@ export function buildWatchtower(): WatchtowerRig {
     bulb.geometry.dispose();
   };
 
-  return { group, ready, dispose };
+  return { group, setLightsActive, ready, dispose };
 }

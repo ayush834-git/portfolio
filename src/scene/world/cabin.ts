@@ -52,6 +52,7 @@ export interface CabinRig {
   nameplate: PorchNameplateHook;
   lanternHit: PorchNameplateHook;
   toggleLanternBoost: () => boolean;
+  setLanternLightActive: (active: boolean) => void;
   setDoorOpenFactor: (factor: number) => void;
   setQuality: (cfg: QualityTierConfig) => void;
   ready: Promise<void>;
@@ -1152,9 +1153,8 @@ export function buildCabin(
   let doorSwingOpen = 0;
   let porchDoorHinge: Group | null = null;
   let vestibuleGrp: Group | null = null;
-  let vestibuleLight: PointLight | null = null;
-  let vestibuleGlowMat: MeshBasicMaterial | null = null;
-  const vestibuleMats: MeshBasicMaterial[] = [];
+  let vestibuleGlowMat: ShaderMaterial | null = null;
+  const vestibuleMats: Array<MeshBasicMaterial | ShaderMaterial> = [];
 
   const doorInteriorCanvas = document.createElement('canvas');
   doorInteriorCanvas.width = 128;
@@ -1257,7 +1257,6 @@ export function buildCabin(
     if (vestibuleGrp) {
       vestibuleGrp.visible = f > 0.01;
     }
-    doorWedge.visible = f > 0.01 || !cabinShellLoaded;
   };
   const doorLeaf = new Mesh(new BoxGeometry(doorW, doorH, 0.08), beamMat);
   doorLeaf.position.set(doorW / 2, doorH / 2, 0);
@@ -1285,24 +1284,8 @@ export function buildCabin(
   doorPivot.add(knobRosette, knobStem, knob);
   anchorGroup.add(doorPivot);
 
-  // Soft additive golden light wedge spilled onto porch planks from ajar door
-  const wedgeMat = new MeshBasicMaterial({
-    color: new Color('#ffbb66'),
-    transparent: true,
-    opacity: 0.22,
-    blending: AdditiveBlending,
-    depthWrite: false,
-    side: DoubleSide,
-  });
-  const doorWedge = new Mesh(new PlaneGeometry(0.95, 2.25), wedgeMat);
-  doorWedge.rotation.x = -Math.PI / 2;
-  doorWedge.rotation.z = -0.22;
-  doorWedge.position.set(-0.18, deckY + 0.076, frontWallZ + 1.05);
-  anchorGroup.add(doorWedge);
-
-  const doorLight = new PointLight(0xffa94a, 0.8, 5.2, 2);
-  doorLight.position.set(-0.28, deckY + 1.25, frontWallZ + 0.28);
-  anchorGroup.add(doorLight);
+  // Flat additive doorWedge rectangle & extra doorLight removed so zero rectangular light box can spill onto the porch
+  // and active exterior PointLights stay strictly <= 2 (campfire + porch lantern).
 
   // 8. Recessed Multi-Layer Parallax Mullioned Windows + Schlick Fresnel Glass (LITE canvas fallback)
   exteriorWindows.push(
@@ -1639,9 +1622,6 @@ export function buildCabin(
       legacyExtShellGroup.visible = false;
       doorPivot.visible = false;
       doorWarmBack.visible = false;
-      doorWedge.position.set(-3.58, 0.488, 2.38);
-      doorWedge.rotation.z = 0;
-      doorWedge.visible = doorSwingOpen > 0.01;
       chair.visible = false;
       stool.visible = false;
       rack.visible = false;
@@ -1874,7 +1854,6 @@ export function buildCabin(
       plaqueGroup.position.set(-4.46, 1.5, 1.88);
       plaqueGroup.scale.setScalar(0.76);
       plaqueGroup.rotation.y = 0;
-      doorLight.position.set(-3.96, 1.55, 2.38);
 
       // Attach quantized Meshopt GLB directly (skipping mergeGeometries so Interleaved/quantized buffers never drop!)
       anchorGroup.add(extShellGlb);
@@ -1939,13 +1918,39 @@ export function buildCabin(
         color: new Color('#8c5339'),
         side: DoubleSide,
       });
-      vestibuleGlowMat = new MeshBasicMaterial({
-        color: new Color(1.0, 0.48, 0.14),
+      vestibuleGlowMat = new ShaderMaterial({
+        precision: 'highp',
         transparent: true,
-        opacity: 0.08,
-        blending: AdditiveBlending,
         depthWrite: false,
+        blending: AdditiveBlending,
         side: DoubleSide,
+        fog: false,
+        uniforms: {
+          uColor: { value: new Color(1.0, 0.56, 0.22) },
+          uOpacity: { value: 0.06 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          void main() {
+            float edgeMask =
+              smoothstep(0.0, 0.28, vUv.x) *
+              smoothstep(1.0, 0.72, vUv.x) *
+              smoothstep(0.0, 0.28, vUv.y) *
+              smoothstep(1.0, 0.72, vUv.y);
+            float radial = smoothstep(0.5, 0.08, length(vUv - 0.5));
+            gl_FragColor = vec4(uColor, edgeMask * radial * uOpacity);
+          }
+        `,
       });
       extShellMaterials.push(vestWallMat);
       vestibuleMats.push(vestFloorMat, vestRugMat, vestibuleGlowMat);
@@ -1979,10 +1984,8 @@ export function buildCabin(
       const lintel = new Mesh(new BoxGeometry(0.96, 0.08, 0.24), vestWallMat);
       lintel.position.set(-3.585, 2.19, 1.52);
 
-      vestibuleLight = new PointLight(0xff9c3e, 0, 5.2, 1.55);
-      vestibuleLight.position.set(-3.58, 1.18, 0.72);
-      vestibuleLight.castShadow = false;
-      vestGrp.add(vFloor, vRug, vGlow, vBack, vSideL, vSideR, vCeil, jambL, jambR, lintel, vestibuleLight);
+      // Extra vestibuleLight omitted to cap active exterior PointLights at 2 (campfire + porch lantern)
+      vestGrp.add(vFloor, vRug, vGlow, vBack, vSideL, vSideR, vCeil, jambL, jambR, lintel);
       anchorGroup.add(vestGrp);
       cabinShellLoaded = true;
     }
@@ -2330,8 +2333,6 @@ export function buildCabin(
       stool,
       mug,
       doorWarmBack,
-      doorWedge,
-      doorLight,
     ]);
     for (const w of exteriorWindows) {
       excludeSet.add(w.roomMesh);
@@ -2493,12 +2494,8 @@ export function buildCabin(
     // Dial back real-time lantern & door fill once Cycles UV1 lightmap owns static porch bounce
     const dynScale = cabinShellLoaded ? 0.46 : 1.0;
     lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
-    doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale * (1 + doorSwingOpen * 1.15);
-    if (vestibuleLight) {
-      vestibuleLight.intensity = (0.28 + doorSwingOpen * 1.95) * flicker;
-    }
     if (vestibuleGlowMat) {
-      vestibuleGlowMat.opacity = Math.min(0.18, 0.05 + doorSwingOpen * 0.12);
+      vestibuleGlowMat.uniforms.uOpacity!.value = Math.min(0.11, 0.03 + doorSwingOpen * 0.08);
     }
 
     const glowScale = (0.55 + mood.lanternIntensity * 0.42) * (lanternBoosted ? 1.28 : 1.0);
@@ -2507,7 +2504,6 @@ export function buildCabin(
       Math.min(0.84, 0.68 * glowScale),
       Math.min(0.42, 0.31 * glowScale)
     );
-    wedgeMat.opacity = Math.min(0.14, doorSwingOpen * 0.12);
 
     const preset = WINDOW_PRESETS[moodId];
     for (const m of extShellMaterials) {
@@ -2560,7 +2556,7 @@ export function buildCabin(
       stonePierMat, stoneChimneyMat, stoneCapMat,
       winMatLeft, winMatRight, winMatSide, extGlassMat,
       winLiteLeft, winLiteRight,
-      wedgeMat, glassMat, logMat, logEndMat,
+      glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
       ...heroWindowMats,
@@ -2578,5 +2574,9 @@ export function buildCabin(
     lanternHitMat.dispose();
   };
 
-  return { group, anchorGroup, chimneyTopWorld, lanternWorld, frontWindowWorlds, pushInWindowWorld, nameplate, lanternHit, toggleLanternBoost, setDoorOpenFactor, setQuality, ready, update, dispose };
+  const setLanternLightActive = (active: boolean) => {
+    lanternLight.visible = active;
+  };
+
+  return { group, anchorGroup, chimneyTopWorld, lanternWorld, frontWindowWorlds, pushInWindowWorld, nameplate, lanternHit, toggleLanternBoost, setLanternLightActive, setDoorOpenFactor, setQuality, ready, update, dispose };
 }
