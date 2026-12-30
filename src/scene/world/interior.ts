@@ -2824,33 +2824,30 @@ export function buildInterior(
     ctBook.add(ctPages);
     group.add(ctBook);
 
-    // Hero tufted black leather lounge chair + lamp-topped round side table beside stone fireplace
+    // Hero tufted black leather lounge chair + round side table beside stone fireplace (table lamp removed for clean firelit mood)
     if (heroLoungeGlb) {
       const wrap = new Group();
+      // Fit before hiding the lamp sub-mesh so chair & end table keep their exact original scale and floor grounding.
+      fitToHeight(heroLoungeGlb, 1.56, false);
+      const lampMeshes: Mesh[] = [];
       heroLoungeGlb.traverse((c) => {
         const m = c as Mesh;
         if (!m.isMesh) return;
+        const meshName = (m.name || '').toLowerCase();
         const mats = Array.isArray(m.material) ? m.material : [m.material];
-        for (const raw of mats) {
-          if (raw instanceof MeshStandardMaterial && (raw.name || '').toLowerCase().includes('lamp')) {
-            // Turn ON the cream table lamp warmly (2600K emissive, zero white blowout!)
-            raw.color.multiplyScalar(1.04);
-            raw.emissive.set('#ffbe73');
-            raw.emissiveIntensity = 0.56;
-            raw.needsUpdate = true;
-          }
+        const isLampMat = mats.some((raw) => (raw?.name || '').toLowerCase().includes('lamp'));
+        if (meshName.includes('lamp') || isLampMat) {
+          lampMeshes.push(m);
         }
       });
-      fitToHeight(heroLoungeGlb, 1.56, false);
+      for (const lamp of lampMeshes) {
+        lamp.visible = false;
+        lamp.removeFromParent();
+      }
       wrap.add(heroLoungeGlb);
       wrap.position.set(-2.45, 0.012, 1.24);
       wrap.rotation.y = 2.38;
       group.add(wrap);
-      // Warm 2600K lamp pool grazing tufted leather chair buttons, stone fireplace & brass gramophone!
-      const loungeLampLight = new PointLight(0xffae52, 2.05, 4.4, 2.0);
-      loungeLampLight.position.set(-2.65, 1.32, 1.56);
-      loungeLampLight.castShadow = false;
-      group.add(loungeLampLight);
       await yieldFrame();
     }
 
