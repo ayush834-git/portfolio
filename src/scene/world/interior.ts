@@ -6,7 +6,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  CatmullRomCurve3,
   CircleGeometry,
   Color,
   ConeGeometry,
@@ -20,7 +19,6 @@ import {
   Group,
   HalfFloatType,
   InstancedMesh,
-  LatheGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
@@ -42,7 +40,6 @@ import {
   SRGBColorSpace,
   Texture,
   TextureLoader,
-  TubeGeometry,
   Vector2,
   Vector3,
   WebGLCubeRenderTarget,
@@ -924,95 +921,7 @@ export function buildInterior(
     }
   }
 
-  // Procedural 6-arm forged-iron cabin chandelier hung cleanly below the ~2.97m tie beam at (0, 2.58, -0.2) — 0 extra PointLights
-  const chandAnchor = new Vector3(0, 2.58, -0.2);
-  const agedIronMat = new MeshStandardMaterial({
-    color: 0x2b221b,
-    metalness: 0.72,
-    roughness: 0.42,
-    emissive: new Color(0x000000),
-    emissiveIntensity: 0,
-    envMapIntensity: 1.0,
-  });
-  const chandShadeMat = new MeshStandardMaterial({
-    color: 0xead7b7,
-    roughness: 0.88,
-    metalness: 0.0,
-    emissive: new Color(0xffa442),
-    emissiveIntensity: 0.34,
-    side: DoubleSide,
-    transparent: false,
-    depthWrite: true,
-  });
-  const chandBulbMat = new MeshBasicMaterial({ color: 0xffd896 });
-  disposableMaterials.push(agedIronMat, chandShadeMat, chandBulbMat);
-
-  const chandelierGroup = new Group();
-  chandelierGroup.name = 'chandelier-procedural';
-  chandelierGroup.position.copy(chandAnchor);
-
-  // Tapered ceiling canopy flush against the ridge beam (world ~4.13 -> local +1.55, tucked cleanly to +1.61)
-  const canopy = new Mesh(new CylinderGeometry(0.088, 0.026, 0.075, 20), agedIronMat);
-  canopy.position.y = 1.575;
-  chandelierGroup.add(canopy);
-
-  // Slim vertical forged-iron downrod from canopy collar down into central baluster hub
-  const rodLen = 1.49;
-  const downrod = new Mesh(new CylinderGeometry(0.012, 0.012, rodLen, 12), agedIronMat);
-  downrod.position.y = 1.55 - rodLen / 2;
-  chandelierGroup.add(downrod);
-
-  // Turned central baluster hub with neck collar, urn belly, ring flange & drop finial
-  const hubProfile = [
-    new Vector2(0.0, -0.32),
-    new Vector2(0.012, -0.29),
-    new Vector2(0.024, -0.25),
-    new Vector2(0.016, -0.20),
-    new Vector2(0.056, -0.14),
-    new Vector2(0.068, -0.09),
-    new Vector2(0.062, -0.03),
-    new Vector2(0.074, 0.0),
-    new Vector2(0.048, 0.03),
-    new Vector2(0.028, 0.07),
-    new Vector2(0.036, 0.09),
-    new Vector2(0.020, 0.12),
-    new Vector2(0.012, 0.14),
-  ];
-  const hubMesh = new Mesh(new LatheGeometry(hubProfile, 20), agedIronMat);
-  chandelierGroup.add(hubMesh);
-
-  // Shared geometries for the 6 curved scroll arms, bobeches, candle sockets, linen shades & bulbs
-  const armCurve = new CatmullRomCurve3([
-    new Vector3(0.038, -0.04, 0),
-    new Vector3(0.22, -0.20, 0),
-    new Vector3(0.38, -0.03, 0),
-  ]);
-  const armGeo = new TubeGeometry(armCurve, 22, 0.011, 8, false);
-  const bobecheGeo = new CylinderGeometry(0.046, 0.022, 0.022, 18);
-  const socketGeo = new CylinderGeometry(0.016, 0.018, 0.068, 14);
-  const shadeGeo = new CylinderGeometry(0.052, 0.105, 0.135, 24, 1, true);
-  const bulbGeo = new SphereGeometry(0.016, 12, 10);
-  bulbGeo.scale(0.8, 1.35, 0.8);
-
-  for (let i = 0; i < 6; i++) {
-    const armPivot = new Group();
-    armPivot.rotation.y = (i * Math.PI) / 3;
-
-    const armMesh = new Mesh(armGeo, agedIronMat);
-    const bobeche = new Mesh(bobecheGeo, agedIronMat);
-    bobeche.position.set(0.38, -0.022, 0);
-    const socket = new Mesh(socketGeo, agedIronMat);
-    socket.position.set(0.38, 0.018, 0);
-    const shade = new Mesh(shadeGeo, chandShadeMat);
-    shade.position.set(0.38, 0.105, 0);
-    const bulb = new Mesh(bulbGeo, chandBulbMat);
-    bulb.position.set(0.38, 0.095, 0);
-
-    armPivot.add(armMesh, bobeche, socket, shade, bulb);
-    chandelierGroup.add(armPivot);
-  }
-  group.add(chandelierGroup);
-  // Chandelier PointLight removed (2K Cycles GI bake owns room overhead lighting; keeps <= 3 interior PointLights)
+  // Chandelier removed (2K Cycles GI bake owns room overhead lighting; keeps <= 3 interior PointLights)
 
   // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (distributed across both left & right panes!) ─
   const firFoliageGeo = buildDroopingConiferFoliageGeometry();
