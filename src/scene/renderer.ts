@@ -505,47 +505,86 @@ export function createSceneRenderer(
     const prevSunVis = sunLight.visible;
     const prevIntVis = interiorSunLight.visible;
     const prevZone = activeZone;
+    const applyZoneLights = () => {
+      if (!zoneOverride) return;
+      sunLight.visible = zoneOverride === 'exterior';
+      interiorSunLight.visible = zoneOverride === 'interior';
+      interiorSunLight.castShadow = false;
+    };
+    const restoreZoneLights = () => {
+      if (!zoneOverride) return;
+      sunLight.visible = prevSunVis;
+      interiorSunLight.visible = prevIntVis;
+      activeZone = prevZone;
+    };
+    const yieldFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
     try {
-      if (zoneOverride) {
-        // Match exact light configuration synchronously while compile() builds program keys,
-        // then restore immediately before awaiting polling -> ZERO flash & ZERO recompile in probe/entry!
-        sunLight.visible = zoneOverride === 'exterior';
-        interiorSunLight.visible = zoneOverride === 'interior';
-        interiorSunLight.castShadow = false;
-      }
       if (usesComposer) {
+        // samples is excluded from Three.js program cache keys, so 0 avoids a needless 4x MSAA buffer on 1x1 precompile.
         scratchRt = new WebGLRenderTarget(1, 1, {
           type: HalfFloatType,
-          samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+          samples: 0,
         });
-        renderer.setRenderTarget(scratchRt);
       }
-      const materials = renderer.compile(root, camera, targetScene);
-      renderer.setRenderTarget(prevRt ?? null);
-      if (zoneOverride) {
-        sunLight.visible = prevSunVis;
-        interiorSunLight.visible = prevIntVis;
-        activeZone = prevZone;
+      // Collect one representative object per unique material so shader compiles trickle across rAF ticks
+      // instead of blocking the preloader thread for several seconds in one compile() burst.
+      const seenMatKeys = new Set<string>();
+      const targets: Object3D[] = [];
+      root.traverse((obj) => {
+        const anyObj = obj as {
+          isMesh?: boolean;
+          isPoints?: boolean;
+          isLine?: boolean;
+          isSprite?: boolean;
+          isInstancedMesh?: boolean;
+          material?: unknown;
+        };
+        if (!(anyObj.isMesh || anyObj.isPoints || anyObj.isLine || anyObj.isSprite) || !anyObj.material) return;
+        const mats = Array.isArray(anyObj.material) ? anyObj.material : [anyObj.material];
+        const instTag = anyObj.isInstancedMesh ? '1' : '0';
+        let hasNew = false;
+        for (const m of mats) {
+          if (m && typeof m === 'object') {
+            const key = `${(m as { uuid?: string }).uuid ?? ''}:${instTag}`;
+            if (!seenMatKeys.has(key)) {
+              seenMatKeys.add(key);
+              hasNew = true;
+            }
+          }
+        }
+        if (hasNew) targets.push(obj);
+      });
+
+      const compiledMaterials = new Set<object>();
+      for (const obj of targets) {
+        await yieldFrame();
+        if (scratchRt) renderer.setRenderTarget(scratchRt);
+        applyZoneLights();
+        const batch = renderer.compile(obj, camera, targetScene);
+        restoreZoneLights();
+        renderer.setRenderTarget(prevRt ?? null);
+        batch.forEach((m) => compiledMaterials.add(m));
       }
+
       const ext = renderer.extensions.get('KHR_parallel_shader_compile');
       const props = renderer.properties;
       await new Promise<void>((resolve) => {
         const poll = () => {
           let pending = false;
-          materials.forEach((mat) => {
+          compiledMaterials.forEach((mat) => {
             const p = props.get(mat) as { currentProgram?: { isReady?: () => boolean } } | undefined;
             if (!p?.currentProgram || typeof p.currentProgram.isReady !== 'function') {
               // Material program was evicted/recompiled or not yet attached — drop safely instead of throwing.
-              materials.delete(mat);
+              compiledMaterials.delete(mat);
               return;
             }
             if (p.currentProgram.isReady()) {
-              materials.delete(mat);
+              compiledMaterials.delete(mat);
             } else {
               pending = true;
             }
           });
-          if (!pending || materials.size === 0) {
+          if (!pending || compiledMaterials.size === 0) {
             resolve();
             return;
           }
@@ -555,12 +594,8 @@ export function createSceneRenderer(
         else window.setTimeout(poll, 10);
       });
     } catch {
+      restoreZoneLights();
       renderer.setRenderTarget(prevRt ?? null);
-      if (zoneOverride) {
-        sunLight.visible = prevSunVis;
-        interiorSunLight.visible = prevIntVis;
-        activeZone = prevZone;
-      }
     } finally {
       scratchRt?.dispose();
     }
@@ -570,7 +605,7 @@ export function createSceneRenderer(
   const renderOffscreen = (w = 128, h = 128) => {
     const rt = new WebGLRenderTarget(Math.max(1, w), Math.max(1, h), {
       type: HalfFloatType,
-      samples: activeQuality.useComposer && renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: 0,
     });
     const prevRt = renderer.getRenderTarget();
     try {

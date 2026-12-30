@@ -240,6 +240,7 @@ function boot(): void {
     const hud = new Hud(PORTFOLIO, {
       onNavigate: navigate,
       onToggleExplore: () => experience?.toggleExploreMode(),
+      onToggleZone: () => experience?.toggleZone(),
       onSelectMood: (moodId) => experience?.setMoodPreset(moodId),
       onSelectQuality: (pref) => {
         experience?.setQualityPreference(pref);

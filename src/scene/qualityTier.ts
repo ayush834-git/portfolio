@@ -117,7 +117,7 @@ export function getQualityTierConfig(
     useBloom: true,
     maxDpr: 1.5,
     shadowMapEnabled: true,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
     useContactShadows: false,
     treeRatio: 1.0,
     starCount: 5500,

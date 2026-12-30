@@ -352,7 +352,7 @@ describe('qualityTier engine & portrait camera framing', () => {
       devicePixelRatio: 3,
     });
     expect(high.useN8ao).toBe(false);
-    expect(high.shadowMapSize).toBe(2048);
+    expect(high.shadowMapSize).toBe(1024);
     expect(high.starCount).toBe(5500);
     expect(med.useComposer).toBe(false);
     expect(med.useN8ao).toBe(false);

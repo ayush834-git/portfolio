@@ -23,6 +23,7 @@ function deriveInitials(wordmark: string): string {
 export interface HudCallbacks {
   onNavigate: (anchorProgress: number) => void;
   onToggleExplore: () => void;
+  onToggleZone?: () => void;
   onSelectMood: (id: MoodPresetId) => void;
   onSelectQuality: (pref: QualityPreference) => void;
   onToggleSound: () => void;
@@ -46,7 +47,9 @@ export class Hud {
   private readonly railFill: HTMLElement | null;
   private readonly mobileProgressBar: HTMLElement | null;
   private readonly exploreBtn: HTMLButtonElement | null;
+  private readonly exploreZoneBtn: HTMLButtonElement | null;
   private readonly mobileExploreBtn: HTMLButtonElement | null;
+  private readonly mobileZoneBtn: HTMLButtonElement | null;
   private readonly mobileMenuBtn: HTMLButtonElement | null;
   private readonly mobileMenuSheet: HTMLElement | null;
   private readonly mobileFrameStrip: HTMLElement | null;
@@ -66,6 +69,7 @@ export class Hud {
   private lastChapterId = '';
   private lastTelemetryKey = '';
   private lastMode = '';
+  private lastZone = '';
   private lastMoodId: MoodPresetId | '' = '';
   private lastQualityPref: QualityPreference | '' = '';
   private lastQualityTier: QualityTier | '' = '';
@@ -120,6 +124,9 @@ export class Hud {
               ? `<a class="hud-resume-link" href="${config.owner.resumeUrl}" target="_blank" rel="noopener" aria-label="Open Resume PDF">Resume ↗</a>`
               : ''
           }
+          <button type="button" class="hud-explore-zone-btn" id="hud-explore-zone-btn" hidden title="Switch Inside / Outside (F)">
+            Step Inside
+          </button>
           <button type="button" class="hud-explore-btn" id="hud-explore-toggle" aria-pressed="false" title="Toggle Free Roam (E)">
             Explore
           </button>
@@ -152,6 +159,8 @@ export class Hud {
       }
       this.exploreBtn = topbar.querySelector<HTMLButtonElement>('#hud-explore-toggle');
       this.exploreBtn?.addEventListener('click', () => cb.onToggleExplore());
+      this.exploreZoneBtn = topbar.querySelector<HTMLButtonElement>('#hud-explore-zone-btn');
+      this.exploreZoneBtn?.addEventListener('click', () => cb.onToggleZone?.());
       this.mobileExploreBtn = topbar.querySelector<HTMLButtonElement>('#mobile-explore-toggle');
       this.mobileExploreBtn?.addEventListener('click', () => {
         this.setMenuOpen(false);
@@ -161,6 +170,7 @@ export class Hud {
       this.mobileMenuBtn?.addEventListener('click', () => this.setMenuOpen(!this.menuOpen));
     } else {
       this.exploreBtn = null;
+      this.exploreZoneBtn = null;
       this.mobileExploreBtn = null;
       this.mobileMenuBtn = null;
     }
@@ -228,6 +238,9 @@ export class Hud {
 
     this.buildMobileMenuSheet();
     this.buildMobileExploreControls();
+    this.mobileZoneBtn =
+      this.mobileExploreControls?.querySelector<HTMLButtonElement>('#mobile-zone-toggle-btn') ??
+      null;
 
     this.statusText = document.getElementById('hud-status-text');
     this.railFill = document.getElementById('rail-fill');
@@ -377,9 +390,14 @@ export class Hud {
   private buildMobileExploreControls(): void {
     if (!this.mobileExploreControls) return;
     this.mobileExploreControls.innerHTML = `
-      <button type="button" class="mobile-exit-explore liquid-glass-pill" id="mobile-exit-explore-btn">
-        Exit Explore
-      </button>
+      <div class="mobile-explore-top-actions">
+        <button type="button" class="mobile-zone-explore liquid-glass-pill" id="mobile-zone-toggle-btn">
+          Step Inside
+        </button>
+        <button type="button" class="mobile-exit-explore liquid-glass-pill" id="mobile-exit-explore-btn">
+          Exit Explore
+        </button>
+      </div>
       <div class="touch-dpad liquid-glass-card" role="group" aria-label="Move camera">
         <button type="button" class="dpad-btn dpad-up" data-dir="forward" aria-label="Move forward">↑</button>
         <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Move left">←</button>
@@ -388,6 +406,9 @@ export class Hud {
       </div>
     `;
 
+    this.mobileExploreControls
+      .querySelector('#mobile-zone-toggle-btn')
+      ?.addEventListener('click', () => this.cb.onToggleZone?.());
     this.mobileExploreControls
       .querySelector('#mobile-exit-explore-btn')
       ?.addEventListener('click', () => this.cb.onToggleExplore());
@@ -510,12 +531,21 @@ export class Hud {
       }
     }
 
-    if (this.lastMode !== frame.mode) {
+    if (this.lastMode !== frame.mode || this.lastZone !== frame.zone) {
       this.lastMode = frame.mode;
+      this.lastZone = frame.zone;
+      const zoneLabel = frame.zone === 'exterior' ? 'Step Inside' : 'Step Outside';
       if (this.exploreBtn) {
-        this.exploreBtn.textContent = exploring ? 'Story' : 'Explore';
+        this.exploreBtn.textContent = exploring ? 'Exit Explore' : 'Explore';
         this.exploreBtn.setAttribute('aria-pressed', String(exploring));
         this.exploreBtn.classList.toggle('is-active', exploring);
+      }
+      if (this.exploreZoneBtn) {
+        this.exploreZoneBtn.hidden = !exploring;
+        this.exploreZoneBtn.textContent = zoneLabel;
+      }
+      if (this.mobileZoneBtn) {
+        this.mobileZoneBtn.textContent = zoneLabel;
       }
       if (this.mobileExploreBtn) {
         this.mobileExploreBtn.setAttribute('aria-pressed', String(exploring));

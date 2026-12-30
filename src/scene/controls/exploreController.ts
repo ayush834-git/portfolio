@@ -58,10 +58,10 @@ export const DEFAULT_EXPLORE_BOUNDS: ExploreBounds = {
 };
 
 export const DEFAULT_INTERIOR_BOUNDS: InteriorExploreBounds = {
-  minX: -4.15,
-  maxX: 4.15,
-  minZ: -3.35,
-  maxZ: 3.35,
+  minX: -4.05,
+  maxX: 4.05,
+  minZ: -3.25,
+  maxZ: 3.25,
   eyeHeight: 1.65,
   obstacles: [
     // Study desk along East window

@@ -482,9 +482,9 @@ export function createCabinExperience(
     document.body.dataset.zone = zone;
     if (snapExplorePose) {
       if (zone === 'interior') {
-        exploreController.setZone('interior', { x: 0, y: 1.65, z: 2.2, yaw: 0, pitch: 0 });
+        exploreController.setZone('interior', { x: 0, y: 1.65, z: 2.1, yaw: 0, pitch: 0 });
       } else {
-        exploreController.setZone('exterior', { x: 0, y: 1.65, z: 6.8, yaw: 0, pitch: 0 });
+        exploreController.setZone('exterior', { x: -3.55, y: 1.65, z: 6.2, yaw: 0.05, pitch: 0.04 });
       }
     } else {
       exploreController.setZone(zone);
@@ -495,7 +495,29 @@ export function createCabinExperience(
 
   const toggleZone = () => {
     if (exploreController.isExploring()) {
-      applyZone(currentZone === 'exterior' ? 'interior' : 'exterior', true);
+      const nextZone: ExploreZone = currentZone === 'exterior' ? 'interior' : 'exterior';
+      if (zoneFadeActive) return;
+      zoneFadeActive = true;
+      const runSwap = async () => {
+        if (nextZone === 'interior' && !stage2Ready) {
+          kickOffStage2Background();
+          scheduleStage2Warmup();
+        }
+        if (cutVeil) {
+          cutVeil.style.transition = 'opacity 125ms ease';
+          cutVeil.style.opacity = '0.96';
+        }
+        await new Promise<void>((r) => window.setTimeout(r, 125));
+        if (destroyed) return;
+        applyZone(nextZone, true);
+        if (cutVeil) {
+          cutVeil.style.opacity = '0';
+        }
+        await new Promise<void>((r) => window.setTimeout(r, 125));
+        if (cutVeil) cutVeil.style.transition = '';
+        zoneFadeActive = false;
+      };
+      void runSwap();
     } else {
       scrollToProgress(currentZone === 'exterior' ? 0.435 : 0.0);
     }
@@ -544,12 +566,12 @@ export function createCabinExperience(
       },
     },
     bounds: {
-      maxRadius: 21,
+      maxRadius: 24,
       eyeHeight: 1.65,
-      cabinMinX: -3.9,
-      cabinMaxX: 4.25,
-      cabinMinZ: -4.25,
-      cabinMaxZ: 4.55,
+      cabinMinX: -5.85,
+      cabinMaxX: 5.5,
+      cabinMinZ: -3.8,
+      cabinMaxZ: 3.65,
     },
     onModeChange: (mode) => {
       currentMode = mode;
@@ -733,6 +755,7 @@ export function createCabinExperience(
   let tickerAttached = false;
   let lastBlendVeil = '';
   let lastCutVeil = '';
+  let zoneFadeActive = false;
   let lastScrollCamValid = false;
   let lastCamPx = 0;
   let lastCamPy = 0;
@@ -1050,7 +1073,7 @@ export function createCabinExperience(
         blendVeil.style.opacity = nextBlend;
       }
     }
-    if (cutVeil) {
+    if (cutVeil && !zoneFadeActive) {
       // Smooth dark-vignette moonlit cross-fade breath across 06b -> 07a (0.845 -> 0.870)
       const isWindowExit = currentProgress >= 0.84 && currentProgress <= 0.878;
       const rawCut = Math.max(cutFlashAlpha, telemetry.cutPulse * (isWindowExit ? 0.92 : 0.42));
@@ -1184,7 +1207,7 @@ export function createCabinExperience(
     freezeStaticMatrices(exteriorGroup);
     freezeStaticMatrices(atmosphere.skyGroup);
     await yieldRaf();
-    warmUp(exteriorGroup, () => sceneRenderer.render(0.016));
+    warmUp(exteriorGroup, () => sceneRenderer.renderOffscreen(64, 64));
 
     lastTime = performance.now() / 1000;
     assetsBooted = true;

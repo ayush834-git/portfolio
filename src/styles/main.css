@@ -1030,6 +1030,18 @@ html[data-quality='low'] .liquid-glass-card::after {
   color: var(--ink);
 }
 
+.hud-nav button.hud-explore-zone-btn {
+  background: rgba(255, 240, 220, 0.12);
+  color: var(--accent);
+  border: 1px solid rgba(235, 177, 90, 0.34);
+  font-weight: 500;
+  margin-left: 0.14rem;
+}
+
+.hud-nav button.hud-explore-zone-btn:hover {
+  background: rgba(235, 177, 90, 0.22);
+}
+
 .hud-nav button.hud-explore-btn {
   background: var(--inner-btn-bg);
   color: var(--ink);
@@ -2778,10 +2790,27 @@ body.is-exploring .chapter-guidance {
     display: none;
   }
 
-  .mobile-exit-explore {
+  .mobile-explore-top-actions {
     position: absolute;
     top: calc(env(safe-area-inset-top, 0px) + 0.72rem);
     right: 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.48rem;
+  }
+
+  .mobile-zone-explore {
+    padding: 0.56rem 0.92rem;
+    color: var(--accent);
+    background-color: rgba(18, 16, 15, 0.62);
+    border: 1px solid rgba(235, 177, 90, 0.34);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .mobile-exit-explore {
     padding: 0.56rem 0.96rem;
     color: var(--accent-ink);
     background-color: var(--accent);

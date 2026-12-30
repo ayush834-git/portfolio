@@ -832,6 +832,7 @@ export function buildCabin(
   legacyExtShellGroup.name = 'legacy-ext-shell';
   anchorGroup.add(legacyExtShellGroup);
   const extShellMaterials: MeshStandardMaterial[] = [];
+  const heroWindowMats: MeshStandardMaterial[] = [];
   const extGlowMats: MeshBasicMaterial[] = [];
   let cabinShellLoaded = false;
 
@@ -1650,45 +1651,150 @@ export function buildCabin(
         w.glassMesh.visible = false;
       }
 
-      // Soft warm golden tungsten window pane texture (curtain pleats + cross muntin, zero orange bullseye dot!)
+      // ── 3-Layer Realistic Recessed Cabin Windows (Interior Vignette + Curtains, 3D Mullions, Reflective Glass) ──
       const heroWinCanvas = document.createElement('canvas');
-      heroWinCanvas.width = 256;
-      heroWinCanvas.height = 320;
+      heroWinCanvas.width = 512;
+      heroWinCanvas.height = 640;
       const hwCtx = heroWinCanvas.getContext('2d')!;
-      const hwBg = hwCtx.createLinearGradient(0, 0, 0, 320);
-      hwBg.addColorStop(0.0, '#d88e48');
-      hwBg.addColorStop(0.38, '#f5ba6f');
-      hwBg.addColorStop(0.76, '#ffcf88');
-      hwBg.addColorStop(1.0, '#b56e32');
+
+      // Base shadowed timber-room backdrop (dark upper ceiling, deep warm sides — never flat orange!)
+      const hwBg = hwCtx.createLinearGradient(0, 0, 0, 640);
+      hwBg.addColorStop(0.0, '#1e0e06');
+      hwBg.addColorStop(0.24, '#3d1b0a');
+      hwBg.addColorStop(0.58, '#8a4417');
+      hwBg.addColorStop(0.84, '#b86222');
+      hwBg.addColorStop(1.0, '#3a1809');
       hwCtx.fillStyle = hwBg;
-      hwCtx.fillRect(0, 0, 256, 320);
-      // Soft sheer vertical curtain pleats along left & right edges
-      for (let x = 0; x < 54; x++) {
-        const a = (1 - x / 54) * 0.42 * (0.65 + 0.35 * Math.sin(x * 0.42));
-        hwCtx.fillStyle = `rgba(68, 36, 18, ${a})`;
-        hwCtx.fillRect(x, 0, 1, 320);
-        hwCtx.fillRect(255 - x, 0, 1, 320);
+      hwCtx.fillRect(0, 0, 512, 640);
+
+      // Subtle dark interior ceiling beams / back-wall plank bands
+      for (let py = 28; py < 640; py += 56) {
+        hwCtx.fillStyle = 'rgba(20, 9, 4, 0.2)';
+        hwCtx.fillRect(0, py, 512, 5);
       }
-      // Subtle recessed interior perimeter shadow
-      const hwVig = hwCtx.createRadialGradient(128, 175, 42, 128, 160, 195);
-      hwVig.addColorStop(0, 'rgba(255, 240, 205, 0.25)');
-      hwVig.addColorStop(1, 'rgba(42, 20, 8, 0.52)');
+      // Subtle softened bookshelf / distant interior furniture silhouette depth behind lamp glow
+      hwCtx.save();
+      hwCtx.filter = 'blur(8px)';
+      hwCtx.fillStyle = 'rgba(28, 12, 5, 0.40)';
+      hwCtx.fillRect(68, 162, 114, 294);
+      hwCtx.fillStyle = 'rgba(42, 18, 8, 0.32)';
+      hwCtx.fillRect(336, 218, 99, 224);
+      hwCtx.restore();
+
+      // Soft warm 2400K golden-amber hearth/lamp glow brightest near lower-center
+      const lampCore = hwCtx.createRadialGradient(246, 425, 18, 250, 395, 250);
+      lampCore.addColorStop(0.0, 'rgba(255, 232, 182, 0.96)');
+      lampCore.addColorStop(0.22, 'rgba(255, 186, 102, 0.86)');
+      lampCore.addColorStop(0.5, 'rgba(206, 112, 38, 0.52)');
+      lampCore.addColorStop(0.78, 'rgba(84, 34, 12, 0.22)');
+      lampCore.addColorStop(1.0, 'rgba(22, 9, 4, 0.0)');
+      hwCtx.fillStyle = lampCore;
+      hwCtx.fillRect(0, 0, 512, 640);
+
+      // Soft upper ceiling bounce glow (much dimmer than lower-center core for true vertical falloff)
+      const ceilBounce = hwCtx.createRadialGradient(256, 145, 20, 256, 145, 210);
+      ceilBounce.addColorStop(0.0, 'rgba(235, 148, 68, 0.24)');
+      ceilBounce.addColorStop(1.0, 'rgba(24, 10, 4, 0.0)');
+      hwCtx.fillStyle = ceilBounce;
+      hwCtx.fillRect(0, 0, 512, 640);
+
+      // Pleated sheer/linen curtain silhouettes hugging left & right edges with backlit inner rim
+      const drawPleatedCurtain = (isLeft: boolean) => {
+        const cw = 132;
+        hwCtx.save();
+        hwCtx.beginPath();
+        if (isLeft) {
+          hwCtx.moveTo(0, 0);
+          hwCtx.lineTo(cw, 0);
+          hwCtx.bezierCurveTo(cw - 14, 180, cw - 36, 320, cw - 20, 460);
+          hwCtx.bezierCurveTo(cw - 8, 540, cw + 4, 600, cw + 8, 640);
+          hwCtx.lineTo(0, 640);
+        } else {
+          hwCtx.moveTo(512, 0);
+          hwCtx.lineTo(512 - cw, 0);
+          hwCtx.bezierCurveTo(512 - cw + 14, 180, 512 - cw + 36, 320, 512 - cw + 20, 460);
+          hwCtx.bezierCurveTo(512 - cw + 8, 540, 512 - cw - 4, 600, 512 - cw - 8, 640);
+          hwCtx.lineTo(512, 640);
+        }
+        hwCtx.closePath();
+        hwCtx.clip();
+
+        for (let i = 0; i < cw + 12; i++) {
+          const px = isLeft ? i : 511 - i;
+          const u = i / cw;
+          const pleat = 0.5 + 0.5 * Math.sin(u * Math.PI * 5.2 + (isLeft ? 0.2 : 1.1));
+          const edgeGlow = Math.pow(Math.max(0, u), 2.4);
+          const alpha = 0.88 - pleat * 0.22 - edgeGlow * 0.34;
+          const r = Math.round(44 + edgeGlow * 126 + pleat * 28);
+          const g = Math.round(23 + edgeGlow * 68 + pleat * 15);
+          const b = Math.round(13 + edgeGlow * 28 + pleat * 8);
+          hwCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0.28, Math.min(0.92, alpha)).toFixed(3)})`;
+          hwCtx.fillRect(px, 0, 1, 640);
+        }
+        hwCtx.restore();
+
+        // Warm backlit curtain edge highlight
+        const rimGrad = hwCtx.createLinearGradient(
+          isLeft ? cw - 28 : 512 - cw + 28,
+          0,
+          isLeft ? cw + 6 : 512 - cw - 6,
+          0
+        );
+        rimGrad.addColorStop(0, 'rgba(255, 198, 122, 0.0)');
+        rimGrad.addColorStop(0.55, 'rgba(255, 198, 122, 0.28)');
+        rimGrad.addColorStop(1, 'rgba(255, 198, 122, 0.0)');
+        hwCtx.fillStyle = rimGrad;
+        hwCtx.fillRect(isLeft ? cw - 28 : 512 - cw - 6, 0, 34, 640);
+      };
+      drawPleatedCurtain(true);
+      drawPleatedCurtain(false);
+
+      // Deep recessed perimeter frame AO vignette
+      const hwVig = hwCtx.createRadialGradient(256, 365, 95, 256, 320, 380);
+      hwVig.addColorStop(0.0, 'rgba(255, 240, 208, 0.06)');
+      hwVig.addColorStop(0.7, 'rgba(26, 12, 5, 0.24)');
+      hwVig.addColorStop(1.0, 'rgba(12, 6, 3, 0.72)');
       hwCtx.fillStyle = hwVig;
-      hwCtx.fillRect(0, 0, 256, 320);
-      // Subtle interior timber sash muntin bars matching carved cabin window proportions
-      hwCtx.fillStyle = '#3b2414';
-      hwCtx.fillRect(122, 0, 12, 224);
-      hwCtx.fillRect(0, 218, 256, 12);
+      hwCtx.fillRect(0, 0, 512, 640);
+
       const heroGlowTex = new CanvasTexture(heroWinCanvas);
       heroGlowTex.colorSpace = SRGBColorSpace;
+      heroGlowTex.anisotropy = Math.min(maxAnisotropy, 16);
       clonedTextures.push(heroGlowTex);
+
       const glowMatHero = new MeshBasicMaterial({
         map: heroGlowTex,
-        color: new Color(1.05, 0.96, 0.84),
+        color: new Color(1.0, 0.94, 0.84),
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.96,
       });
       extGlowMats.push(glowMatHero);
+
+      const mullionMatHero = new MeshStandardMaterial({
+        color: '#2c1b10',
+        roughness: 0.72,
+        metalness: 0.04,
+      });
+      const outerGlassMatHero = new MeshStandardMaterial({
+        color: '#9dbfe8',
+        roughness: 0.12,
+        metalness: 0.15,
+        opacity: 0.16,
+        transparent: true,
+        depthWrite: false,
+        envMapIntensity: 1.45,
+      });
+      heroWindowMats.push(mullionMatHero, outerGlassMatHero);
+      applyHeightFog(mullionMatHero, 9.5);
+      applyHeightFog(outerGlassMatHero, 9.5);
+      const heroWinGroup = new Group();
+      heroWinGroup.name = 'hero-recessed-windows';
+
+      const innerGeos: BufferGeometry[] = [];
+      const mullionGeos: BufferGeometry[] = [];
+      const glassGeos: BufferGeometry[] = [];
+      const winXform = new Matrix4();
+
       const addHeroWindowGlow = (
         cx: number,
         cy: number,
@@ -1697,10 +1803,38 @@ export function buildCabin(
         h: number,
         rotY: number
       ) => {
-        const m = new Mesh(new PlaneGeometry(w, h), glowMatHero);
-        m.position.set(cx, cy, cz);
-        m.rotation.y = rotY;
-        anchorGroup.add(m);
+        winXform.makeRotationY(rotY).setPosition(cx, cy, cz);
+
+        // Layer 1: Recessed cozy curtained interior plane
+        const innerGeo = new PlaneGeometry(w, h);
+        innerGeo.applyMatrix4(winXform);
+        innerGeos.push(innerGeo);
+
+        // Layer 2: Crisp 3D weathered dark-walnut cross-mullions & slim perimeter sash (~0.025m deep)
+        const mDepth = 0.026;
+        const mZ = 0.02;
+        const lip = 0.024;
+        const barW = 0.026;
+        const transomY = -h * 0.18;
+        const upperH = h * 0.5 - transomY - lip * 0.5;
+        const pushMullion = (bw: number, bh: number, lx: number, ly: number) => {
+          const g = new BoxGeometry(bw, bh, mDepth);
+          g.translate(lx, ly, mZ);
+          g.applyMatrix4(winXform);
+          mullionGeos.push(g);
+        };
+        pushMullion(w, lip, 0, h * 0.5 - lip * 0.5);
+        pushMullion(w, lip, 0, -h * 0.5 + lip * 0.5);
+        pushMullion(lip, h, -w * 0.5 + lip * 0.5, 0);
+        pushMullion(lip, h, w * 0.5 - lip * 0.5, 0);
+        pushMullion(w - lip * 1.4, barW, 0, transomY);
+        pushMullion(barW, upperH, 0, transomY + upperH * 0.5);
+
+        // Layer 3: Thin reflective outer glass pane catching cool moonlight PMREM sheen
+        const glassGeo = new PlaneGeometry(w - 0.01, h - 0.01);
+        glassGeo.translate(0, 0, 0.036);
+        glassGeo.applyMatrix4(winXform);
+        glassGeos.push(glassGeo);
       };
       // Exact recessed Izba window frame openings (1-2cm inside timber sills/frames)
       addHeroWindowGlow(-1.326, 1.749, 3.195, 0.78, 0.96, 0);
@@ -1710,6 +1844,30 @@ export function buildCabin(
       addHeroWindowGlow(4.79, 1.791, -0.308, 0.64, 0.78, Math.PI / 2);
       addHeroWindowGlow(0.90, 1.769, -3.19, 0.60, 0.74, Math.PI);
       addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2);
+
+      // Merge 56 per-piece window meshes into 3 draw calls total (glow, mullions, outer glass).
+      const mergedInner = mergeGeometries(innerGeos, false);
+      const mergedMullions = mergeGeometries(mullionGeos, false);
+      const mergedGlass = mergeGeometries(glassGeos, false);
+      for (const g of innerGeos) g.dispose();
+      for (const g of mullionGeos) g.dispose();
+      for (const g of glassGeos) g.dispose();
+      if (mergedInner) {
+        const m = new Mesh(mergedInner, glowMatHero);
+        m.name = 'hero-windows-glow';
+        heroWinGroup.add(m);
+      }
+      if (mergedMullions) {
+        const m = new Mesh(mergedMullions, mullionMatHero);
+        m.name = 'hero-windows-mullions';
+        heroWinGroup.add(m);
+      }
+      if (mergedGlass) {
+        const m = new Mesh(mergedGlass, outerGlassMatHero);
+        m.name = 'hero-windows-glass';
+        heroWinGroup.add(m);
+      }
+      anchorGroup.add(heroWinGroup);
 
       // Re-anchor porch nameplate flush beside left door jamb (~0.18m trim gap) & scaled warm bracket lantern clear of top HUD
       lanternPivot.position.set(-4.38, 2.28, 2.02);
@@ -2356,11 +2514,11 @@ export function buildCabin(
       m.lightMapIntensity = m.metalness > 0.5 ? preset.extLm * 0.72 : preset.extLm;
     }
     for (const gm of extGlowMats) {
-      gm.opacity = moodId === 'night' ? 0.92 : moodId === 'dusk' ? 0.68 : 0.36;
+      gm.opacity = moodId === 'night' ? 0.96 : moodId === 'dusk' ? 0.72 : 0.42;
       gm.color.setRGB(
-        preset.tint.r * (1.2 + preset.intensity * 0.4),
-        preset.tint.g * (1.0 + preset.intensity * 0.25),
-        preset.tint.b * (0.72 + preset.intensity * 0.18)
+        moodId === 'night' ? 1.0 : moodId === 'dusk' ? 0.88 : 0.68,
+        moodId === 'night' ? 0.94 : moodId === 'dusk' ? 0.8 : 0.68,
+        moodId === 'night' ? 0.84 : moodId === 'dusk' ? 0.72 : 0.7
       );
     }
     const safeFade = Math.max(0, Math.min(1, glassFade));
@@ -2405,6 +2563,7 @@ export function buildCabin(
       wedgeMat, glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
+      ...heroWindowMats,
       ...extGlowMats,
       ...vestibuleMats,
     ]) {
