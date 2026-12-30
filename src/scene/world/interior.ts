@@ -6,6 +6,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CatmullRomCurve3,
   CircleGeometry,
   Color,
   ConeGeometry,
@@ -19,6 +20,7 @@ import {
   Group,
   HalfFloatType,
   InstancedMesh,
+  LatheGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
@@ -40,6 +42,7 @@ import {
   SRGBColorSpace,
   Texture,
   TextureLoader,
+  TubeGeometry,
   Vector2,
   Vector3,
   WebGLCubeRenderTarget,
@@ -921,21 +924,94 @@ export function buildInterior(
     }
   }
 
-  // Hanging iron chain rod from ridge beam down to Chandelier_01 at (0, 3.05, -0.2) — dark antique forged iron / bronze
-  const chandAnchor = new Vector3(0, 3.05, -0.2);
-  const chandBronzeMat = new MeshStandardMaterial({
-    color: '#362b22',
+  // Procedural 6-arm forged-iron cabin chandelier hung cleanly below the ~2.97m tie beam at (0, 2.58, -0.2) — 0 extra PointLights
+  const chandAnchor = new Vector3(0, 2.58, -0.2);
+  const agedIronMat = new MeshStandardMaterial({
+    color: 0x2b221b,
     metalness: 0.72,
-    roughness: 0.38,
-    emissive: new Color('#000000'),
+    roughness: 0.42,
+    emissive: new Color(0x000000),
     emissiveIntensity: 0,
-    envMapIntensity: 1.15,
-    side: DoubleSide,
+    envMapIntensity: 1.0,
   });
-  disposableMaterials.push(chandBronzeMat);
-  const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 12), chandBronzeMat);
-  chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
-  group.add(chandRod);
+  const chandShadeMat = new MeshStandardMaterial({
+    color: 0xead7b7,
+    roughness: 0.88,
+    metalness: 0.0,
+    emissive: new Color(0xffa442),
+    emissiveIntensity: 0.34,
+    side: DoubleSide,
+    transparent: false,
+    depthWrite: true,
+  });
+  const chandBulbMat = new MeshBasicMaterial({ color: 0xffd896 });
+  disposableMaterials.push(agedIronMat, chandShadeMat, chandBulbMat);
+
+  const chandelierGroup = new Group();
+  chandelierGroup.name = 'chandelier-procedural';
+  chandelierGroup.position.copy(chandAnchor);
+
+  // Tapered ceiling canopy flush against the ridge beam (world ~4.13 -> local +1.55, tucked cleanly to +1.61)
+  const canopy = new Mesh(new CylinderGeometry(0.088, 0.026, 0.075, 20), agedIronMat);
+  canopy.position.y = 1.575;
+  chandelierGroup.add(canopy);
+
+  // Slim vertical forged-iron downrod from canopy collar down into central baluster hub
+  const rodLen = 1.49;
+  const downrod = new Mesh(new CylinderGeometry(0.012, 0.012, rodLen, 12), agedIronMat);
+  downrod.position.y = 1.55 - rodLen / 2;
+  chandelierGroup.add(downrod);
+
+  // Turned central baluster hub with neck collar, urn belly, ring flange & drop finial
+  const hubProfile = [
+    new Vector2(0.0, -0.32),
+    new Vector2(0.012, -0.29),
+    new Vector2(0.024, -0.25),
+    new Vector2(0.016, -0.20),
+    new Vector2(0.056, -0.14),
+    new Vector2(0.068, -0.09),
+    new Vector2(0.062, -0.03),
+    new Vector2(0.074, 0.0),
+    new Vector2(0.048, 0.03),
+    new Vector2(0.028, 0.07),
+    new Vector2(0.036, 0.09),
+    new Vector2(0.020, 0.12),
+    new Vector2(0.012, 0.14),
+  ];
+  const hubMesh = new Mesh(new LatheGeometry(hubProfile, 20), agedIronMat);
+  chandelierGroup.add(hubMesh);
+
+  // Shared geometries for the 6 curved scroll arms, bobeches, candle sockets, linen shades & bulbs
+  const armCurve = new CatmullRomCurve3([
+    new Vector3(0.038, -0.04, 0),
+    new Vector3(0.22, -0.20, 0),
+    new Vector3(0.38, -0.03, 0),
+  ]);
+  const armGeo = new TubeGeometry(armCurve, 22, 0.011, 8, false);
+  const bobecheGeo = new CylinderGeometry(0.046, 0.022, 0.022, 18);
+  const socketGeo = new CylinderGeometry(0.016, 0.018, 0.068, 14);
+  const shadeGeo = new CylinderGeometry(0.052, 0.105, 0.135, 24, 1, true);
+  const bulbGeo = new SphereGeometry(0.016, 12, 10);
+  bulbGeo.scale(0.8, 1.35, 0.8);
+
+  for (let i = 0; i < 6; i++) {
+    const armPivot = new Group();
+    armPivot.rotation.y = (i * Math.PI) / 3;
+
+    const armMesh = new Mesh(armGeo, agedIronMat);
+    const bobeche = new Mesh(bobecheGeo, agedIronMat);
+    bobeche.position.set(0.38, -0.022, 0);
+    const socket = new Mesh(socketGeo, agedIronMat);
+    socket.position.set(0.38, 0.018, 0);
+    const shade = new Mesh(shadeGeo, chandShadeMat);
+    shade.position.set(0.38, 0.105, 0);
+    const bulb = new Mesh(bulbGeo, chandBulbMat);
+    bulb.position.set(0.38, 0.095, 0);
+
+    armPivot.add(armMesh, bobeche, socket, shade, bulb);
+    chandelierGroup.add(armPivot);
+  }
+  group.add(chandelierGroup);
   // Chandelier PointLight removed (2K Cycles GI bake owns room overhead lighting; keeps <= 3 interior PointLights)
 
   // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (distributed across both left & right panes!) ─
@@ -2380,7 +2456,6 @@ export function buildInterior(
       coffeeTableGlb,
       plantGlb,
       candlesGlb,
-      chandelierGlb,
       radioGlb,
       heroPhonoGlb,
       rugDiffTex,
@@ -2402,7 +2477,6 @@ export function buildInterior(
       loadProp('./models/coffee_table_round_01.glb', loader),
       loadProp('./models/potted_plant_01.glb', loader),
       loadProp('./models/brass_candleholders.glb', loader),
-      loadProp('./models/Chandelier_01.glb', loader),
       loadProp('./models/vintage_radio_transceiver.glb', loader),
       loadProp('./models/hero_phonograph.glb', loader),
       loadTexAsync('./textures/hearth_rug/diffuse.webp', true),
@@ -2509,147 +2583,6 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2) — dark antique forged-iron frame + rebuilt solid linen shades (0 extra PointLights!)
-    if (chandelierGlb) {
-      const wrap = new Group();
-      wrap.name = 'chandelier-rebuilt';
-      fitToHeight(chandelierGlb, 0.72, false);
-      chandelierGlb.position.y -= 0.36; // center vertically on anchor
-      wrap.add(chandelierGlb);
-      wrap.updateMatrixWorld(true);
-
-      let frameMesh: Mesh | null = null;
-      let bulbMesh: Mesh | null = null;
-      chandelierGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (!m.isMesh) return;
-        const raw = Array.isArray(m.material) ? m.material[0] : m.material;
-        const mn = (raw?.name || '').toLowerCase();
-        if (mn.includes('lamp')) {
-          bulbMesh = m;
-          m.visible = false;
-        } else {
-          frameMesh = m;
-        }
-      });
-
-      const bulbClustersLocal: Array<{ x: number; y: number; z: number; n: number }> = [];
-      if (bulbMesh && (bulbMesh as Mesh).geometry.attributes.position) {
-        const bPos = (bulbMesh as Mesh).geometry.attributes.position as BufferAttribute;
-        for (let i = 0; i < bPos.count; i++) {
-          const vx = bPos.getX(i);
-          const vy = bPos.getY(i);
-          const vz = bPos.getZ(i);
-          let found = bulbClustersLocal.find(
-            (cl) => Math.hypot(cl.x - vx, cl.y - vy, cl.z - vz) < 0.25
-          );
-          if (!found) {
-            bulbClustersLocal.push({ x: vx, y: vy, z: vz, n: 1 });
-          } else {
-            const nn = found.n + 1;
-            found.x = (found.x * found.n + vx) / nn;
-            found.y = (found.y * found.n + vy) / nn;
-            found.z = (found.z * found.n + vz) / nn;
-            found.n = nn;
-          }
-        }
-      }
-
-      if (frameMesh) {
-        const fm = frameMesh as Mesh;
-        // Restore dark antique forged iron / aged bronze PBR on frame (zero emissive orange wash!)
-        fm.material = chandBronzeMat;
-        // Strip ONLY the 6 defective GLB shade cones (local z in [-0.08, 0.38], r in [0.105, 0.29] around each bulb cluster).
-        // Saucer bowls, arms, sockets, and hanging crystal drops sit at z >= 0.42 or r < 0.08 and remain intact.
-        const geo = fm.geometry;
-        const fPos = geo.attributes.position as BufferAttribute | undefined;
-        const idx = geo.index;
-        if (fPos && idx && bulbClustersLocal.length > 0) {
-          const inShade = (vi: number) => {
-            const x = fPos.getX(vi);
-            const y = fPos.getY(vi);
-            const z = fPos.getZ(vi);
-            if (z < -0.08 || z > 0.38) return false;
-            for (const cl of bulbClustersLocal) {
-              const r = Math.hypot(x - cl.x, y - cl.y);
-              if (r > 0.105 && r < 0.29) return true;
-            }
-            return false;
-          };
-          const kept: number[] = [];
-          for (let i = 0; i < idx.count; i += 3) {
-            const a = idx.getX(i);
-            const b = idx.getX(i + 1);
-            const c = idx.getX(i + 2);
-            if (inShade(a) && inShade(b) && inShade(c)) continue;
-            kept.push(a, b, c);
-          }
-          if (kept.length > 0 && kept.length < idx.count) {
-            geo.setIndex(kept);
-            geo.computeBoundingSphere();
-          }
-        }
-      }
-
-      // Attach 6 clean solid open-ended tapered linen shades + warm candle bulbs centered on each exact socket
-      if (bulbMesh && bulbClustersLocal.length > 0) {
-        const shadeMat = new MeshStandardMaterial({
-          color: 0xe6d2b0,
-          roughness: 0.88,
-          metalness: 0.0,
-          emissive: new Color(0xffa644),
-          emissiveIntensity: 0.34,
-          side: DoubleSide,
-          transparent: false,
-          depthWrite: true,
-        });
-        const bulbMat = new MeshStandardMaterial({
-          color: 0xffe6b8,
-          emissive: new Color(0xffd28a),
-          emissiveIntensity: 1.25,
-          roughness: 0.35,
-          metalness: 0.0,
-        });
-        disposableMaterials.push(shadeMat, bulbMat);
-
-        const invWrap = new Matrix4().copy(wrap.matrixWorld).invert();
-        const localToWrap = new Matrix4().multiplyMatrices(invWrap, (bulbMesh as Mesh).matrixWorld);
-        const shadeGeoRef = new Vector3();
-        const pTop = new Vector3();
-        const pBot = new Vector3();
-
-        for (const cl of bulbClustersLocal) {
-          // Exact shade cone endpoints in GLB local frame (z=-0.05 narrow top rim r=0.129, z=0.353 wide bottom rim r=0.262)
-          pTop.set(cl.x, cl.y, -0.05).applyMatrix4(localToWrap);
-          pBot.set(cl.x, cl.y, 0.353).applyMatrix4(localToWrap);
-          shadeGeoRef.set(cl.x, cl.y, cl.z).applyMatrix4(localToWrap);
-
-          const bottomPt = pBot.y < pTop.y ? pBot : pTop;
-          const topPt = pBot.y < pTop.y ? pTop : pBot;
-          const hWorld = Math.max(0.08, topPt.y - bottomPt.y);
-          const scaleFactor = hWorld / (0.353 - -0.05);
-          const bottomR = 0.262 * scaleFactor;
-          const topR = 0.129 * scaleFactor;
-
-          const shade = new Mesh(new CylinderGeometry(topR, bottomR, hWorld, 24, 1, true), shadeMat);
-          shade.position.set(
-            (bottomPt.x + topPt.x) * 0.5,
-            (bottomPt.y + topPt.y) * 0.5,
-            (bottomPt.z + topPt.z) * 0.5
-          );
-          wrap.add(shade);
-
-          const bulb = new Mesh(new SphereGeometry(0.015, 12, 10), bulbMat);
-          bulb.position.copy(shadeGeoRef);
-          wrap.add(bulb);
-        }
-      }
-
-      wrap.position.copy(chandAnchor);
-      group.add(wrap);
-      await yieldFrame();
-    }
-
     // Hero antique roll-top desk with twin green glass lamps & integrated chair against East window
     const deskCenterX = 3.82;
     const deskCenterZ = 0.30;
@@ -2686,7 +2619,7 @@ export function buildInterior(
       group.add(deskWrap);
       deskWrap.updateMatrixWorld(true);
 
-      // Clean 3D teardrop flames + smooth highp Gaussian radial halo centered inside both green oil lamp chimneys.
+      // Only clean 3D teardrop flame meshes centered inside both green oil lamp chimneys — ZERO flat halo quads or sprites!
       // Cluster in LOCAL mesh space (deskWrap is rotated -90° Y, so the twin lamps separate along local X, NOT world X).
       if (deskLampMesh && (deskLampMesh as Mesh).geometry.attributes.position) {
         const lm = deskLampMesh as Mesh;
@@ -2701,41 +2634,10 @@ export function buildInterior(
           if (Math.abs(lx) <= 0.25 || ly < -0.05 || ly > 0.18) continue;
           sidePts[lx < 0 ? 0 : 1]!.push(new Vector3(lx, ly, lz));
         }
-        const deskFlameMat = new MeshStandardMaterial({
-          color: 0xffdfa0,
-          emissive: new Color(0xffc058),
-          emissiveIntensity: 2.1,
-          roughness: 0.25,
-        });
-        const deskHaloMat = new ShaderMaterial({
-          precision: 'highp',
-          transparent: true,
-          depthWrite: false,
-          blending: AdditiveBlending,
-          side: DoubleSide,
-          vertexShader: /* glsl */ `
-            varying vec2 vUv;
-            void main() {
-              vUv = uv;
-              vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-              mv.xy += position.xy;
-              gl_Position = projectionMatrix * mv;
-            }
-          `,
-          fragmentShader: /* glsl */ `
-            precision highp float;
-            varying vec2 vUv;
-            void main() {
-              vec2 p = vUv - 0.5;
-              float g = exp(-dot(p, p) * 16.0) * smoothstep(0.45, 0.15, length(p));
-              gl_FragColor = vec4(vec3(1.0, 0.72, 0.32), g * 0.07);
-            }
-          `,
-        });
-        disposableMaterials.push(deskFlameMat, deskHaloMat);
-        const deskFlameGeo = new SphereGeometry(0.011, 14, 10);
-        deskFlameGeo.scale(0.65, 1.75, 0.65);
-        const deskHaloGeo = new PlaneGeometry(0.08, 0.08);
+        const deskFlameMat = new MeshBasicMaterial({ color: 0xffcf78 });
+        disposableMaterials.push(deskFlameMat);
+        const deskFlameGeo = new SphereGeometry(0.010, 14, 10);
+        deskFlameGeo.scale(0.62, 1.7, 0.62);
 
         for (const pts of sidePts) {
           if (pts.length === 0) continue;
@@ -2745,14 +2647,12 @@ export function buildInterior(
           localCenter.applyMatrix4(lMat);
           const fl = new Mesh(deskFlameGeo, deskFlameMat);
           fl.position.copy(localCenter);
-          const halo = new Mesh(deskHaloGeo, deskHaloMat);
-          halo.position.copy(localCenter);
-          group.add(fl, halo);
+          group.add(fl);
         }
       }
-      // Subtle dynamic specular catch across the writing pad (Cycles GI owns desk pool & green bounce)
+      // Position cleanly just below the left green shade rim (clear of glass chimney wall & metal collar)
       const rolltopLampLight = new PointLight(0xffb868, 0.55, 2.8, 1.6);
-      rolltopLampLight.position.set(deskCenterX - 0.08, 1.06, deskCenterZ + 0.34);
+      rolltopLampLight.position.set(deskCenterX - 0.16, 1.00, deskCenterZ + 0.25);
       rolltopLampLight.castShadow = false;
       group.add(rolltopLampLight);
     } else {
