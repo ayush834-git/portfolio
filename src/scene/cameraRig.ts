@@ -14,8 +14,8 @@ export const FIVE_ACT_RANGES = {
   approach: [0.0, 0.22],
   porch: [0.22, 0.38],
   desk: [0.38, 0.68],
-  hearth: [0.68, 0.86],
-  sky: [0.86, 1.0],
+  hearth: [0.68, 0.855],
+  sky: [0.855, 1.0],
 } as const;
 
 export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
@@ -29,12 +29,12 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.64, fov: 34 }, // Push onto journal & resume clipboard (ref_08s)
   { t: 0.72, fov: 38 }, // Hearth Lounge linger
   { t: 0.81, fov: 50 }, // Angled 3/4 Gallery tracking glide (ref_16s/18s)
-  { t: 0.852, fov: 49 }, // Upward tilt to A-frame clerestory moon window (ref_20s)
-  { t: 0.86, fov: 48 },
-  { t: 0.9, fov: 52 },  // Firefly woodland trail (ref_28s/30s)
-  { t: 0.935, fov: 56 }, // Climbing watchtower wooden stairs (ref_32s/34s)
-  { t: 0.968, fov: 54 }, // Upper lookout balcony overlooking glowing cabin & campfire (ref_36s)
-  { t: 1.0, fov: 60 },   // Upward tilt to full moon & Milky Way starfield (ref_38s)
+  { t: 0.842, fov: 49 }, // Upward tilt to A-frame clerestory moon window (ref_20s)
+  { t: 0.855, fov: 48 }, // Moonlit cross-fade through window onto misty trail
+  { t: 0.9, fov: 52 },   // 07a Firefly woodland trail (0.855 -> 0.900)
+  { t: 0.96, fov: 56 },  // 07b Slow step-by-step watchtower stair climb (0.900 -> 0.960)
+  { t: 0.985, fov: 54 }, // 07c Upper lookout balcony overlooking glowing cabin & campfire (0.960 -> 0.985)
+  { t: 1.0, fov: 60 },   // 07d Upward tilt to full moon & Milky Way starfield (0.985 -> 1.000)
 ];
 
 // Exterior dual centripetal curves (tension = 0.5):

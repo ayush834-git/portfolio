@@ -113,8 +113,8 @@ describe('camera rail math', () => {
   });
 
   it('uses quaternion slerp and widens FOV 48->60 (<=62) during the Act 5 Night Sky finale', () => {
-    const start = sampleRailPose(0.86, 16 / 9);
-    const eave = sampleRailPose(0.86 + 0.14 * 0.3, 16 / 9);
+    const start = sampleRailPose(0.855, 16 / 9);
+    const eave = sampleRailPose(0.855 + 0.145 * 0.3, 16 / 9);
     const end = sampleRailPose(1.0, 16 / 9);
     expect(start.fov).toBeCloseTo(48, 1);
     expect(eave.fov).toBeGreaterThanOrEqual(48);
@@ -153,7 +153,8 @@ describe('camera rail math', () => {
     expect(computeCutPulse(0.8)).toBeGreaterThan(computeCutPulse(0.74));
     expect(getZoneForProgress(0.1)).toBe('exterior');
     expect(getZoneForProgress(0.38)).toBe('interior');
-    expect(getZoneForProgress(0.855)).toBe('interior');
+    expect(getZoneForProgress(0.84)).toBe('interior');
+    expect(getZoneForProgress(0.855)).toBe('exterior');
     expect(getZoneForProgress(0.96)).toBe('exterior');
     const telemetry = computeAxisReadout(0.74);
     expect(telemetry.axisCode).toBe('ACT 4');

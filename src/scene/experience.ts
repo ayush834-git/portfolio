@@ -81,6 +81,7 @@ export interface ExperienceController {
   toggleExploreMode: () => CameraMode;
   getExploreMode: () => CameraMode;
   setPaused: (paused: boolean) => void;
+  setPreloaderActive: (active: boolean) => void;
   destroy: () => void;
 }
 
@@ -725,6 +726,9 @@ export function createCabinExperience(
   let lastTime = performance.now() / 1000;
   let manualOverride = false;
   let paused = false;
+  let preloaderActive =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('clean') !== '1';
   let destroyed = false;
   let tickerAttached = false;
   let lastBlendVeil = '';
@@ -756,7 +760,7 @@ export function createCabinExperience(
   };
 
   const tickerFn = (timeSec: number) => {
-    if (destroyed || paused || document.hidden) return;
+    if (destroyed || paused || document.hidden || preloaderActive) return;
     const dt = Math.min(0.05, Math.max(0.001, timeSec - lastTime));
     lastTime = timeSec;
     elapsed += dt;
@@ -820,8 +824,8 @@ export function createCabinExperience(
       };
     } else {
       lenis?.raf(timeSec * 1000);
-      const dampAlpha12 = getExpDampAlpha(dt, prefersReducedMotion ? 18 : 12);
-      const dampFactor = prefersReducedMotion ? 16 : 12;
+      const dampAlpha12 = getExpDampAlpha(dt, prefersReducedMotion ? 18 : 10);
+      const dampFactor = prefersReducedMotion ? 16 : 8.5;
       if (!manualOverride) {
         currentProgress = snapDamp(currentProgress, targetProgress, dampFactor, dt, 1e-4);
       }
@@ -1047,7 +1051,9 @@ export function createCabinExperience(
       }
     }
     if (cutVeil) {
-      const rawCut = Math.max(cutFlashAlpha, telemetry.cutPulse * 0.42);
+      // Smooth dark-vignette moonlit cross-fade breath across 06b -> 07a (0.845 -> 0.870)
+      const isWindowExit = currentProgress >= 0.84 && currentProgress <= 0.878;
+      const rawCut = Math.max(cutFlashAlpha, telemetry.cutPulse * (isWindowExit ? 0.92 : 0.42));
       const nextCut = exploreController.isExploring() || rawCut < 0.001 ? '0' : rawCut.toFixed(3);
       if (nextCut !== lastCutVeil) {
         lastCutVeil = nextCut;
@@ -1151,23 +1157,33 @@ export function createCabinExperience(
     camera.fov = initialPose.fov;
     camera.updateProjectionMatrix();
 
-    // Upload exterior textures & precompile Stage 1 shaders against matching HalfFloat target
-    // strictly behind the poster preloader curtain, then run 1-frame frustum-un-culled warmUp draw.
+    // Upload exterior textures gently across animation frames so the CSS brass lantern preloader stays silky smooth!
     interiorGroup.visible = false;
     exteriorGroup.visible = true;
     sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
     collectTexturesFrom(exteriorGroup);
     collectTexturesFrom(atmosphere.skyGroup);
+    let initTexIdx = 0;
     while (textureWarmupQueue.length > 0) {
       const tex = textureWarmupQueue.shift();
       if (tex) renderer.initTexture(tex as never);
+      initTexIdx += 1;
+      if (initTexIdx % 2 === 0 && !destroyed) {
+        await yieldRaf();
+      }
     }
+    if (destroyed) return;
     await sceneRenderer.precompile(exteriorGroup, scene, activeQualityConfig.useComposer);
+    if (destroyed) return;
+    await yieldRaf();
     await sceneRenderer.precompile(atmosphere.skyGroup, scene, activeQualityConfig.useComposer);
+    if (destroyed) return;
+    await yieldRaf();
     sceneRenderer.bakeZoneShadows('exterior');
     document.body.dataset.zone = 'exterior';
     freezeStaticMatrices(exteriorGroup);
     freezeStaticMatrices(atmosphere.skyGroup);
+    await yieldRaf();
     warmUp(exteriorGroup, () => sceneRenderer.render(0.016));
 
     lastTime = performance.now() / 1000;
@@ -1363,6 +1379,10 @@ export function createCabinExperience(
         lastTime = performance.now() / 1000;
         if (!exploreController.isExploring()) lenis?.start();
       }
+    },
+    setPreloaderActive: (active: boolean) => {
+      preloaderActive = active;
+      if (!active) lastTime = performance.now() / 1000;
     },
     destroy,
   };

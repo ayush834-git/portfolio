@@ -18,7 +18,7 @@ const EXTERIOR_BASE_GAIN = 0.28;
 
 function getAudioPhase(t: number): 'exterior' | 'interior' | 'tower' {
   if (t >= 0.34 && t < 0.855) return 'interior';
-  if (t >= 0.935) return 'tower';
+  if (t >= 0.96) return 'tower';
   return 'exterior';
 }
 

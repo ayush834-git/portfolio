@@ -434,7 +434,7 @@ export function buildTerrain(
           float trailRough = texture2D(uTrailArm, vTrailUv).g;
           roughnessFactor = mix(roughnessFactor, trailRough, smoothstep(0.08, 0.78, vTrailMask));
         }
-        roughnessFactor = mix(clamp(roughnessFactor, 0.78, 0.94), 0.11, puddleMask);
+        roughnessFactor = mix(clamp(roughnessFactor, 0.78, 0.94), 0.22, puddleMask);
         `
       )
       .replace(
@@ -445,9 +445,9 @@ export function buildTerrain(
           vec3 Nw = normalize(vec3((wetSample.g - 0.5) * 0.08, 1.0, (wetSample.b - 0.5) * 0.08));
           vec3 Lmoon = normalize(uMoonDir);
           vec3 Hmoon = normalize(Vw + Lmoon);
-          float fres = pow(clamp(1.0 - max(dot(Nw, Vw), 0.0), 0.0, 1.0), 3.4);
-          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 52.0) * 0.78;
-          float skyRefl = fres * 0.36;
+          float fres = pow(clamp(1.0 - max(dot(Nw, Vw), 0.0), 0.0, 1.0), 3.6);
+          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 36.0) * 0.56;
+          float skyRefl = fres * 0.34;
           float distFade = 1.0 - smoothstep(16.0, 30.0, length(cameraPosition - vWetWorldPos));
           vec3 wetTint = uMoonColor * vec3(0.64, 0.80, 1.08);
           outgoingLight += wetTint * (skyRefl + moonSpec) * puddleMask * uMoonSheen * distFade * 0.44;
@@ -456,7 +456,7 @@ export function buildTerrain(
         `
       );
   };
-  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v3';
+  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v4';
   applyHeightFog(floorPbr.material, 8.2);
 
   const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {

@@ -30,7 +30,7 @@ const SURFACE_URLS: Record<FootstepSurface, readonly string[]> = {
 const BASE_STEP_GAIN = 0.28;
 
 export function getFootstepSurface(t: number): FootstepSurface {
-  if (t >= 0.91 && t < 0.96) return 'stair';
+  if (t >= 0.9 && t < 0.96) return 'stair';
   if (t >= 0.24 && t < 0.855) return 'wood';
   return 'dirt';
 }

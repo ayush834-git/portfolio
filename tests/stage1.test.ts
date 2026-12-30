@@ -357,7 +357,7 @@ describe('qualityTier engine & portrait camera framing', () => {
     expect(med.useComposer).toBe(false);
     expect(med.useN8ao).toBe(false);
     expect(med.useBloom).toBe(false);
-    expect(med.maxDpr).toBe(1.0);
+    expect(med.maxDpr).toBe(1.25);
     expect(med.shadowMapSize).toBe(1024);
     expect(med.starCount).toBe(3000);
     expect(lowMobile.useComposer).toBe(false);

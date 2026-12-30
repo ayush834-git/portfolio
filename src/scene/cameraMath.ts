@@ -64,15 +64,17 @@ export function computeBlendPulse(t: number): number {
   return Math.exp(-d * d);
 }
 
-/** 0..1 subtle editorial cut fade pulse at direct-cut boundaries. */
+/** 0..1 smooth moonlit cross-fade breath across 06b Moon Window -> 07a Woodland Trail (0.845 -> 0.870). */
 export function computeCutPulse(t: number): number {
-  const cuts = [DESK_CUT_T, HEARTH_CUT_T, GALLERY_CUT_T, FINALE_SWAP_T];
+  const cuts = [DESK_CUT_T, HEARTH_CUT_T, GALLERY_CUT_T];
   let peak = 0;
   for (const c of cuts) {
     const d = (t - c) / 0.0085;
     peak = Math.max(peak, Math.exp(-d * d));
   }
-  return peak;
+  const exitD = (t - 0.856) / 0.0115;
+  peak = Math.max(peak, Math.exp(-exitD * exitD) * 1.15);
+  return Math.min(1, peak);
 }
 
 export function isInteriorProgress(progress: number): boolean {
@@ -198,12 +200,12 @@ const INTERIOR_SEGMENTS: readonly StopSegment[] = [
     look1: [-2.28, 1.92, 3.78],
     ease: 'smooth',
   },
-  // Smooth upward tilt at end of Gallery Wall to A-frame gable moon window (ref_20s — frames above tie beam)
+  // Smooth upward tilt at end of Gallery Wall to A-frame gable moon window (pushes softly into 0.845 -> 0.855 cross-fade)
   {
-    t0: 0.842,
-    t1: 0.86,
+    t0: 0.84,
+    t1: 0.855,
     pos0: [0.85, 1.8, 0.92],
-    pos1: [0.55, 2.08, 1.65],
+    pos1: [0.35, 2.18, 1.88],
     look0: [-2.28, 1.92, 3.78],
     look1: [-1.46, 3.30, 3.76],
     ease: 'smooth',
@@ -217,9 +219,9 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
   const baseFov = getFiveActFov(t);
 
-  // Act 5: Cabin Side -> Firefly Woodland Trail -> Watchtower Stair Climb -> Overlook -> Moon/Milky Way (0.86 -> 1.00)
+  // Act 5: 07a Woodland Trail (0.855 -> 0.900) -> 07b Slow Watchtower Stair Climb (0.900 -> 0.960)
+  //        -> 07c Tower Overlook (0.960 -> 0.985) -> 07d Sky & Moon (0.985 -> 1.000)
   if (t >= FINALE_SWAP_T) {
-    const u = Math.max(0, Math.min(1, (t - FINALE_SWAP_T) / (1.0 - FINALE_SWAP_T)));
     const finaleCap = portraitFactor > 0.1 ? 72 : 62;
     const stairCx = WATCHTOWER_LOCAL.stairCenterX;
     const deckY = WATCHTOWER_LOCAL.deckY;
@@ -243,44 +245,41 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
     let py: number;
     let pz: number;
 
-    if (u <= 0.14) {
-      // Cabin firewood side & campfire glow (ref_22s..26s)
-      const s = smoothstep(0, 1, u / 0.14);
+    if (t <= 0.875) {
+      const s = smoothstep(FINALE_SWAP_T, 0.875, t);
       _wtB.lerpVectors(sidePos, campPos, s);
       _wtLookA.lerpVectors(lookCamp, lookTrailMid, s * 0.45);
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (u <= 0.36) {
-      // Fern-lined firefly woodland trail curving directly to watchtower stairs (ref_28s..30s)
-      const s = smoothstep(0, 1, (u - 0.14) / 0.22);
+    } else if (t <= 0.9) {
+      const s = smoothstep(0.875, 0.9, t);
       _wtB.lerpVectors(campPos, trailPos, s);
       _wtLookA.lerpVectors(lookCamp, lookTrailMid, 0.45 + 0.55 * s);
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (u <= 0.62) {
-      // Physically climbing up the weathered wooden watchtower stairs (ref_32s..34s)
-      const s = smoothstep(0, 1, (u - 0.36) / 0.26);
-      if (s <= 0.18) {
-        const k = s / 0.18;
+    } else if (t <= 0.96) {
+      // Unhurried 3x slower step-by-step ascent up the weathered wooden watchtower stairs (0.900 -> 0.960)
+      const s = smoothstep(0.9, 0.96, t);
+      if (s <= 0.14) {
+        const k = s / 0.14;
         _wtB.lerpVectors(trailPos, stairBotPos, k);
         _wtLookA.lerpVectors(lookTrailMid, lookStairTop, k);
       } else {
-        const k = (s - 0.18) / 0.82;
+        const k = (s - 0.14) / 0.86;
         _wtB.lerpVectors(stairBotPos, stairTopPos, k);
         _wtLookB.copy(lookStairTop);
         _wtLookB.y = lerp(deckY + 0.75, deckY + 1.85, k);
         _wtLookA.copy(_wtLookB);
       }
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (u <= 0.82) {
-      // Upper balcony overlook behind wooden railing looking down at tiny glowing cabin & campfire (ref_36s)
-      const s = smoothstep(0, 1, (u - 0.62) / 0.2);
+    } else if (t <= 0.985) {
+      // Reach upper balcony overlook cleanly by 0.978 and hold through 0.985
+      const s = smoothstep(0.96, 0.978, t);
       _wtB.lerpVectors(stairTopPos, overlookPos, s);
       setLookQuaternion(stairTopPos, lookStairTop, _qFrom);
       setLookQuaternion(overlookPos, lookCabinValley, _qWork);
       _qFrom.slerp(_qWork, s);
       _qWork.copy(_qFrom);
     } else {
-      // Step to open balcony edge (clear of eaves) & tilt smoothly up to full moon + Milky Way (ref_38s)
-      const s = easeInOutQuint((u - 0.82) / 0.18);
+      const s = easeInOutQuint((t - 0.985) / 0.015);
       _wtB.lerpVectors(overlookPos, skyEdgePos, smoothstep(0, 0.55, s));
       setLookQuaternion(overlookPos, lookCabinValley, _qFrom);
       _qWork.copy(_qFrom).slerp(Q_SKY_MOON, s);

@@ -1,21 +1,25 @@
 import {
   ACESFilmicToneMapping,
   AgXToneMapping,
+  BackSide,
+  Color,
   DirectionalLight,
-  EquirectangularReflectionMapping,
   FogExp2,
   HalfFloatType,
   HemisphereLight,
+  Mesh,
   Object3D,
   PCFSoftShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
   Scene,
+  ShaderMaterial,
+  SphereGeometry,
   SRGBColorSpace,
+  Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   DEFAULT_MOOD_PRESET_ID,
   MOOD_PRESET_ORDER,
@@ -175,41 +179,70 @@ export function createSceneRenderer(
   let envIntensityScale = 1.0;
   let exposureScale = 1.0;
 
-  const isMobileViewport =
-    typeof window !== 'undefined' &&
-    window.matchMedia('(hover: none), (pointer: coarse)').matches;
+  // Procedural smooth gradient sky dome baked via PMREM (zero studio boxes, zero lamp squares, <5ms!).
+  const buildSmoothGradientPmrem = (id: MoodPresetId, pmrem: PMREMGenerator): WebGLRenderTarget => {
+    const preset = MOOD_PRESETS[id];
+    const m = preset.mood;
+    const envScene = new Scene();
+    const envGeo = new SphereGeometry(12, 24, 16);
+    const envMat = new ShaderMaterial({
+      precision: 'highp',
+      side: BackSide,
+      uniforms: {
+        uZenith: { value: new Color(m.skyZenith.r, m.skyZenith.g, m.skyZenith.b) },
+        uHorizon: { value: new Color(m.skyHorizon.r, m.skyHorizon.g, m.skyHorizon.b) },
+        uGround: { value: new Color(m.hemiGround.r * 0.55, m.hemiGround.g * 0.55, m.hemiGround.b * 0.6) },
+        uSoftGlow: { value: id === 'night' ? 0.14 : id === 'dusk' ? 0.35 : 0.28 },
+        uGlowColor: { value: new Color(m.sunColor.r, m.sunColor.g, m.sunColor.b) },
+        uGlowDir: { value: new Vector3(m.sunDir[0], Math.max(0.25, m.sunDir[1]), m.sunDir[2]).normalize() },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uGround;
+        uniform float uSoftGlow;
+        uniform vec3 uGlowColor;
+        uniform vec3 uGlowDir;
+        varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir);
+          vec3 col = d.y >= 0.0
+            ? mix(uHorizon, uZenith, smoothstep(0.0, 0.78, d.y))
+            : mix(uHorizon * 0.55, uGround, smoothstep(0.0, -0.45, d.y));
+          float moonWash = pow(max(dot(d, normalize(uGlowDir)), 0.0), 4.0) * uSoftGlow * smoothstep(-0.05, 0.28, d.y);
+          col += uGlowColor * moonWash;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const envMesh = new Mesh(envGeo, envMat);
+    envScene.add(envMesh);
+    const rt = pmrem.fromScene(envScene, 0.04);
+    envGeo.dispose();
+    envMat.dispose();
+    return rt;
+  };
 
-  // Load default mood HDRI first (512x256 on mobile, 1024x512 on desktop), then lazy-bake remaining presets.
   const loadHdriSubset = async (ids: readonly MoodPresetId[]): Promise<number> => {
     const missing = ids.filter((id) => !envRenderTargets.has(id));
     if (missing.length === 0) return envRenderTargets.size;
     const pmrem = new PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    const rgbeLoader = new RGBELoader();
 
     try {
-      const results: Array<{ id: MoodPresetId; rt: WebGLRenderTarget | null }> = [];
       for (const id of missing) {
-        const preset = MOOD_PRESETS[id];
-        const url = isMobileViewport ? preset.hdriUrl.replace('_1k.hdr', '_512.hdr') : preset.hdriUrl;
-        try {
-          const hdrTexture = await rgbeLoader.loadAsync(url);
-          hdrTexture.mapping = EquirectangularReflectionMapping;
-          await new Promise<void>((r) => requestAnimationFrame(() => r()));
-          const rt = pmrem.fromEquirectangular(hdrTexture);
-          hdrTexture.dispose();
-          results.push({ id, rt });
-        } catch (err) {
-          console.warn(`[renderer] Failed to load HDRI for ${id} (${url}).`, err);
-          results.push({ id, rt: null });
-        }
-      }
-
-      for (const { id, rt } of results) {
-        if (!rt) continue;
+        const rt = buildSmoothGradientPmrem(id, pmrem);
         const prev = envRenderTargets.get(id);
         if (prev) prev.dispose();
         envRenderTargets.set(id, rt);
+        await new Promise<void>((r) => requestAnimationFrame(() => r()));
       }
 
       hdriActive = envRenderTargets.size > 0;

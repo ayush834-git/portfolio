@@ -223,6 +223,7 @@ function boot(): void {
 
   const preloader = new Preloader('Ayush Singh', {
     onEnter: (audioPreferred) => {
+      experience?.setPreloaderActive(false);
       if (audioPreferred) {
         playRealSound();
       }
@@ -331,8 +332,13 @@ function boot(): void {
         },
         () => {
           if (activeView !== '3d') return;
+          const isClean = new URLSearchParams(window.location.search).get('clean') === '1';
+          if (isClean) experience?.setPreloaderActive(false);
           preloader.markReady(() => {
-            if (activeView === '3d') cursor.activate();
+            if (activeView === '3d') {
+              experience?.setPreloaderActive(false);
+              cursor.activate();
+            }
           });
         },
         (pct, message) => preloader.setProgress(pct, message),

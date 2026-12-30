@@ -1565,6 +1565,13 @@ export function buildCabin(
       extShellGlb.traverse((c) => {
         const mesh = c as Mesh;
         if (!mesh.isMesh) return;
+        // Hide detached/floating window shutters & loose shutter hinges without modifying the cabin shell itself.
+        if (/shutter/i.test(mesh.name || '') || /shutter/i.test(mesh.parent?.name || '')) {
+          mesh.visible = false;
+          mesh.castShadow = false;
+          mesh.receiveShadow = false;
+          return;
+        }
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const raw of mats) {
           if (!(raw instanceof MeshStandardMaterial) || seenMats.has(raw)) continue;
@@ -1695,13 +1702,13 @@ export function buildCabin(
         m.rotation.y = rotY;
         anchorGroup.add(m);
       };
-      // Exact anchors from blender/hero_cabin_anchors.json
-      addHeroWindowGlow(-1.326, 1.749, 3.22, 0.78, 0.96, 0);
-      addHeroWindowGlow(0.90, 1.749, 3.22, 0.78, 0.96, 0);
-      addHeroWindowGlow(3.126, 1.749, 3.22, 0.78, 0.96, 0);
-      addHeroWindowGlow(0.90, 4.053, 3.20, 0.56, 0.68, 0);
-      addHeroWindowGlow(4.82, 1.791, -0.308, 0.64, 0.78, Math.PI / 2);
-      addHeroWindowGlow(0.90, 1.769, -3.20, 0.60, 0.74, Math.PI);
+      // Exact recessed Izba window frame openings (1-2cm inside timber sills/frames)
+      addHeroWindowGlow(-1.326, 1.749, 3.195, 0.78, 0.96, 0);
+      addHeroWindowGlow(0.90, 1.749, 3.195, 0.78, 0.96, 0);
+      addHeroWindowGlow(3.126, 1.749, 3.195, 0.78, 0.96, 0);
+      addHeroWindowGlow(0.90, 4.053, 3.19, 0.56, 0.68, 0);
+      addHeroWindowGlow(4.79, 1.791, -0.308, 0.64, 0.78, Math.PI / 2);
+      addHeroWindowGlow(0.90, 1.769, -3.19, 0.60, 0.74, Math.PI);
       addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2);
 
       // Re-anchor porch nameplate flush beside left door jamb (~0.18m trim gap) & scaled warm bracket lantern clear of top HUD
@@ -2281,9 +2288,16 @@ export function buildCabin(
   group.add(contactShadowGroup);
 
   const setQuality = (cfg: QualityTierConfig) => {
-    contactShadowGroup.visible = cfg.useContactShadows;
+    contactShadowGroup.visible = cfg.useContactShadows && !cabinShellLoaded;
     const isLow = cfg.tier === 'low';
     for (const w of exteriorWindows) {
+      // Never re-enable legacy procedural window planes once cabin_shell_uv1.glb owns the exterior shell.
+      if (cabinShellLoaded) {
+        w.roomMesh.visible = false;
+        w.glassMesh.visible = false;
+        w.trimGroup.visible = false;
+        continue;
+      }
       w.roomMesh.material = isLow ? w.roomLite : w.roomShader;
       w.glassMesh.visible = !isLow;
     }

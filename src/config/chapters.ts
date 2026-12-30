@@ -37,7 +37,7 @@ export const DOOR_THRESHOLD_OPEN_END = 0.375;
 export const DESK_CUT_T = 0.49;
 export const HEARTH_CUT_T = 0.68;
 export const GALLERY_CUT_T = 0.8;
-export const FINALE_SWAP_T = 0.86;
+export const FINALE_SWAP_T = 0.855;
 
 export const CHAPTERS: readonly ChapterDefinition[] = [
   {
@@ -108,8 +108,8 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisCode: 'ACT 4',
     axisLabel: 'INT · GALLERY WALL',
     zone: 'interior',
-    range: [0.8, 0.86],
-    anchor: 0.83,
+    range: [0.8, 0.855],
+    anchor: 0.825,
     align: 'right',
   },
   {
@@ -120,8 +120,8 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisCode: 'ACT 5',
     axisLabel: 'EXT · NIGHT SKY FINALE',
     zone: 'exterior',
-    range: [0.86, 1.0],
-    anchor: 0.96,
+    range: [0.855, 1.0],
+    anchor: 0.968,
     align: 'left',
   },
 ];

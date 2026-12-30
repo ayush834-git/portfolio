@@ -143,13 +143,13 @@ export function buildExteriorVolumetrics(
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewPosition);
-        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 2.2);
+        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 3.0);
         float normDist = clamp(vDist / max(0.001, vLength), 0.0, 1.0);
-        float falloff = pow(max(1.0 - normDist, 0.0001), 1.6);
-        float topSoft = smoothstep(0.0, 0.14, normDist);
-        float botSoft = smoothstep(1.0, 0.76, normDist);
-        float camFade = smoothstep(1.3, 3.6, length(vViewPosition));
-        float alpha = clamp(fresnel * falloff * topSoft * botSoft * camFade * uIntensity, 0.0, 0.35);
+        float falloff = pow(max(1.0 - normDist, 0.0001), 1.85);
+        float topSoft = smoothstep(0.0, 0.28, normDist);
+        float botSoft = smoothstep(1.0, 0.44, normDist);
+        float camFade = smoothstep(1.6, 4.2, length(vViewPosition));
+        float alpha = clamp(fresnel * falloff * topSoft * botSoft * camFade * uIntensity, 0.0, 0.24);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -251,11 +251,11 @@ export function buildExteriorVolumetrics(
       void main() {
         vec3 N = normalize(vNormalView);
         vec3 V = normalize(vViewPosition);
-        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 1.8);
+        float fresnel = pow(max(abs(dot(N, V)), 0.0001), 2.5);
         float normDist = clamp(vDist / max(0.001, vLength), 0.0, 1.0);
-        float fadeY = smoothstep(0.0, 0.18, normDist) * smoothstep(1.0, 0.12, normDist);
+        float fadeY = smoothstep(0.0, 0.26, normDist) * smoothstep(1.0, 0.26, normDist);
         float shimmer = 0.88 + 0.12 * sin(normDist * 9.0 - uTime * 0.18);
-        float alpha = clamp(fresnel * fadeY * shimmer * uIntensity, 0.0, 0.13);
+        float alpha = clamp(fresnel * fadeY * shimmer * uIntensity, 0.0, 0.09);
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -356,8 +356,8 @@ export function buildExteriorVolumetrics(
   const update = (time: number, mood: MoodState) => {
     // Strongest at night (lanternIntensity ~3.65), soft at dusk, off at dawn
     const nightStrength = Math.max(0, Math.min(1, (mood.lanternIntensity - 0.5) / 2.8));
-    coneMat.uniforms.uIntensity!.value = nightStrength * 0.135;
-    moonShaftMat.uniforms.uIntensity!.value = nightStrength * 0.092;
+    coneMat.uniforms.uIntensity!.value = nightStrength * 0.072;
+    moonShaftMat.uniforms.uIntensity!.value = nightStrength * 0.056;
     moonShaftMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uTime!.value = time;
     moteMat.uniforms.uOpacity!.value = nightStrength * 0.48;
