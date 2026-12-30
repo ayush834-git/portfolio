@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  BackSide,
   Box3,
   BoxGeometry,
   BufferAttribute,
@@ -920,30 +921,41 @@ export function buildInterior(
     }
   }
 
-  // Hanging iron chain rod from ridge beam down to Chandelier_01 at (0, 3.05, -0.2)
+  // Hanging iron chain rod from ridge beam down to Chandelier_01 at (0, 3.05, -0.2) — dark antique forged iron / bronze
   const chandAnchor = new Vector3(0, 3.05, -0.2);
-  const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 8), ironMat);
+  const chandBronzeMat = new MeshStandardMaterial({
+    color: '#362b22',
+    metalness: 0.72,
+    roughness: 0.38,
+    emissive: new Color('#000000'),
+    emissiveIntensity: 0,
+    envMapIntensity: 1.15,
+    side: DoubleSide,
+  });
+  disposableMaterials.push(chandBronzeMat);
+  const chandRod = new Mesh(new CylinderGeometry(0.016, 0.016, 0.94, 12), chandBronzeMat);
   chandRod.position.set(chandAnchor.x, 3.75, chandAnchor.z);
   group.add(chandRod);
-  // Lightweight non-shadow specular catch for chandelier & live furniture (Cycles GI lightMap owns room bounce)
   // Chandelier PointLight removed (2K Cycles GI bake owns room overhead lighting; keeps <= 3 interior PointLights)
 
-  // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (real shared nightSky / mood sky shows behind!) ─
+  // ── 4. Detailed 13-Tier Douglas-Fir Silhouettes Outside Windows (distributed across both left & right panes!) ─
   const firFoliageGeo = buildDroopingConiferFoliageGeometry();
   const firTrunkGeo = new CylinderGeometry(0.11, 0.38, 24, 8);
   // Extend trunk roots deep below the window sill line so steep 46° desk views never expose floating trunk bases
   firTrunkGeo.translate(0, 2.5, 0);
 
-  // 6 real detailed Douglas-fir silhouettes 12–20m outside East & North-East windows (zero grey cones!)
+  // 8 detailed Douglas-fir silhouettes evenly spanning left & right panes of East & North windows
   const windowFirSpecs: Array<[number, number, number, number, number]> = [
-    // East Study Desk window view (x = +4.6 looking +X)
-    [16.8, -3.6, -4.6, 1.08, 0.4],
-    [19.4, -0.4, -5.0, 1.24, 1.9],
-    [17.6, 2.8, -4.8, 1.14, 3.2],
-    [22.4, 1.6, -5.2, 1.32, 4.7],
+    // East Study Desk window view (x = +4.6 looking +X, balanced across left -Z & right +Z panes)
+    [15.4, -4.6, -4.6, 1.12, 0.4],
+    [17.8, -1.9, -4.9, 1.18, 1.4],
+    [19.2, 0.4, -5.0, 1.24, 2.1],
+    [16.6, 2.9, -4.7, 1.16, 3.2],
+    [18.8, 5.4, -4.9, 1.28, 4.7],
+    [14.8, 7.6, -4.6, 1.1, 5.4],
     // North-East corner window view (z = -3.9 looking -Z)
-    [2.6, -15.8, -4.6, 1.16, 2.4],
-    [6.4, -18.2, -4.9, 1.22, 5.1],
+    [2.2, -15.6, -4.6, 1.16, 2.4],
+    [6.2, -17.8, -4.9, 1.22, 5.1],
   ];
   const firTrunkInst = new InstancedMesh(firTrunkGeo, pineTrunkMat, windowFirSpecs.length);
   const firFoliageInst = new InstancedMesh(firFoliageGeo, pineNeedleMat, windowFirSpecs.length);
@@ -961,16 +973,16 @@ export function buildInterior(
   firFoliageInst.instanceMatrix.needsUpdate = true;
   group.add(firTrunkInst, firFoliageInst);
 
-  // Indoor-only deep midnight-slate sky backdrop behind window Douglas-firs
-  // (keeps 04 Desk window moody slate #08111f -> #13233b without touching outdoor 07 Night Sky!)
+  // Unified wide curved cylindrical midnight-sky backdrop (225° arc, BackSide) completely sealing all 4 desk panes
+  // and the NE corner window from every interior EXPLORE camera angle (zero vertical split seam!).
   const deskSkyMat = new ShaderMaterial({
     precision: 'highp',
     fog: false,
     depthWrite: true,
-    side: FrontSide,
+    side: BackSide,
     uniforms: {
-      uHorizon: { value: new Color('#13233b') },
-      uZenith: { value: new Color('#08111f') },
+      uHorizon: { value: new Color('#12223a') },
+      uZenith: { value: new Color('#060d19') },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -984,21 +996,33 @@ export function buildInterior(
       uniform vec3 uHorizon;
       uniform vec3 uZenith;
       varying vec2 vUv;
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
       void main() {
-        float h = smoothstep(0.05, 0.92, vUv.y);
+        float h = smoothstep(0.08, 0.88, vUv.y);
         vec3 col = mix(uHorizon, uZenith, h);
+        // Subtle crisp circular stars above the pine treeline
+        vec2 grid = floor(vUv * vec2(160.0, 72.0));
+        vec2 f = fract(vUv * vec2(160.0, 72.0)) - 0.5;
+        float rnd = hash21(grid);
+        if (rnd > 0.992 && vUv.y > 0.36) {
+          float star = smoothstep(0.18, 0.03, length(f)) * smoothstep(0.36, 0.55, vUv.y);
+          col += vec3(0.75, 0.84, 1.0) * star * (0.45 + 0.45 * fract(rnd * 97.3));
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
   disposableMaterials.push(deskSkyMat);
-  const deskSkyGeo = new PlaneGeometry(38, 22);
-  const eastSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
-  eastSkyBackdrop.position.set(24.5, 3.2, -1.5);
-  eastSkyBackdrop.rotation.y = -Math.PI / 2;
-  const neSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
-  neSkyBackdrop.position.set(5.5, 3.2, -20.5);
-  group.add(eastSkyBackdrop, neSkyBackdrop);
+  // theta = 0 -> +Z (South), pi/2 -> +X (East Desk window), pi -> -Z (North window); 225° arc seals SE..E..N..NW!
+  const deskSkyGeo = new CylinderGeometry(20.5, 20.5, 26, 48, 1, true, Math.PI * 0.05, Math.PI * 1.25);
+  const deskSkyBackdrop = new Mesh(deskSkyGeo, deskSkyMat);
+  deskSkyBackdrop.name = 'desk-curved-sky-backdrop';
+  deskSkyBackdrop.position.set(2.2, 3.2, 0.3);
+  group.add(deskSkyBackdrop);
 
   /** Builds one merged 2x2 bay glass mesh so vPaneUv spans [0,1] per mullion bay in 1 draw call. */
   const createBayGlassGeometry = (w: number, h: number): BufferGeometry => {
@@ -2485,47 +2509,142 @@ export function buildInterior(
       await yieldFrame();
     }
 
-    // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2) — fresh DoubleSide warm 2400K shade material (0 extra PointLights!)
+    // Central Ridge Beam Chandelier_01 at (0, 3.05, -0.2) — dark antique forged-iron frame + rebuilt solid linen shades (0 extra PointLights!)
     if (chandelierGlb) {
       const wrap = new Group();
-      const warmShadeMat = new MeshStandardMaterial({
-        color: '#ffe6c2',
-        emissive: new Color('#ffab52'),
-        emissiveIntensity: 0.72,
-        roughness: 0.58,
-        metalness: 0.0,
-        side: DoubleSide,
-      });
-      disposableMaterials.push(warmShadeMat);
-      chandelierGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (!m.isMesh) return;
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        const nextMats = mats.map((raw) => {
-          const mn = (raw?.name || '').toLowerCase();
-          const hasMap = raw instanceof MeshStandardMaterial && Boolean(raw.map);
-          if (mn.includes('lamp') || !hasMap) {
-            return warmShadeMat;
-          }
-          if (raw instanceof MeshStandardMaterial) {
-            raw.side = DoubleSide;
-            // basecolor_classic_chandelier_1 carries BOTH dark bronze arms and bright cream fabric shades:
-            // using raw.map as emissiveMap keeps metal dark while warming the cream shades to 2400K amber (0 extra PointLights!).
-            if (raw.map) {
-              raw.emissiveMap = raw.map;
-              raw.emissive.set('#ffbe73');
-              raw.emissiveIntensity = 0.62;
-            }
-            raw.envMapIntensity = 1.05;
-            raw.needsUpdate = true;
-          }
-          return raw;
-        });
-        m.material = Array.isArray(m.material) ? nextMats : nextMats[0]!;
-      });
+      wrap.name = 'chandelier-rebuilt';
       fitToHeight(chandelierGlb, 0.72, false);
       chandelierGlb.position.y -= 0.36; // center vertically on anchor
       wrap.add(chandelierGlb);
+      wrap.updateMatrixWorld(true);
+
+      let frameMesh: Mesh | null = null;
+      let bulbMesh: Mesh | null = null;
+      chandelierGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (!m.isMesh) return;
+        const raw = Array.isArray(m.material) ? m.material[0] : m.material;
+        const mn = (raw?.name || '').toLowerCase();
+        if (mn.includes('lamp')) {
+          bulbMesh = m;
+          m.visible = false;
+        } else {
+          frameMesh = m;
+        }
+      });
+
+      const bulbClustersLocal: Array<{ x: number; y: number; z: number; n: number }> = [];
+      if (bulbMesh && (bulbMesh as Mesh).geometry.attributes.position) {
+        const bPos = (bulbMesh as Mesh).geometry.attributes.position as BufferAttribute;
+        for (let i = 0; i < bPos.count; i++) {
+          const vx = bPos.getX(i);
+          const vy = bPos.getY(i);
+          const vz = bPos.getZ(i);
+          let found = bulbClustersLocal.find(
+            (cl) => Math.hypot(cl.x - vx, cl.y - vy, cl.z - vz) < 0.25
+          );
+          if (!found) {
+            bulbClustersLocal.push({ x: vx, y: vy, z: vz, n: 1 });
+          } else {
+            const nn = found.n + 1;
+            found.x = (found.x * found.n + vx) / nn;
+            found.y = (found.y * found.n + vy) / nn;
+            found.z = (found.z * found.n + vz) / nn;
+            found.n = nn;
+          }
+        }
+      }
+
+      if (frameMesh) {
+        const fm = frameMesh as Mesh;
+        // Restore dark antique forged iron / aged bronze PBR on frame (zero emissive orange wash!)
+        fm.material = chandBronzeMat;
+        // Strip ONLY the 6 defective GLB shade cones (local z in [-0.08, 0.38], r in [0.105, 0.29] around each bulb cluster).
+        // Saucer bowls, arms, sockets, and hanging crystal drops sit at z >= 0.42 or r < 0.08 and remain intact.
+        const geo = fm.geometry;
+        const fPos = geo.attributes.position as BufferAttribute | undefined;
+        const idx = geo.index;
+        if (fPos && idx && bulbClustersLocal.length > 0) {
+          const inShade = (vi: number) => {
+            const x = fPos.getX(vi);
+            const y = fPos.getY(vi);
+            const z = fPos.getZ(vi);
+            if (z < -0.08 || z > 0.38) return false;
+            for (const cl of bulbClustersLocal) {
+              const r = Math.hypot(x - cl.x, y - cl.y);
+              if (r > 0.105 && r < 0.29) return true;
+            }
+            return false;
+          };
+          const kept: number[] = [];
+          for (let i = 0; i < idx.count; i += 3) {
+            const a = idx.getX(i);
+            const b = idx.getX(i + 1);
+            const c = idx.getX(i + 2);
+            if (inShade(a) && inShade(b) && inShade(c)) continue;
+            kept.push(a, b, c);
+          }
+          if (kept.length > 0 && kept.length < idx.count) {
+            geo.setIndex(kept);
+            geo.computeBoundingSphere();
+          }
+        }
+      }
+
+      // Attach 6 clean solid open-ended tapered linen shades + warm candle bulbs centered on each exact socket
+      if (bulbMesh && bulbClustersLocal.length > 0) {
+        const shadeMat = new MeshStandardMaterial({
+          color: 0xe6d2b0,
+          roughness: 0.88,
+          metalness: 0.0,
+          emissive: new Color(0xffa644),
+          emissiveIntensity: 0.34,
+          side: DoubleSide,
+          transparent: false,
+          depthWrite: true,
+        });
+        const bulbMat = new MeshStandardMaterial({
+          color: 0xffe6b8,
+          emissive: new Color(0xffd28a),
+          emissiveIntensity: 1.25,
+          roughness: 0.35,
+          metalness: 0.0,
+        });
+        disposableMaterials.push(shadeMat, bulbMat);
+
+        const invWrap = new Matrix4().copy(wrap.matrixWorld).invert();
+        const localToWrap = new Matrix4().multiplyMatrices(invWrap, (bulbMesh as Mesh).matrixWorld);
+        const shadeGeoRef = new Vector3();
+        const pTop = new Vector3();
+        const pBot = new Vector3();
+
+        for (const cl of bulbClustersLocal) {
+          // Exact shade cone endpoints in GLB local frame (z=-0.05 narrow top rim r=0.129, z=0.353 wide bottom rim r=0.262)
+          pTop.set(cl.x, cl.y, -0.05).applyMatrix4(localToWrap);
+          pBot.set(cl.x, cl.y, 0.353).applyMatrix4(localToWrap);
+          shadeGeoRef.set(cl.x, cl.y, cl.z).applyMatrix4(localToWrap);
+
+          const bottomPt = pBot.y < pTop.y ? pBot : pTop;
+          const topPt = pBot.y < pTop.y ? pTop : pBot;
+          const hWorld = Math.max(0.08, topPt.y - bottomPt.y);
+          const scaleFactor = hWorld / (0.353 - -0.05);
+          const bottomR = 0.262 * scaleFactor;
+          const topR = 0.129 * scaleFactor;
+
+          const shade = new Mesh(new CylinderGeometry(topR, bottomR, hWorld, 24, 1, true), shadeMat);
+          shade.position.set(
+            (bottomPt.x + topPt.x) * 0.5,
+            (bottomPt.y + topPt.y) * 0.5,
+            (bottomPt.z + topPt.z) * 0.5
+          );
+          wrap.add(shade);
+
+          const bulb = new Mesh(new SphereGeometry(0.015, 12, 10), bulbMat);
+          bulb.position.copy(shadeGeoRef);
+          wrap.add(bulb);
+        }
+      }
+
       wrap.position.copy(chandAnchor);
       group.add(wrap);
       await yieldFrame();
@@ -2538,6 +2657,7 @@ export function buildInterior(
     let tBox = new Box3(new Vector3(3.41, 0, -0.51), new Vector3(4.23, deskTopY, 1.11));
     if (heroDeskGlb) {
       heroDeskGlb.name = 'study-desk-hero-rolltop';
+      let deskLampMesh: Mesh | null = null;
       heroDeskGlb.traverse((c) => {
         const m = c as Mesh;
         if (!m.isMesh) return;
@@ -2547,9 +2667,14 @@ export function buildInterior(
         for (const raw of mats) {
           if (!(raw instanceof MeshStandardMaterial)) continue;
           if ((raw.name || '').toLowerCase().includes('lamp')) {
-            raw.color.set('#58a878');
-            raw.emissive.set('#4fbf75');
-            raw.emissiveIntensity = 0.36;
+            // Strip KHR_materials_emissive_strength=8 / white square emissiveTexture inside hero_desk.glb
+            // while preserving the original brass/emerald-glass/clear-chimney baseColorTexture!
+            raw.emissiveMap = null;
+            raw.color.set('#ffffff');
+            raw.emissive.set('#000000');
+            raw.emissiveIntensity = 0;
+            raw.needsUpdate = true;
+            deskLampMesh = m;
           }
           raw.envMapIntensity = 0.72;
         }
@@ -2559,6 +2684,72 @@ export function buildInterior(
       deskWrap.position.set(deskCenterX, 0, deskCenterZ);
       deskWrap.rotation.y = -Math.PI / 2;
       group.add(deskWrap);
+      deskWrap.updateMatrixWorld(true);
+
+      // Clean 3D teardrop flames + smooth highp Gaussian radial halo centered inside both green oil lamp chimneys.
+      // Cluster in LOCAL mesh space (deskWrap is rotated -90° Y, so the twin lamps separate along local X, NOT world X).
+      if (deskLampMesh && (deskLampMesh as Mesh).geometry.attributes.position) {
+        const lm = deskLampMesh as Mesh;
+        const lp = lm.geometry.attributes.position as BufferAttribute;
+        const lMat = lm.matrixWorld;
+        const sidePts: [Vector3[], Vector3[]] = [[], []];
+        for (let i = 0; i < lp.count; i++) {
+          const lx = lp.getX(i);
+          const ly = lp.getY(i);
+          const lz = lp.getZ(i);
+          // Isolate each lamp's burner/chimney neck (y in [-0.05, 0.18], excluding center stem |lx| <= 0.25)
+          if (Math.abs(lx) <= 0.25 || ly < -0.05 || ly > 0.18) continue;
+          sidePts[lx < 0 ? 0 : 1]!.push(new Vector3(lx, ly, lz));
+        }
+        const deskFlameMat = new MeshStandardMaterial({
+          color: 0xffdfa0,
+          emissive: new Color(0xffc058),
+          emissiveIntensity: 2.1,
+          roughness: 0.25,
+        });
+        const deskHaloMat = new ShaderMaterial({
+          precision: 'highp',
+          transparent: true,
+          depthWrite: false,
+          blending: AdditiveBlending,
+          side: DoubleSide,
+          vertexShader: /* glsl */ `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+              mv.xy += position.xy;
+              gl_Position = projectionMatrix * mv;
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            precision highp float;
+            varying vec2 vUv;
+            void main() {
+              vec2 p = vUv - 0.5;
+              float g = exp(-dot(p, p) * 16.0) * smoothstep(0.45, 0.15, length(p));
+              gl_FragColor = vec4(vec3(1.0, 0.72, 0.32), g * 0.07);
+            }
+          `,
+        });
+        disposableMaterials.push(deskFlameMat, deskHaloMat);
+        const deskFlameGeo = new SphereGeometry(0.011, 14, 10);
+        deskFlameGeo.scale(0.65, 1.75, 0.65);
+        const deskHaloGeo = new PlaneGeometry(0.08, 0.08);
+
+        for (const pts of sidePts) {
+          if (pts.length === 0) continue;
+          const b = new Box3().setFromPoints(pts);
+          const localCenter = b.getCenter(new Vector3());
+          localCenter.y = b.max.y - 0.01;
+          localCenter.applyMatrix4(lMat);
+          const fl = new Mesh(deskFlameGeo, deskFlameMat);
+          fl.position.copy(localCenter);
+          const halo = new Mesh(deskHaloGeo, deskHaloMat);
+          halo.position.copy(localCenter);
+          group.add(fl, halo);
+        }
+      }
       // Subtle dynamic specular catch across the writing pad (Cycles GI owns desk pool & green bounce)
       const rolltopLampLight = new PointLight(0xffb868, 0.55, 2.8, 1.6);
       rolltopLampLight.position.set(deskCenterX - 0.08, 1.06, deskCenterZ + 0.34);

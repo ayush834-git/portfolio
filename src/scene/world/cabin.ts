@@ -1305,20 +1305,30 @@ export function buildCabin(
 
   const chain = new Mesh(new CylinderGeometry(0.014, 0.014, 0.2, 6), ironMat);
   chain.position.y = -0.1;
+  chain.castShadow = false;
+  chain.receiveShadow = false;
   lanternPivot.add(chain);
 
   const bracketBack = new Mesh(new BoxGeometry(0.06, 0.18, 0.03), ironMat);
   bracketBack.position.set(0, -0.02, -0.34);
+  bracketBack.castShadow = false;
+  bracketBack.receiveShadow = false;
   const bracketArm = new Mesh(new BoxGeometry(0.032, 0.032, 0.36), ironMat);
   bracketArm.position.set(0, 0.02, -0.17);
+  bracketArm.castShadow = false;
+  bracketArm.receiveShadow = false;
   const bracketBrace = new Mesh(new BoxGeometry(0.024, 0.24, 0.024), ironMat);
   bracketBrace.rotation.x = Math.PI / 4;
   bracketBrace.position.set(0, -0.04, -0.24);
+  bracketBrace.castShadow = false;
+  bracketBrace.receiveShadow = false;
   lanternPivot.add(bracketBack, bracketArm, bracketBrace);
 
   const hood = new Mesh(new CylinderGeometry(0.06, 0.15, 0.11, 4), ironMat);
   hood.rotation.y = Math.PI / 4;
   hood.position.y = -0.24;
+  hood.castShadow = false;
+  hood.receiveShadow = false;
   lanternPivot.add(hood);
 
   // Small centered teardrop flame sprite seated inside Lantern_01.glb (zero oversized sphere clipping inner oil cap!)
@@ -1361,6 +1371,8 @@ export function buildCabin(
 
   const baseCap = new Mesh(new BoxGeometry(0.16, 0.03, 0.16), ironMat);
   baseCap.position.y = -0.49;
+  baseCap.castShadow = false;
+  baseCap.receiveShadow = false;
   lanternPivot.add(baseCap);
 
   // Offset slightly below/forward of Lantern_01_brass so point-light falloff never blows out the brass cage!
@@ -1369,10 +1381,17 @@ export function buildCabin(
   lanternLight.castShadow = false;
   lanternPivot.add(lanternLight);
 
-  const lanternHitMat = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const lanternHitMat = new MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    colorWrite: false,
+    depthWrite: false,
+  });
   const lanternHitMesh = new Mesh(new SphereGeometry(0.28, 10, 10), lanternHitMat);
   lanternHitMesh.position.set(0, -0.36, 0);
   lanternHitMesh.name = 'porch-lantern-hitbox';
+  lanternHitMesh.castShadow = false;
+  lanternHitMesh.receiveShadow = false;
   lanternPivot.add(lanternHitMesh);
 
   let lanternBoosted = false;
@@ -1580,8 +1599,8 @@ export function buildCabin(
       extShellGlb.traverse((c) => {
         const mesh = c as Mesh;
         if (!mesh.isMesh) return;
-        // Hide detached/floating window shutters & loose shutter hinges without modifying the cabin shell itself.
-        if (/shutter/i.test(mesh.name || '') || /shutter/i.test(mesh.parent?.name || '')) {
+        // Hide detached/floating window shutters, loose shutter hinges & stray rope peg without modifying the cabin shell.
+        if (/shutter|rope_peg/i.test(mesh.name || '') || /shutter|rope_peg/i.test(mesh.parent?.name || '')) {
           mesh.visible = false;
           mesh.castShadow = false;
           mesh.receiveShadow = false;
@@ -2033,6 +2052,9 @@ export function buildCabin(
       lanternGlb.traverse((c) => {
         const m = c as Mesh;
         if (!m.isMesh) return;
+        // Disable close-range shadow casting/receiving on all lantern parts so zero boxy shadow falls on logs!
+        m.castShadow = false;
+        m.receiveShadow = false;
         const mats = Array.isArray(m.material) ? m.material : [m.material];
         for (const raw of mats) {
           if (raw instanceof MeshStandardMaterial && raw.name.toLowerCase().includes('glass')) {
