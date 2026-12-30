@@ -81,8 +81,8 @@ export function buildNightSky(): NightSkyRig {
   group.name = 'realistic-night-sky';
   const rng = createRng(20261225);
 
-  // Moon lifted cleanly above the pine treeline opposite the sweeping Milky Way arch in Stop 07
-  const moonDir = new Vector3(0.56, 0.72, 0.41).normalize();
+  // Moon positioned cleanly above the NW valley pines (visible over clearing & directly framed from watchtower deck in 07d!)
+  const moonDir = new Vector3(-0.62, 0.56, -0.55).normalize();
   const loader = new TextureLoader();
 
   const milkyWayReady = new Promise<ShaderMaterial['uniforms']['uMilkyWayMap']['value']>((resolve) => {
@@ -434,9 +434,9 @@ export function buildNightSky(): NightSkyRig {
 
   const triggerWishMeteor = () => {
     const m = meteors[0]!;
-    // Launch a slow, luminous streak arcing dramatically across Stop 07 night sky near the moon
-    m.origin.set(62, 118, 38);
-    m.dir.set(-0.78, -0.34, 0.52).normalize();
+    // Launch a slow, luminous streak arcing dramatically across the NW Milky Way night sky near the moon
+    m.origin.set(-96, 108, -32);
+    m.dir.set(0.68, -0.34, -0.65).normalize();
     m.age = 0;
     m.duration = 2.05;
     m.length = 28;

@@ -2068,24 +2068,23 @@ export function buildInterior(
   candleFlamesGroup.visible = false;
   group.add(candleFlamesGroup);
 
-  // ── 8. Zone D: Gallery Wall lighting (Cycles GI 4x 2850K picture lights) + A-Frame Gable Moon Window (ref_20s) ─
+  // ── 8. Zone D: Gallery Wall lighting (Cycles GI 4x 2850K picture lights) + Clerestory Moon Window (ref_20s) ─
+  // Cleanly framed right BELOW the horizontal tie_beam (z=3.10 -> y=3.36 on wall z=3.74) with zero awkward sliver!
   const moonWinShape = new Shape();
-  // Tall angled A-frame gable window tucked cleanly under vaulted roof slope above Gallery Wall
   moonWinShape.moveTo(-2.85, 2.74);
   moonWinShape.lineTo(-0.15, 2.74);
-  moonWinShape.lineTo(-0.15, 4.24);
-  moonWinShape.lineTo(-2.85, 3.52);
+  moonWinShape.lineTo(-0.15, 3.38);
+  moonWinShape.lineTo(-2.85, 3.38);
   moonWinShape.closePath();
   const moonWinGeo = new BufferGeometry();
   {
-    // Build planar quad with normalized [0..1] UVs so full moon & pine silhouettes render razor-sharp
     const pos = new Float32Array([
-      -2.85, 2.74, 0, -0.15, 2.74, 0, -0.15, 4.24, 0,
-      -2.85, 2.74, 0, -0.15, 4.24, 0, -2.85, 3.52, 0,
+      -2.85, 2.74, 0, -0.15, 2.74, 0, -0.15, 3.38, 0,
+      -2.85, 2.74, 0, -0.15, 3.38, 0, -2.85, 3.38, 0,
     ]);
     const uv = new Float32Array([
       0, 0, 1, 0, 1, 1,
-      0, 0, 1, 1, 0, 0.52,
+      0, 0, 1, 1, 0, 1,
     ]);
     moonWinGeo.setAttribute('position', new BufferAttribute(pos, 3));
     moonWinGeo.setAttribute('uv', new BufferAttribute(uv, 2));
@@ -2117,71 +2116,65 @@ export function buildInterior(
       }
       float fbm(vec2 p) {
         float v = 0.0, a = 0.5;
-        for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.08; a *= 0.48; }
         return v;
+      }
+      // Organic misty pine-bough silhouette (matches real 04 Desk window & ref_20s depth!)
+      float pineBoughLayer(vec2 uv, float freqX, float baseY, float ampY, float seed) {
+        float crown = baseY + ampY * fbm(vec2(uv.x * freqX + seed, seed * 0.7));
+        float boughs = fbm(vec2(uv.x * freqX * 5.2 + seed, uv.y * 8.5 + seed * 1.3));
+        float needles = noise(vec2(uv.x * freqX * 14.0, uv.y * 34.0 + seed));
+        float edge = crown + (boughs - 0.45) * 0.24 + (needles - 0.5) * 0.08;
+        return smoothstep(edge + 0.045, edge - 0.025, uv.y);
       }
       void main() {
         vec2 uv = vec2(1.0 - vUv.x, vUv.y);
-        // Deep midnight indigo sky gradient (matches ref_20s mood)
-        vec3 sky = mix(vec3(0.11, 0.19, 0.32), vec3(0.025, 0.052, 0.115), smoothstep(0.0, 0.72, uv.y));
-        // Subtle pinpoint stars in upper panes & gaps between clouds
-        vec2 sg = floor(uv * vec2(110.0, 72.0));
+        // Deep moody midnight indigo sky matching 04 Desk window (#071020 -> #132340)
+        vec3 sky = mix(vec3(0.075, 0.137, 0.251), vec3(0.027, 0.063, 0.125), smoothstep(0.05, 0.96, uv.y));
+
+        // Crisp subtle stars peeking in darker indigo gaps
+        vec2 sg = floor(uv * vec2(130.0, 38.0));
         float st = hash(sg);
-        if (st > 0.992 && uv.y > 0.16) {
-          vec2 sc = fract(uv * vec2(110.0, 72.0)) - 0.5;
-          sky += vec3(0.80, 0.90, 1.0) * smoothstep(0.22, 0.02, length(sc)) * 0.65;
+        if (st > 0.988 && uv.y > 0.22) {
+          vec2 sc = fract(uv * vec2(130.0, 38.0)) - 0.5;
+          sky += vec3(0.76, 0.86, 1.0) * smoothstep(0.22, 0.02, length(sc)) * 0.58;
         }
 
-        // Luminous full moon framed cleanly inside the unobstructed center pane (matches ref_20s!)
-        vec2 moonCenter = vec2(0.495, 0.215);
-        vec2 dm = (uv - moonCenter) * vec2(1.8, 1.0);
+        // Luminous full moon placed naturally in unobstructed center pane
+        vec2 moonCenter = vec2(0.51, 0.54);
+        vec2 dm = (uv - moonCenter) * vec2(4.2, 1.0);
         float md = length(dm);
-        float moonHalo = exp(-md * 5.8) * 0.55 + exp(-md * 15.0) * 0.52;
-        sky += vec3(0.42, 0.56, 0.80) * moonHalo;
+        float moonHalo = exp(-md * 3.8) * 0.44 + exp(-md * 11.5) * 0.52;
+        sky += vec3(0.32, 0.48, 0.76) * moonHalo;
 
-        // Soft wispy silver-blue midnight cirrus clouds lit brighter near the moon
-        float cBase = fbm(uv * vec2(4.2, 5.5) + vec2(uTime * 0.008, 0.35));
-        float cWisps = fbm(uv * vec2(9.2, 11.5) - vec2(uTime * 0.006, 1.4));
-        float cloudMask = smoothstep(0.36, 0.78, cBase * 0.72 + cWisps * 0.28);
-        float moonRim = exp(-md * 3.6);
-        vec3 cloudCol = mix(vec3(0.11, 0.18, 0.29), vec3(0.44, 0.56, 0.72), moonRim * 0.75 + cWisps * 0.25);
-        sky = mix(sky, cloudCol, cloudMask * 0.58 * smoothstep(0.0, 0.12, uv.y));
+        // Soft wispy silver-lit night clouds hugging the moon halo
+        float c1 = fbm(uv * vec2(5.4, 2.1) + vec2(uTime * 0.008, 0.35));
+        float c2 = fbm(uv * vec2(11.0, 3.8) - vec2(uTime * 0.005, 1.4));
+        float cloud = smoothstep(0.36, 0.82, c1 * 0.72 + c2 * 0.28);
+        float rim = exp(-md * 2.5);
+        vec3 cloudCol = mix(vec3(0.075, 0.13, 0.22), vec3(0.38, 0.50, 0.68), rim * 0.82 + c2 * 0.18);
+        sky = mix(sky, cloudCol, cloud * 0.56);
 
-        // Crisp full moon disc with delicate maria cratering (sits slightly ahead of thin cloud haze)
-        float disc = smoothstep(0.068, 0.059, md);
+        // Full moon disc with realistic maria cratering
+        float disc = smoothstep(0.185, 0.155, md);
         if (disc > 0.01) {
-          float crater = fbm((uv - moonCenter) * 34.0 + 3.2);
-          vec3 moonCol = mix(vec3(0.70, 0.76, 0.84), vec3(1.18, 1.17, 1.12), smoothstep(0.26, 0.78, crater));
+          float crater = fbm((uv - moonCenter) * vec2(26.0, 10.0) + 3.2);
+          vec3 moonCol = mix(vec3(0.62, 0.70, 0.80), vec3(1.12, 1.13, 1.08), smoothstep(0.28, 0.76, crater));
           sky = mix(sky, moonCol, disc);
         }
 
-        // Three razor-sharp drooping spruce treetops inside the unobstructed panes (zero blobby hills!)
-        float pineAlpha = 0.0;
-        for (int p = 0; p < 3; p++) {
-          float tx = p == 0 ? 0.15 : (p == 1 ? 0.255 : 0.845);
-          float baseH = p == 0 ? 0.335 : (p == 1 ? 0.235 : 0.315);
-          float maxW = p == 0 ? 0.115 : (p == 1 ? 0.075 : 0.112);
-          float relY = uv.y / baseH;
-          if (relY >= 0.0 && relY < 1.0) {
-            float dx = abs(uv.x - tx);
-            // Slender central spire/trunk
-            float trunk = smoothstep(0.0065, 0.0022, dx) * (1.0 - relY * 0.65);
-            // 13 distinct downward-drooping jagged bough tiers
-            float tierCount = p == 1 ? 10.0 : 13.0;
-            float droop = dx * 3.8;
-            float tierPos = fract((relY + droop * 0.11) * tierCount + float(p) * 0.37);
-            float boughShape = pow(max(0.0, 1.0 - tierPos), 1.45);
-            float fineNeedle = noise(vec2(uv.x * 135.0, uv.y * 92.0 + float(p) * 4.1));
-            float env = pow(1.0 - relY, 0.88) * maxW;
-            float span = env * (0.20 + 0.88 * boughShape * (0.58 + 0.62 * fineNeedle));
-            float branches = smoothstep(span, span - 0.0055, dx) * step(0.18, boughShape + fineNeedle * 0.38);
-            pineAlpha = max(pineAlpha, max(trunk, branches));
-          }
-        }
-        sky = mix(sky, vec3(0.016, 0.028, 0.048), pineAlpha * 0.96);
+        // Two natural overlapping atmospheric pine-bough silhouettes framing left & right edges (zero 2D clipart triangles!)
+        float sideMask = smoothstep(0.38, 0.08, uv.x) + smoothstep(0.62, 0.92, uv.x);
+        float farPines = pineBoughLayer(uv, 9.5, 0.20 + sideMask * 0.26, 0.32, 2.7);
+        sky = mix(sky, vec3(0.032, 0.062, 0.108), farPines * 0.78);
 
-        // Faint warm interior reflection sheen on glass
-        sky += vec3(0.06, 0.04, 0.02) * smoothstep(0.55, 0.0, abs(uv.x - 0.35 + uv.y * 0.2)) * 0.3;
+        float nearBoughs = pineBoughLayer(uv, 15.0, 0.06 + sideMask * 0.42, 0.38, 8.3);
+        sky = mix(sky, vec3(0.012, 0.022, 0.038), nearBoughs * 0.94);
+
+        // Faint cool-edge glass frost vignette & warm cabin glint matching 04 Desk window
+        float edgeV = smoothstep(0.55, 0.02, min(min(uv.x, 1.0 - uv.x) * 2.5, min(uv.y, 1.0 - uv.y) * 1.4));
+        sky = mix(sky, vec3(0.06, 0.095, 0.15), edgeV * 0.22);
+        sky += vec3(0.05, 0.035, 0.018) * smoothstep(0.5, 0.0, abs(uv.x - 0.32 + uv.y * 0.12)) * 0.24;
         gl_FragColor = vec4(sky, 1.0);
       }
     `,
@@ -2192,20 +2185,14 @@ export function buildInterior(
   const moonWinMesh = new Mesh(moonWinGeo, moonWinMat);
   moonWinMesh.position.z = 3.74;
   moonWinGroup.add(moonWinMesh);
-  // Exposed dark timber outer frame & vertical/horizontal muntins facing into room
+  // Exposed dark timber outer frame & crisp muntin dividers cleanly tucked beneath the tie beam
   addBox(2.78, 0.09, 0.12, -1.5, 2.74, 3.7, darkTrimMat, moonWinGroup);
-  addBox(0.09, 0.86, 0.12, -2.85, 3.13, 3.7, darkTrimMat, moonWinGroup);
-  addBox(0.09, 1.56, 0.12, -0.15, 3.49, 3.7, darkTrimMat, moonWinGroup);
-  // Sloped top rafter beam capping the A-frame gable window
-  const mwLen = Math.hypot(2.7, 0.72);
-  const mwAng = Math.atan2(0.72, 2.7);
-  const mwTop = addBox(mwLen + 0.12, 0.11, 0.14, -1.5, 3.88, 3.7, darkTrimMat, moonWinGroup);
-  mwTop.rotation.z = mwAng;
-  // Crisp muntin crossbars
-  addBox(0.045, 1.38, 0.07, -1.96, 3.42, 3.69, darkTrimMat, moonWinGroup);
-  addBox(0.045, 1.38, 0.07, -1.06, 3.42, 3.69, darkTrimMat, moonWinGroup);
-  addBox(2.72, 0.045, 0.07, -1.5, 3.24, 3.69, darkTrimMat, moonWinGroup);
-  addBox(2.72, 0.045, 0.07, -1.5, 3.72, 3.69, darkTrimMat, moonWinGroup);
+  addBox(2.78, 0.09, 0.12, -1.5, 3.38, 3.7, darkTrimMat, moonWinGroup);
+  addBox(0.09, 0.72, 0.12, -2.85, 3.06, 3.7, darkTrimMat, moonWinGroup);
+  addBox(0.09, 0.72, 0.12, -0.15, 3.06, 3.7, darkTrimMat, moonWinGroup);
+  // Two vertical muntin bars dividing the clerestory neatly into 3 panes
+  addBox(0.05, 0.64, 0.08, -1.96, 3.06, 3.69, darkTrimMat, moonWinGroup);
+  addBox(0.05, 0.64, 0.08, -1.06, 3.06, 3.69, darkTrimMat, moonWinGroup);
   group.add(moonWinGroup);
 
   // Baked radial-gradient contact shadows for Lite tier (no shadow maps)

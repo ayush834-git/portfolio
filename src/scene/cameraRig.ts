@@ -29,9 +29,12 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.64, fov: 34 }, // Push onto journal & resume clipboard (ref_08s)
   { t: 0.72, fov: 38 }, // Hearth Lounge linger
   { t: 0.81, fov: 50 }, // Angled 3/4 Gallery tracking glide (ref_16s/18s)
-  { t: 0.852, fov: 49 }, // Upward tilt to A-frame gable moon window (ref_20s)
+  { t: 0.852, fov: 49 }, // Upward tilt to A-frame clerestory moon window (ref_20s)
   { t: 0.86, fov: 48 },
-  { t: 1.0, fov: 60 }, // Wide Milky Way sky reveal
+  { t: 0.9, fov: 52 },  // Firefly woodland trail (ref_28s/30s)
+  { t: 0.935, fov: 56 }, // Climbing watchtower wooden stairs (ref_32s/34s)
+  { t: 0.968, fov: 54 }, // Upper lookout balcony overlooking glowing cabin & campfire (ref_36s)
+  { t: 1.0, fov: 60 },   // Upward tilt to full moon & Milky Way starfield (ref_38s)
 ];
 
 // Exterior dual centripetal curves (tension = 0.5):

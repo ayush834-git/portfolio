@@ -22,7 +22,7 @@ const CHAPTER_GUIDANCE: Record<ChapterId, string> = {
   desk: 'Click the open journal for notes or the clipboard for resume',
   hearth: 'Click the brass phonograph for YouTube music · Click the logs to stoke the fire',
   gallery: 'Click any painting to inspect the unfiltered original',
-  finale: 'Click the moon to launch a shooting star · Try Explore to roam freely',
+  finale: 'Climb to the lookout tower · Click the moon to launch a shooting star',
 };
 
 /**

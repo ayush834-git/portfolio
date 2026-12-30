@@ -1,8 +1,9 @@
 /**
  * Dual-track CC0 ambient <audio> loader & crossfader (zero procedural synthesis / zero Web Audio nodes).
  *
- * - Exterior (t < 0.34 or t > 0.84): ./audio/night-forest-ambience.mp3
- * - Interior (0.34 <= t <= 0.84):    ./audio/hearth-crackle.mp3
+ * - Phase 1 Exterior Approach & Porch (t < 0.34):   ./audio/night-forest-ambience.mp3 (0.28)
+ * - Phase 2 Cabin Interior (0.34 <= t < 0.855):     ./audio/hearth-crackle.mp3 (0.35)
+ * - Phase 3 Trail & Watchtower Climb (t >= 0.855):  ./audio/night-forest-ambience.mp3 (0.28 -> 0.35 wind lift on tower deck)
  * - Smoothly crossfades by scroll progress, capped at 0.35 max gain.
  * - Auto-pauses when document.hidden, resumes when visible (if unmuted).
  * - Auto-ducks smoothly to 0 whenever the Hearth Phonograph YouTube player is active.
@@ -13,9 +14,12 @@ export type AmbientAvailability = 'pending' | 'yes' | 'no';
 const EXTERIOR_URL = './audio/night-forest-ambience.mp3';
 const INTERIOR_URL = './audio/hearth-crackle.mp3';
 const MAX_GAIN = 0.35;
+const EXTERIOR_BASE_GAIN = 0.28;
 
-function isInteriorAudioProgress(t: number): boolean {
-  return t >= 0.34 && t <= 0.84;
+function getAudioPhase(t: number): 'exterior' | 'interior' | 'tower' {
+  if (t >= 0.34 && t < 0.855) return 'interior';
+  if (t >= 0.935) return 'tower';
+  return 'exterior';
 }
 
 export class CabinAmbience {
@@ -137,11 +141,12 @@ export class CabinAmbience {
     if (!this.started || this.userMuted || this.youtubeActive || this.tabHidden || this.availability !== 'yes') {
       return { ext: 0, int: 0 };
     }
-    const inside = isInteriorAudioProgress(this.currentProgress);
+    const phase = getAudioPhase(this.currentProgress);
+    const towerLift = phase === 'tower' ? MAX_GAIN : EXTERIOR_BASE_GAIN;
     if (this.hasExt && this.hasInt) {
-      return inside ? { ext: 0, int: MAX_GAIN } : { ext: MAX_GAIN, int: 0 };
+      return phase === 'interior' ? { ext: 0, int: MAX_GAIN } : { ext: towerLift, int: 0 };
     }
-    if (this.hasExt) return { ext: MAX_GAIN, int: 0 };
+    if (this.hasExt) return { ext: towerLift, int: 0 };
     if (this.hasInt) return { ext: 0, int: MAX_GAIN };
     return { ext: 0, int: 0 };
   }
@@ -195,10 +200,10 @@ export class CabinAmbience {
   }
 
   public updateProgress(t: number): void {
-    const prevInside = isInteriorAudioProgress(this.currentProgress);
+    const prevPhase = getAudioPhase(this.currentProgress);
     this.currentProgress = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
-    const nextInside = isInteriorAudioProgress(this.currentProgress);
-    if (prevInside !== nextInside && this.started && !this.userMuted && !this.youtubeActive && !this.tabHidden) {
+    const nextPhase = getAudioPhase(this.currentProgress);
+    if (prevPhase !== nextPhase && this.started && !this.userMuted && !this.youtubeActive && !this.tabHidden) {
       this.ensurePlaybackForAvailable();
       this.startFadeLoop();
     }

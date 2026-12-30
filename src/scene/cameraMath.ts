@@ -12,6 +12,8 @@ import {
 } from '../config/chapters.ts';
 import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { getFiveActFov, sampleExteriorCurve } from './cameraRig.ts';
+import { getGroundHeight } from './world/terrain.ts';
+import { WATCHTOWER_LOCAL, watchtowerLocalToWorld } from './world/watchtower.ts';
 
 export interface CameraPose {
   position: { x: number; y: number; z: number };
@@ -81,22 +83,40 @@ export function getZoneForProgress(progress: number): 'exterior' | 'interior' {
   return isInteriorProgress(progress) ? 'interior' : 'exterior';
 }
 
-// Precomputed Act 5 porch-chair -> panoramic sky quaternions (zero gimbal lock)
-const FINALE_HEADING_X = 0.74;
-const FINALE_HEADING_Z = 0.67;
-const FINALE_YAW = Math.atan2(-FINALE_HEADING_X, -FINALE_HEADING_Z);
-const FINALE_PITCH_START_RAD = (-2 * Math.PI) / 180;
-const FINALE_PITCH_EAVE_RAD = (6 * Math.PI) / 180;
-const FINALE_PITCH_SKY_RAD = (54 * Math.PI) / 180;
-
-const Q_PORCH_START = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_START_RAD, FINALE_YAW, 0, 'YXZ'));
-const Q_PORCH_EAVE = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_EAVE_RAD, FINALE_YAW, 0, 'YXZ'));
-const Q_PORCH_SKY = new Quaternion().setFromEuler(new Euler(FINALE_PITCH_SKY_RAD, FINALE_YAW, 0, 'YXZ'));
+// Precomputed Act 5 watchtower overlook -> NW full moon + Milky Way quaternions (zero gimbal lock)
+const MOON_SKY_DIR = new Vector3(-0.62, 0.56, -0.55).normalize();
+const SKY_YAW = Math.atan2(-MOON_SKY_DIR.x, -MOON_SKY_DIR.z);
+const SKY_PITCH_RAD = Math.asin(MOON_SKY_DIR.y);
+const Q_SKY_MOON = new Quaternion().setFromEuler(new Euler(SKY_PITCH_RAD, SKY_YAW, 0, 'YXZ'));
 
 const _qWork = new Quaternion();
+const _qFrom = new Quaternion();
+const _lookMatPos = new Vector3();
+const _lookMatTarget = new Vector3();
+const _lookUp = new Vector3(0, 1, 0);
+const _lookMat4 = new (class {
+  m = new Float32Array(16);
+})();
+void _lookMat4;
 const _fwd = new Vector3();
 const _extPos = new Vector3();
 const _extLook = new Vector3();
+const _wtA = new Vector3();
+const _wtB = new Vector3();
+const _wtLookA = new Vector3();
+const _wtLookB = new Vector3();
+const _dirWork = new Vector3();
+
+function setLookQuaternion(pos: Vector3, target: Vector3, out: Quaternion): Quaternion {
+  _dirWork.subVectors(target, pos).normalize();
+  const yaw = Math.atan2(-_dirWork.x, -_dirWork.z);
+  const horiz = Math.hypot(_dirWork.x, _dirWork.z);
+  const pitch = Math.atan2(_dirWork.y, horiz);
+  return out.setFromEuler(new Euler(pitch, yaw, 0, 'YXZ'));
+}
+void _lookMatPos;
+void _lookMatTarget;
+void _lookUp;
 
 interface StopSegment {
   t0: number;
@@ -197,32 +217,83 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
   const baseFov = getFiveActFov(t);
 
-  // Act 5: Night Sky Crane-Up (0.86 -> 1.00, FOV -> 60° desktop / <= 72° portrait, Quaternion slerp)
+  // Act 5: Cabin Side -> Firefly Woodland Trail -> Watchtower Stair Climb -> Overlook -> Moon/Milky Way (0.86 -> 1.00)
   if (t >= FINALE_SWAP_T) {
     const u = Math.max(0, Math.min(1, (t - FINALE_SWAP_T) / (1.0 - FINALE_SWAP_T)));
+    const finaleCap = portraitFactor > 0.1 ? 72 : 62;
+    const stairCx = WATCHTOWER_LOCAL.stairCenterX;
+    const deckY = WATCHTOWER_LOCAL.deckY;
+
+    // Anchor waypoints cleanly to ground & exact watchtower local geometry
+    const sidePos = _wtA.set(6.5, getGroundHeight(6.5, 2.2) + 1.55, 2.2);
+    const campPos = new Vector3(5.6, getGroundHeight(5.6, 7.6) + 1.52, 7.6);
+    const trailPos = new Vector3(8.2, getGroundHeight(8.2, 8.95) + 1.56, 8.95);
+    const stairBotPos = watchtowerLocalToWorld(stairCx, 1.58, WATCHTOWER_LOCAL.stairBase[2] + 1.65);
+    const stairTopPos = watchtowerLocalToWorld(stairCx, deckY + 1.62, WATCHTOWER_LOCAL.stairTop[2] - 0.15);
+    // Open left-front balcony overlooking wooden railing + unobstructed glowing cabin & campfire valley (ref_36s)
+    const overlookPos = watchtowerLocalToWorld(-2.05, deckY + 1.84, WATCHTOWER_LOCAL.stairTop[2] - 0.82);
+    const skyEdgePos = watchtowerLocalToWorld(-1.15, deckY + 1.86, WATCHTOWER_LOCAL.balconyFrontEdgeZ + 0.25);
+
+    const lookCamp = new Vector3(4.0, getGroundHeight(4.0, 6.7) + 0.85, 6.7);
+    const lookTrailMid = watchtowerLocalToWorld(stairCx, 5.2, 7.2);
+    const lookStairTop = watchtowerLocalToWorld(stairCx, deckY + 1.35, 3.2);
+    const lookCabinValley = new Vector3(1.85, 1.9, 3.6);
+
     let px: number;
     let py: number;
     let pz: number;
-    const finaleCap = portraitFactor > 0.1 ? 72 : 62;
 
-    if (u <= 0.3) {
-      const s = smoothstep(0, 1, u / 0.3);
-      px = lerp(-1.98, -0.18, s);
-      py = lerp(1.56, 1.58, s);
-      pz = lerp(3.04, 6.08, s);
-      _qWork.copy(Q_PORCH_START).slerp(Q_PORCH_EAVE, s);
+    if (u <= 0.14) {
+      // Cabin firewood side & campfire glow (ref_22s..26s)
+      const s = smoothstep(0, 1, u / 0.14);
+      _wtB.lerpVectors(sidePos, campPos, s);
+      _wtLookA.lerpVectors(lookCamp, lookTrailMid, s * 0.45);
+      setLookQuaternion(_wtB, _wtLookA, _qWork);
+    } else if (u <= 0.36) {
+      // Fern-lined firefly woodland trail curving directly to watchtower stairs (ref_28s..30s)
+      const s = smoothstep(0, 1, (u - 0.14) / 0.22);
+      _wtB.lerpVectors(campPos, trailPos, s);
+      _wtLookA.lerpVectors(lookCamp, lookTrailMid, 0.45 + 0.55 * s);
+      setLookQuaternion(_wtB, _wtLookA, _qWork);
+    } else if (u <= 0.62) {
+      // Physically climbing up the weathered wooden watchtower stairs (ref_32s..34s)
+      const s = smoothstep(0, 1, (u - 0.36) / 0.26);
+      if (s <= 0.18) {
+        const k = s / 0.18;
+        _wtB.lerpVectors(trailPos, stairBotPos, k);
+        _wtLookA.lerpVectors(lookTrailMid, lookStairTop, k);
+      } else {
+        const k = (s - 0.18) / 0.82;
+        _wtB.lerpVectors(stairBotPos, stairTopPos, k);
+        _wtLookB.copy(lookStairTop);
+        _wtLookB.y = lerp(deckY + 0.75, deckY + 1.85, k);
+        _wtLookA.copy(_wtLookB);
+      }
+      setLookQuaternion(_wtB, _wtLookA, _qWork);
+    } else if (u <= 0.82) {
+      // Upper balcony overlook behind wooden railing looking down at tiny glowing cabin & campfire (ref_36s)
+      const s = smoothstep(0, 1, (u - 0.62) / 0.2);
+      _wtB.lerpVectors(stairTopPos, overlookPos, s);
+      setLookQuaternion(stairTopPos, lookStairTop, _qFrom);
+      setLookQuaternion(overlookPos, lookCabinValley, _qWork);
+      _qFrom.slerp(_qWork, s);
+      _qWork.copy(_qFrom);
     } else {
-      const s = easeInOutQuint((u - 0.3) / 0.7);
-      px = lerp(-0.18, 0.22, s);
-      py = lerp(1.58, 1.62, s);
-      pz = lerp(6.08, 6.52, s);
-      _qWork.copy(Q_PORCH_EAVE).slerp(Q_PORCH_SKY, s);
+      // Step to open balcony edge (clear of eaves) & tilt smoothly up to full moon + Milky Way (ref_38s)
+      const s = easeInOutQuint((u - 0.82) / 0.18);
+      _wtB.lerpVectors(overlookPos, skyEdgePos, smoothstep(0, 0.55, s));
+      setLookQuaternion(overlookPos, lookCabinValley, _qFrom);
+      _qWork.copy(_qFrom).slerp(Q_SKY_MOON, s);
     }
 
+    px = _wtB.x;
+    py = _wtB.y;
+    pz = _wtB.z;
+    void sidePos;
     _fwd.set(0, 0, -1).applyQuaternion(_qWork);
     return {
-      position: { x: px, y: py, z: pz },
-      target: { x: px + _fwd.x * 12, y: py + _fwd.y * 12, z: pz + _fwd.z * 12 },
+      position: { x: px, y: Math.max(1.2, py), z: pz },
+      target: { x: px + _fwd.x * 16, y: py + _fwd.y * 16, z: pz + _fwd.z * 16 },
       fov: Math.min(finaleCap, baseFov + portraitFactor * 8),
       rollDeg: 0,
       quaternion: { x: _qWork.x, y: _qWork.y, z: _qWork.z, w: _qWork.w },

@@ -270,12 +270,21 @@ export function buildForest(
     [-8.9, 17.8, 1.18],   // Act I far-left framing trunk (leaves open sky behind serif headline)
     [6.9, 16.4, 1.24],    // Act I right foreground framing trunk
     [-11.6, 11.4, 1.14],  // Act II left wing
-    [18.2, 10.6, 1.12],   // Act III outer-right framing trunk (leaves cabin side clear!)
+    [23.2, 4.2, 1.12],    // Act III outer-right framing trunk (shifted right clear of watchtower overlook!)
     [6.4, -10.2, 1.28],   // Behind chimney right anchor (clear of Act IV crane ray)
     [-8.8, -4.8, 1.16],   // Behind cabin left silhouette
     [2.8, -14.2, 1.32],   // Tall backdrop framing roof peak
     [-12.8, 3.6, 1.1],
     [18.6, -2.8, 1.18],
+    // Framing spruce corridor flanking the fern-lined woodland trail -> watchtower ridge (clear of overlook sightline!)
+    [3.2, 20.5, 1.16],
+    [10.5, 24.5, 1.22],
+    [10.6, 1.4, 1.14],
+    [17.2, 2.2, 1.25],
+    [17.5, 24.8, 1.22],
+    [29.5, 13.8, 1.18],
+    [21.0, 26.8, 1.24],
+    [32.2, 24.4, 1.16],
   ];
   for (const [x, z, s] of heroTrunks) {
     trees.push({ x, z, scale: s, rotY: rng() * Math.PI * 2, tint: 0.9 + rng() * 0.22 });
@@ -299,6 +308,23 @@ export function buildForest(
     if (x > 2.5 && x < 18.5 && z > -2.5 && z < 11.5) continue;
     // Keep misty mountain vista valley corridor open behind cabin left!
     if (z < -10 && x < 2.2 && x > -22 && radius < 42) continue;
+    // Keep woodland trail (campfire [4,6.7] -> watchtower stair base [13.5,11.5]), watchtower pad & valley sightline wide clear!
+    const distToWt = Math.hypot(x - 25.0, z - 19.5);
+    if (distToWt < 9.2) continue;
+    // Trail + stair flight corridor segment from (4.0, 6.7) to (25.0, 19.5)
+    {
+      const vx = 21.0, vz = 12.8;
+      const tSeg = Math.max(0, Math.min(1, ((x - 4.0) * vx + (z - 6.7) * vz) / (vx * vx + vz * vz)));
+      const dTrail = Math.hypot(x - (4.0 + vx * tSeg), z - (6.7 + vz * tSeg));
+      if (dTrail < 6.8) continue;
+    }
+    // Wide overlook sightline cone from watchtower balcony (21.5, 17.0) -> cabin & campfire (0.5, 2.0)
+    {
+      const vx = -21.0, vz = -15.0;
+      const tSeg = Math.max(0, Math.min(1, ((x - 21.5) * vx + (z - 17.0) * vz) / (vx * vx + vz * vz)));
+      const dSight = Math.hypot(x - (21.5 + vx * tSeg), z - (17.0 + vz * tSeg));
+      if (dSight < 8.8) continue;
+    }
     // Keep camera spline rail clear
     if (isTooCloseToCamera(x, z, 3.6)) continue;
 

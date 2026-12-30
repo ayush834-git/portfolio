@@ -45,6 +45,7 @@ import { buildForest } from './world/forest.ts';
 import { buildInterior, type InteractablePayload, type InteriorInteractable } from './world/interior.ts';
 import type { PhonographPlaybackState } from './phonograph.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
+import { buildWatchtower } from './world/watchtower.ts';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -173,6 +174,9 @@ export function createCabinExperience(
 
   const forest = buildForest(textures, maxAniso);
   exteriorGroup.add(forest.group);
+
+  const watchtower = buildWatchtower();
+  exteriorGroup.add(watchtower.group);
 
   const atmosphere = buildAtmosphere(
     textures,
@@ -1123,6 +1127,7 @@ export function createCabinExperience(
       cabin.ready,
       bonfire.ready,
       forest.ready,
+      watchtower.ready,
       atmosphere.ready,
       interior.ready, // shared PBR cache only (zero interior GLB downloads in Stage 1)
     ];
@@ -1322,6 +1327,7 @@ export function createCabinExperience(
     cabin.dispose();
     bonfire.dispose();
     forest.dispose();
+    watchtower.dispose();
     interior.dispose();
     atmosphere.dispose();
     textures.dispose();

@@ -226,6 +226,9 @@ export function buildAtmosphere(
     [10, 2.0, -15, 1.8, -0.14],
     [2, 1.75, -10.5, 1.62, 0.04],
     [12.5, 1.75, 2.5, 1.48, 0.68],
+    // Soft valley mist drift visible down between watchtower ridge and glowing cabin clearing (ref_36s)
+    [12.5, 2.4, 11.0, 1.85, -0.58],
+    [6.5, 2.6, -4.5, 2.1, 0.22],
   ];
   for (let i = 0; i < mistCoords.length; i++) {
     const [x, y, z, s, ry] = mistCoords[i]!;
@@ -324,16 +327,31 @@ export function buildAtmosphere(
   smokeMesh.instanceMatrix.needsUpdate = true;
   group.add(smokeMesh);
 
-  // 6. GPU Forest Fireflies (1 draw call, ~100 low-altitude yellow-green #D6F56B over ferns & wet path!)
-  const fireflyCount = 100;
+  // 6. GPU Forest Fireflies (1 draw call, 145 low-altitude yellow-green #D6F56B over clearing ferns & watchtower woodland trail!)
+  const fireflyCount = 145;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffSpeed = new Float32Array(fireflyCount);
   for (let i = 0; i < fireflyCount; i++) {
-    const lowFernZone = i < 65;
-    const x = lowFernZone ? -5.8 + rng() * 14.5 : (rng() - 0.5) * 32;
-    const y = lowFernZone ? 0.35 + rng() * 1.65 : 1.0 + rng() * 2.8;
-    const z = lowFernZone ? 2.6 + rng() * 12.2 : -6.0 + rng() * 24.0;
+    let x = 0;
+    let y = 1.0;
+    let z = 0;
+    if (i < 60) {
+      x = -5.8 + rng() * 14.5;
+      y = 0.35 + rng() * 1.65;
+      z = 2.6 + rng() * 12.2;
+    } else if (i < 110) {
+      // Waist-high glowing fireflies lining the fern woodland trail from campfire (4,6.7) -> watchtower base (13.8,11.6)
+      const u = rng();
+      const spread = (rng() - 0.5) * 5.2;
+      x = 4.2 + u * 10.2 - spread * 0.45;
+      z = 6.8 + u * 5.4 + spread * 0.88;
+      y = 0.55 + rng() * 2.1;
+    } else {
+      x = (rng() - 0.5) * 32;
+      y = 1.0 + rng() * 2.8;
+      z = -6.0 + rng() * 24.0;
+    }
     ffPos[i * 3] = x;
     ffPos[i * 3 + 1] = y;
     ffPos[i * 3 + 2] = z;

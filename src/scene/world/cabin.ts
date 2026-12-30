@@ -1725,29 +1725,61 @@ export function buildCabin(
       vestWallMat.roughness = 0.9;
       vestWallMat.aoMap = null;
       vestWallMat.side = DoubleSide;
-      // Texture vestibule floor with dark oak planks immune to exterior sun/HDRI leak (matches ref_04s!)
+      // Texture vestibule floor with dark oak planks + subtle woven rug runner edge & deeper warm glow (matches ref_04s!)
       const vestFloorMat = new MeshBasicMaterial({
         map: planksPbr.material.map,
-        color: new Color('#7a4f30'),
+        color: new Color('#633e24'),
+        side: DoubleSide,
+      });
+      const vestRugCanvas = document.createElement('canvas');
+      vestRugCanvas.width = 256;
+      vestRugCanvas.height = 128;
+      const vctx = vestRugCanvas.getContext('2d')!;
+      vctx.fillStyle = '#3c1f16';
+      vctx.fillRect(0, 0, 256, 128);
+      vctx.fillStyle = '#5c2d1f';
+      vctx.fillRect(10, 12, 236, 104);
+      vctx.strokeStyle = '#8b5e3c';
+      vctx.lineWidth = 4;
+      vctx.strokeRect(18, 20, 220, 88);
+      vctx.fillStyle = '#472217';
+      for (let rx = 28; rx < 228; rx += 20) {
+        vctx.beginPath();
+        vctx.moveTo(rx, 64);
+        vctx.lineTo(rx + 9, 44);
+        vctx.lineTo(rx + 18, 64);
+        vctx.lineTo(rx + 9, 84);
+        vctx.closePath();
+        vctx.fill();
+      }
+      const vestRugTex = new CanvasTexture(vestRugCanvas);
+      vestRugTex.colorSpace = SRGBColorSpace;
+      clonedTextures.push(vestRugTex);
+      const vestRugMat = new MeshBasicMaterial({
+        map: vestRugTex,
+        color: new Color('#8c5339'),
         side: DoubleSide,
       });
       vestibuleGlowMat = new MeshBasicMaterial({
-        color: new Color(0.95, 0.44, 0.14),
+        color: new Color(1.0, 0.48, 0.14),
         transparent: true,
-        opacity: 0.04,
+        opacity: 0.08,
         blending: AdditiveBlending,
         depthWrite: false,
         side: DoubleSide,
       });
       extShellMaterials.push(vestWallMat);
-      vestibuleMats.push(vestFloorMat, vestibuleGlowMat);
+      vestibuleMats.push(vestFloorMat, vestRugMat, vestibuleGlowMat);
 
       const vFloor = new Mesh(new PlaneGeometry(1.78, 1.92), vestFloorMat);
       vFloor.rotation.x = -Math.PI / 2;
       vFloor.position.set(-3.58, 0.486, 0.56);
-      const vGlow = new Mesh(new PlaneGeometry(1.45, 1.55), vestibuleGlowMat);
+      const vRug = new Mesh(new PlaneGeometry(1.06, 0.72), vestRugMat);
+      vRug.rotation.x = -Math.PI / 2;
+      vRug.position.set(-3.55, 0.491, 0.86);
+      const vGlow = new Mesh(new PlaneGeometry(1.5, 1.6), vestibuleGlowMat);
       vGlow.rotation.x = -Math.PI / 2;
-      vGlow.position.set(-3.58, 0.492, 0.72);
+      vGlow.position.set(-3.58, 0.494, 0.46);
       const vBack = new Mesh(new PlaneGeometry(1.9, 2.15), vestWallMat);
       vBack.position.set(-3.58, 1.52, -0.36);
       const vSideL = new Mesh(new PlaneGeometry(1.92, 2.15), vestWallMat);
@@ -1771,7 +1803,7 @@ export function buildCabin(
       vestibuleLight = new PointLight(0xff9c3e, 0, 5.2, 1.55);
       vestibuleLight.position.set(-3.58, 1.18, 0.72);
       vestibuleLight.castShadow = false;
-      vestGrp.add(vFloor, vGlow, vBack, vSideL, vSideR, vCeil, jambL, jambR, lintel, vestibuleLight);
+      vestGrp.add(vFloor, vRug, vGlow, vBack, vSideL, vSideR, vCeil, jambL, jambR, lintel, vestibuleLight);
       anchorGroup.add(vestGrp);
       cabinShellLoaded = true;
     }
@@ -1857,6 +1889,17 @@ export function buildCabin(
         [3.85, 2.6, 0.62, 2.5],
         [-3.3, 5.85, 0.64, 0.7],
         [2.45, 9.2, 0.6, 5.0],
+        // Fern-lined firefly woodland trail corridor -> watchtower stair base (ref_28s & ref_30s, 0 extra dc!)
+        [6.1, 9.8, 0.68, 1.3],
+        [7.9, 10.9, 0.72, 2.8],
+        [9.8, 12.0, 0.74, 4.1],
+        [11.7, 13.0, 0.7, 1.9],
+        [13.4, 13.8, 0.68, 5.2],
+        [6.9, 6.1, 0.66, 2.1],
+        [8.8, 7.2, 0.7, 4.6],
+        [10.7, 8.3, 0.72, 3.4],
+        [12.6, 9.4, 0.68, 1.6],
+        [14.5, 10.5, 0.66, 2.4],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -2361,10 +2404,10 @@ export function buildCabin(
     lanternLight.intensity = (1.1 + mood.lanternIntensity * 4.4) * flicker * boostFlicker * dynScale;
     doorLight.intensity = (0.45 + mood.doorLightIntensity * 2.0) * flicker * dynScale * (1 + doorSwingOpen * 1.15);
     if (vestibuleLight) {
-      vestibuleLight.intensity = (0.1 + doorSwingOpen * 1.15) * flicker;
+      vestibuleLight.intensity = (0.28 + doorSwingOpen * 1.95) * flicker;
     }
     if (vestibuleGlowMat) {
-      vestibuleGlowMat.opacity = Math.min(0.08, 0.02 + doorSwingOpen * 0.05);
+      vestibuleGlowMat.opacity = Math.min(0.18, 0.05 + doorSwingOpen * 0.12);
     }
 
     const glowScale = (0.5 + mood.lanternIntensity * 0.72) * (lanternBoosted ? 1.25 : 1.0);

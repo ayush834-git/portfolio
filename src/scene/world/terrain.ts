@@ -63,7 +63,12 @@ export function getTrailMask(x: number, z: number): number {
   const spurDist = distToSegment(x, z, -1.8, 9.2, 3.65, 6.85);
   const spurMask = Math.max(0, Math.min(1, 1 - (spurDist - 0.45) / 1.15)) * 0.78;
 
-  return Math.max(mainMask, porchTrailMask, sideTrailMask, spurMask);
+  // Extended fern-lined woodland trail from campfire clearing (4.0, 6.7) -> watchtower stair base (13.48, 11.51)
+  const wtTrailA = distToSegment(x, z, 4.2, 6.9, 9.2, 9.2);
+  const wtTrailB = distToSegment(x, z, 9.2, 9.2, 13.7, 11.65);
+  const wtMask = Math.max(0, Math.min(1, 1 - (Math.min(wtTrailA, wtTrailB) - 0.72) / 1.35)) * 0.95;
+
+  return Math.max(mainMask, porchTrailMask, sideTrailMask, spurMask, wtMask);
 }
 
 /** Deterministic shared terrain height so cabin, trees, boulders & ferns sit flush */
@@ -89,7 +94,12 @@ export function getGroundHeight(x: number, z: number): number {
   // Slight worn depression along the curving approach trail & spur
   const onTrail = getTrailMask(x, z);
 
-  return (undulation * 0.75 + bowl * valleyOpenLeft) * smoothPad - onTrail * 0.065;
+  // Smooth flat ridge pad under the SE watchtower (25.0, 19.5) so all 4 legs & stair landing seat flush!
+  const wtDist = Math.hypot(x - 25.0, z - 19.5);
+  const wtPad = Math.max(0, Math.min(1, 1 - (wtDist - 5.2) / 8.5));
+  const wtSmooth = wtPad * wtPad * (3 - 2 * wtPad);
+  const baseH = (undulation * 0.75 + bowl * valleyOpenLeft) * smoothPad - onTrail * 0.065;
+  return baseH * (1 - wtSmooth) + 1.45 * wtSmooth;
 }
 
 export interface TerrainRig {
