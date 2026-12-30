@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { inject } from '@vercel/analytics';
 import { CabinAmbience } from './audio/cabinAmbience.ts';
+import { SurfaceFootsteps } from './audio/footsteps.ts';
 import { detectBootMode, saveViewMode } from './boot/gpuGate.ts';
 import { BLOG_ENTRIES } from './config/blog.ts';
 import { GALLERY_ITEMS } from './config/gallery.ts';
@@ -137,6 +138,7 @@ function boot(): void {
   });
 
   const ambience = new CabinAmbience();
+  const footsteps = new SurfaceFootsteps();
   const curiosities = new Set<string>();
   void ambience.probe();
 
@@ -146,7 +148,9 @@ function boot(): void {
   });
 
   const syncSoundHud = () => {
-    hudRef?.setMusicPlaying(phonographPlayer.isPlayingNow() || ambience.isActive());
+    const active = phonographPlayer.isPlayingNow() || ambience.isActive();
+    hudRef?.setMusicPlaying(active);
+    footsteps.setEnabled(active && !ambience.isMuted());
   };
 
   const recordCuriosity = (key: string, title: string) => {
@@ -210,6 +214,7 @@ function boot(): void {
     hideSlowToast();
     experience?.setPaused(true);
     ambience.pauseAndMute();
+    footsteps.setEnabled(false);
     phonographPlayer.closeAndPause();
     syncSoundHud();
     preloader.hideImmediate();
@@ -243,6 +248,7 @@ function boot(): void {
       onToggleSound: () => {
         if (phonographPlayer.isPlayingNow() || phonographPlayer.isOpenNow() || ambience.isActive()) {
           ambience.pauseAndMute();
+          footsteps.setEnabled(false);
           phonographPlayer.closeAndPause();
           syncSoundHud();
           showToast('Audio muted', 1800);
@@ -312,6 +318,7 @@ function boot(): void {
         PORTFOLIO,
         (frame) => {
           ambience.updateProgress(frame.progress);
+          footsteps.updateProgress(frame.progress);
           hudRef?.update(frame);
           overlayRef?.update(frame.progress);
           updateDebug?.(
@@ -397,6 +404,7 @@ function boot(): void {
     drawer.destroy();
     modal.destroy();
     phonographPlayer.dispose();
+    footsteps.dispose();
     ambience.dispose();
     experience?.destroy();
   });

@@ -203,8 +203,8 @@ export function buildNightSky(): NightSkyRig {
         if (uHasMilkyWay > 0.5) {
           vec2 mwUv = sampleGalacticUv(d, uGalYaw);
           vec3 mwRaw = texture2D(uMilkyWayMap, mwUv).rgb;
-          vec3 mw = pow(max(mwRaw, vec3(0.0001)), vec3(1.42)) * vec3(1.58, 1.44, 1.62);
-          float horizonMask = smoothstep(0.04, 0.3, d.y);
+          vec3 mw = pow(max(mwRaw, vec3(0.0001)), vec3(1.36)) * vec3(1.78, 1.66, 1.88);
+          float horizonMask = smoothstep(0.04, 0.28, d.y);
           col += mw * horizonMask * smoothstep(0.15, 1.0, uNightVis);
         }
 
@@ -231,9 +231,9 @@ export function buildNightSky(): NightSkyRig {
           float c2 = texture2D(uCirrusMap, cuv * 0.74 - uWindB + vec2(0.37, 0.61)).r;
           float wisp = smoothstep(0.5, 0.85, c1 * 0.62 + c2 * 0.38);
           float fade = smoothstep(0.03, 0.2, d.y) * smoothstep(0.88, 0.48, d.y);
-          float silver = pow(max(cosM, 0.0001), 7.0) * 0.58 + 0.08;
-          vec3 cloudCol = mix(uHorizon * 0.92, vec3(0.68, 0.76, 0.92), silver);
-          col = mix(col, cloudCol, wisp * fade * 0.38 * smoothstep(0.15, 1.0, uNightVis));
+          float silver = pow(max(cosM, 0.0001), 5.5) * 0.72 + 0.14;
+          vec3 cloudCol = mix(uHorizon * 0.94, vec3(0.76, 0.84, 1.0), silver);
+          col = mix(col, cloudCol, wisp * fade * 0.46 * smoothstep(0.15, 1.0, uNightVis));
         }
 
         // R2 low-discrepancy anti-banding dither

@@ -2068,30 +2068,13 @@ export function buildInterior(
   candleFlamesGroup.visible = false;
   group.add(candleFlamesGroup);
 
-  // ── 8. Zone D: Gallery Wall lighting (Cycles GI 4x 2850K picture lights) + Clerestory Moon Window (ref_20s) ─
-  // Cleanly framed right BELOW the horizontal tie_beam (z=3.10 -> y=3.36 on wall z=3.74) with zero awkward sliver!
-  const moonWinShape = new Shape();
-  moonWinShape.moveTo(-2.85, 2.74);
-  moonWinShape.lineTo(-0.15, 2.74);
-  moonWinShape.lineTo(-0.15, 3.38);
-  moonWinShape.lineTo(-2.85, 3.38);
-  moonWinShape.closePath();
-  const moonWinGeo = new BufferGeometry();
-  {
-    const pos = new Float32Array([
-      -2.85, 2.74, 0, -0.15, 2.74, 0, -0.15, 3.38, 0,
-      -2.85, 2.74, 0, -0.15, 3.38, 0, -2.85, 3.38, 0,
-    ]);
-    const uv = new Float32Array([
-      0, 0, 1, 0, 1, 1,
-      0, 0, 1, 1, 0, 1,
-    ]);
-    moonWinGeo.setAttribute('position', new BufferAttribute(pos, 3));
-    moonWinGeo.setAttribute('uv', new BufferAttribute(uv, 2));
-    moonWinGeo.computeVertexNormals();
-  }
+  // ── 8. Zone D: Gallery Wall lighting + REAL 3D Recessed Parallax Moon Window (ref_20s) ──────────
+  // Deep 0.46m weathered-timber recess (z = 3.44..3.90), reflective glass pane (z = 3.74),
+  // real 3D drooping Douglas-fir crowns (z = 5.15..6.15), and distant midnight sky + full moon (z = 8.4)!
+  const moonWinGeo = new PlaneGeometry(22.0, 9.0);
   const moonWinMat = new ShaderMaterial({
     precision: 'highp',
+    fog: false,
     side: DoubleSide,
     uniforms: {
       uTime: { value: 0 },
@@ -2119,62 +2102,41 @@ export function buildInterior(
         for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.08; a *= 0.48; }
         return v;
       }
-      // Organic misty pine-bough silhouette (matches real 04 Desk window & ref_20s depth!)
-      float pineBoughLayer(vec2 uv, float freqX, float baseY, float ampY, float seed) {
-        float crown = baseY + ampY * fbm(vec2(uv.x * freqX + seed, seed * 0.7));
-        float boughs = fbm(vec2(uv.x * freqX * 5.2 + seed, uv.y * 8.5 + seed * 1.3));
-        float needles = noise(vec2(uv.x * freqX * 14.0, uv.y * 34.0 + seed));
-        float edge = crown + (boughs - 0.45) * 0.24 + (needles - 0.5) * 0.08;
-        return smoothstep(edge + 0.045, edge - 0.025, uv.y);
-      }
       void main() {
         vec2 uv = vec2(1.0 - vUv.x, vUv.y);
-        // Deep moody midnight indigo sky matching 04 Desk window (#071020 -> #132340)
-        vec3 sky = mix(vec3(0.075, 0.137, 0.251), vec3(0.027, 0.063, 0.125), smoothstep(0.05, 0.96, uv.y));
+        // Deep moody midnight indigo sky (#060e1f -> #142746) matching ref_20s & 04 Desk
+        vec3 sky = mix(vec3(0.078, 0.15, 0.275), vec3(0.024, 0.055, 0.12), smoothstep(0.08, 0.95, uv.y));
 
-        // Crisp subtle stars peeking in darker indigo gaps
-        vec2 sg = floor(uv * vec2(130.0, 38.0));
+        // Crisp subtle stars peeking through cloud breaks
+        vec2 sg = floor(uv * vec2(260.0, 128.0));
         float st = hash(sg);
-        if (st > 0.988 && uv.y > 0.22) {
-          vec2 sc = fract(uv * vec2(130.0, 38.0)) - 0.5;
-          sky += vec3(0.76, 0.86, 1.0) * smoothstep(0.22, 0.02, length(sc)) * 0.58;
+        if (st > 0.988 && uv.y > 0.16) {
+          vec2 sc = fract(uv * vec2(260.0, 128.0)) - 0.5;
+          sky += vec3(0.80, 0.90, 1.0) * smoothstep(0.22, 0.02, length(sc)) * 0.72;
         }
 
-        // Luminous full moon placed naturally in unobstructed center pane
-        vec2 moonCenter = vec2(0.51, 0.54);
-        vec2 dm = (uv - moonCenter) * vec2(4.2, 1.0);
+        // Luminous full moon placed naturally so it gleams dead-center in the 3D recessed window!
+        vec2 moonCenter = vec2(0.505, 0.515);
+        vec2 dm = (uv - moonCenter) * vec2(4.6, 1.88);
         float md = length(dm);
-        float moonHalo = exp(-md * 3.8) * 0.44 + exp(-md * 11.5) * 0.52;
-        sky += vec3(0.32, 0.48, 0.76) * moonHalo;
+        float moonHalo = exp(-md * 3.8) * 0.52 + exp(-md * 11.5) * 0.58;
+        sky += vec3(0.36, 0.52, 0.80) * moonHalo;
 
         // Soft wispy silver-lit night clouds hugging the moon halo
-        float c1 = fbm(uv * vec2(5.4, 2.1) + vec2(uTime * 0.008, 0.35));
-        float c2 = fbm(uv * vec2(11.0, 3.8) - vec2(uTime * 0.005, 1.4));
-        float cloud = smoothstep(0.36, 0.82, c1 * 0.72 + c2 * 0.28);
-        float rim = exp(-md * 2.5);
-        vec3 cloudCol = mix(vec3(0.075, 0.13, 0.22), vec3(0.38, 0.50, 0.68), rim * 0.82 + c2 * 0.18);
-        sky = mix(sky, cloudCol, cloud * 0.56);
+        float c1 = fbm(uv * vec2(9.2, 5.2) + vec2(uTime * 0.008, 0.35));
+        float c2 = fbm(uv * vec2(18.0, 9.8) - vec2(uTime * 0.005, 1.4));
+        float cloud = smoothstep(0.34, 0.80, c1 * 0.70 + c2 * 0.30);
+        float rim = exp(-md * 2.8);
+        vec3 cloudCol = mix(vec3(0.08, 0.14, 0.24), vec3(0.46, 0.58, 0.76), rim * 0.82 + c2 * 0.18);
+        sky = mix(sky, cloudCol, cloud * 0.62);
 
         // Full moon disc with realistic maria cratering
-        float disc = smoothstep(0.185, 0.155, md);
+        float disc = smoothstep(0.098, 0.084, md);
         if (disc > 0.01) {
-          float crater = fbm((uv - moonCenter) * vec2(26.0, 10.0) + 3.2);
-          vec3 moonCol = mix(vec3(0.62, 0.70, 0.80), vec3(1.12, 1.13, 1.08), smoothstep(0.28, 0.76, crater));
+          float crater = fbm((uv - moonCenter) * 58.0 + 3.2);
+          vec3 moonCol = mix(vec3(0.66, 0.73, 0.82), vec3(1.22, 1.21, 1.15), smoothstep(0.28, 0.76, crater));
           sky = mix(sky, moonCol, disc);
         }
-
-        // Two natural overlapping atmospheric pine-bough silhouettes framing left & right edges (zero 2D clipart triangles!)
-        float sideMask = smoothstep(0.38, 0.08, uv.x) + smoothstep(0.62, 0.92, uv.x);
-        float farPines = pineBoughLayer(uv, 9.5, 0.20 + sideMask * 0.26, 0.32, 2.7);
-        sky = mix(sky, vec3(0.032, 0.062, 0.108), farPines * 0.78);
-
-        float nearBoughs = pineBoughLayer(uv, 15.0, 0.06 + sideMask * 0.42, 0.38, 8.3);
-        sky = mix(sky, vec3(0.012, 0.022, 0.038), nearBoughs * 0.94);
-
-        // Faint cool-edge glass frost vignette & warm cabin glint matching 04 Desk window
-        float edgeV = smoothstep(0.55, 0.02, min(min(uv.x, 1.0 - uv.x) * 2.5, min(uv.y, 1.0 - uv.y) * 1.4));
-        sky = mix(sky, vec3(0.06, 0.095, 0.15), edgeV * 0.22);
-        sky += vec3(0.05, 0.035, 0.018) * smoothstep(0.5, 0.0, abs(uv.x - 0.32 + uv.y * 0.12)) * 0.24;
         gl_FragColor = vec4(sky, 1.0);
       }
     `,
@@ -2182,17 +2144,77 @@ export function buildInterior(
   disposableMaterials.push(moonWinMat);
   const moonWinGroup = new Group();
   moonWinGroup.name = 'aframe-gable-moon-window';
+
+  // Layer 3 (deepest, z = 8.4 — ray-aligned from 06b camera [0.66, 1.98, 1.35] through center pane [-1.5, 3.06, 3.74]!):
   const moonWinMesh = new Mesh(moonWinGeo, moonWinMat);
-  moonWinMesh.position.z = 3.74;
+  moonWinMesh.position.set(-5.74, 5.17, 8.4);
   moonWinGroup.add(moonWinMesh);
-  // Exposed dark timber outer frame & crisp muntin dividers cleanly tucked beneath the tie beam
-  addBox(2.78, 0.09, 0.12, -1.5, 2.74, 3.7, darkTrimMat, moonWinGroup);
-  addBox(2.78, 0.09, 0.12, -1.5, 3.38, 3.7, darkTrimMat, moonWinGroup);
-  addBox(0.09, 0.72, 0.12, -2.85, 3.06, 3.7, darkTrimMat, moonWinGroup);
-  addBox(0.09, 0.72, 0.12, -0.15, 3.06, 3.7, darkTrimMat, moonWinGroup);
-  // Two vertical muntin bars dividing the clerestory neatly into 3 panes
-  addBox(0.05, 0.64, 0.08, -1.96, 3.06, 3.69, darkTrimMat, moonWinGroup);
-  addBox(0.05, 0.64, 0.08, -1.06, 3.06, 3.69, darkTrimMat, moonWinGroup);
+
+  // Layer 2 (mid-ground, z = 5.15..5.95 — real 3D drooping pine crowns flanking left & right bays with genuine parallax!)
+  const mwPineSpecs: Array<[number, number, number, number, number]> = [
+    [-4.85, -10.0, 5.35, 0.94, 0.6],
+    [-1.15, -9.8, 5.65, 0.94, 2.3],
+    [-5.95, -10.8, 5.95, 0.98, 4.1],
+    [-0.25, -10.2, 5.55, 0.9, 1.4],
+  ];
+  const mwTrunkInst = new InstancedMesh(firTrunkGeo, pineTrunkMat, mwPineSpecs.length);
+  const mwFoliageInst = new InstancedMesh(firFoliageGeo, pineNeedleMat, mwPineSpecs.length);
+  for (let i = 0; i < mwPineSpecs.length; i++) {
+    const [px, py, pz, ps, pry] = mwPineSpecs[i]!;
+    firDummy.position.set(px, py, pz);
+    firDummy.rotation.set(0, pry, 0);
+    firDummy.scale.setScalar(ps);
+    firDummy.updateMatrix();
+    mwTrunkInst.setMatrixAt(i, firDummy.matrix);
+    mwFoliageInst.setMatrixAt(i, firDummy.matrix);
+  }
+  mwTrunkInst.instanceMatrix.needsUpdate = true;
+  mwFoliageInst.instanceMatrix.needsUpdate = true;
+  moonWinGroup.add(mwTrunkInst, mwFoliageInst);
+
+  // Layer 1 (z = 3.74): Subtle reflective glass pane catching cool moonlight & warm cabin interior sheen
+  const mwGlassMat = new MeshStandardMaterial({
+    color: '#9dbfe8',
+    emissive: '#382412',
+    emissiveIntensity: 0.04,
+    transparent: true,
+    opacity: 0.11,
+    roughness: 0.14,
+    metalness: 0.16,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+  disposableMaterials.push(mwGlassMat);
+  const mwGlass = new Mesh(new PlaneGeometry(2.68, 0.64), mwGlassMat);
+  mwGlass.position.set(-1.5, 3.06, 3.74);
+  moonWinGroup.add(mwGlass);
+
+  // Layer 0 (z = 3.44..3.90): Deep 0.46m weathered-timber window recess (rich wood grain, NOT flat black!)
+  const mwWoodMat = beamPbr.material.clone();
+  mwWoodMat.color.set('#7a5b42');
+  mwWoodMat.roughness = 0.78;
+  mwWoodMat.metalness = 0.05;
+  disposableMaterials.push(mwWoodMat);
+
+  // Deep sloped wooden sill + thick jambs + header lintel + beveled vertical & horizontal mullions
+  addBox(2.88, 0.095, 0.48, -1.5, 2.71, 3.66, mwWoodMat, moonWinGroup);
+  addBox(2.88, 0.095, 0.48, -1.5, 3.41, 3.66, mwWoodMat, moonWinGroup);
+  addBox(0.11, 0.78, 0.48, -2.87, 3.06, 3.66, mwWoodMat, moonWinGroup);
+  addBox(0.11, 0.78, 0.48, -0.13, 3.06, 3.66, mwWoodMat, moonWinGroup);
+  // Subtle interior casing bevel trim
+  addBox(2.96, 0.055, 0.06, -1.5, 2.67, 3.44, walnutMat, moonWinGroup);
+  addBox(2.96, 0.055, 0.06, -1.5, 3.45, 3.44, walnutMat, moonWinGroup);
+  addBox(0.06, 0.84, 0.06, -2.93, 3.06, 3.44, walnutMat, moonWinGroup);
+  addBox(0.06, 0.84, 0.06, -0.07, 3.06, 3.44, walnutMat, moonWinGroup);
+  // Two crisp vertical weathered-timber mullions dividing the recessed 3-pane clerestory cleanly (no horizontal shelf bar!)
+  addBox(0.068, 0.66, 0.12, -1.96, 3.06, 3.68, mwWoodMat, moonWinGroup);
+  addBox(0.068, 0.66, 0.12, -1.06, 3.06, 3.68, mwWoodMat, moonWinGroup);
+
+  // Subtle cool-blue moonlight spill grazing the inner wooden sill & jambs (kept soft so tie_beam stays matte!)
+  const moonWinSpill = new PointLight(0x82b0ee, 0.95, 4.8, 1.8);
+  moonWinSpill.position.set(-1.5, 3.04, 3.38);
+  moonWinSpill.castShadow = false;
+  moonWinGroup.add(moonWinSpill);
   group.add(moonWinGroup);
 
   // Baked radial-gradient contact shadows for Lite tier (no shadow maps)
@@ -2365,9 +2387,30 @@ export function buildInterior(
         return m;
       };
 
+      const shellWallMat = makeShellMat(wallPbr.material, true);
+      // Carve a genuine open 3D portal hole cleanly through the South wall behind the recessed moon window!
+      shellWallMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nvWinCutPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
+          .replace(
+            '#include <clipping_planes_fragment>',
+            /* glsl */ `
+            #include <clipping_planes_fragment>
+            if (vWinCutPos.z > 3.70 && vWinCutPos.x > -2.82 && vWinCutPos.x < -0.18 && vWinCutPos.y > 2.75 && vWinCutPos.y < 3.37) discard;
+            `
+          );
+      };
+      shellWallMat.customProgramCacheKey = () => 'south-moon-win-cutout-v47';
+
       const shellMats: Record<string, MeshStandardMaterial> = {
         shell_floor_planks: makeShellMat(floorPbr.material, true),
-        shell_wall_planks: makeShellMat(wallPbr.material, true),
+        shell_wall_planks: shellWallMat,
         shell_timber_beams: makeShellMat(beamPbr.material, true),
         shell_stone_hearth: makeShellMat(stonePbr.material, true),
         shell_hearth_rug: makeShellMat(rugMat, true),

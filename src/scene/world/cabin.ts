@@ -1844,62 +1844,35 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Dense instanced hero fern_02.glb clumps (38 instances, moody midnight-pine tint, 1 draw call — stays >= 78 FPS!)
+    // 3. Clean path-edge & boulder-tucked hero fern_02.glb clumps (~60% less middle-ground clutter, matches ref_00s!)
     if (fernGlb) {
       const fernCoords: Array<[number, number, number, number]> = [
-        // Tight overgrown porch front apron flanking hero Izba cabin (cleared outside porch stairs)
-        [-5.65, 3.85, 0.52, 0.4],
-        [-2.78, 4.46, 0.56, 1.8],
-        [-2.12, 4.32, 0.48, 3.1],
-        [0.82, 4.34, 0.5, 0.9],
-        [1.48, 4.48, 0.58, 2.3],
-        [2.28, 4.38, 0.52, 4.2],
-        [3.18, 4.32, 0.56, 5.1],
-        // Side foundation plinth seam & under-eave trail (matches ref_22s)
-        [-5.85, 1.65, 0.54, 1.1],
-        [-5.95, -0.45, 0.58, 2.8],
-        [5.35, 0.85, 0.54, 0.7],
-        [5.45, -1.25, 0.6, 3.9],
-        [6.85, 1.85, 0.58, 2.2],
-        [7.45, 3.65, 0.62, 0.6],
-        [6.65, -2.4, 0.58, 3.3],
-        // Dense wet stepping-stone path edges (matches ref_00s & ref_02s, leaves left headline clean)
-        [-4.55, 5.45, 0.56, 0.9],
-        [-2.65, 5.65, 0.52, 2.6],
-        [-4.45, 6.85, 0.6, 3.8],
-        [-2.15, 6.95, 0.54, 1.4],
-        [-4.65, 8.25, 0.62, 5.2],
-        [-1.85, 8.2, 0.58, 2.2],
-        [-4.35, 9.65, 0.56, 0.3],
-        [-1.55, 9.55, 0.54, 3.5],
-        [-4.25, 11.15, 0.54, 1.7],
-        [-1.35, 10.95, 0.58, 4.8],
-        [-1.05, 12.45, 0.62, 2.9],
-        [-1.25, 13.75, 0.52, 5.5],
-        // Campfire clearing rim & mossy boulders (matches ref_26s)
-        [2.45, 5.45, 0.54, 1.2],
-        [3.15, 4.95, 0.58, 3.6],
-        [4.85, 4.55, 0.56, 0.8],
-        [6.45, 5.25, 0.64, 2.4],
-        [6.85, 6.95, 0.6, 4.7],
-        [5.65, 8.45, 0.62, 1.1],
-        [3.25, 8.85, 0.56, 5.0],
-        [1.45, 8.45, 0.58, 2.7],
-        [0.45, 7.15, 0.54, 3.9],
-        [3.85, 2.6, 0.62, 2.5],
-        [-3.3, 5.85, 0.64, 0.7],
-        [2.45, 9.2, 0.6, 5.0],
-        // Fern-lined firefly woodland trail corridor -> watchtower stair base (ref_28s & ref_30s, 0 extra dc!)
-        [6.1, 9.8, 0.68, 1.3],
-        [7.9, 10.9, 0.72, 2.8],
-        [9.8, 12.0, 0.74, 4.1],
-        [11.7, 13.0, 0.7, 1.9],
-        [13.4, 13.8, 0.68, 5.2],
-        [6.9, 6.1, 0.66, 2.1],
-        [8.8, 7.2, 0.7, 4.6],
-        [10.7, 8.3, 0.72, 3.4],
-        [12.6, 9.4, 0.68, 1.6],
-        [14.5, 10.5, 0.66, 2.4],
+        // Neat cabin foundation rim
+        [-5.65, 3.85, 0.54, 0.4],
+        [-2.72, 4.46, 0.54, 1.8],
+        [0.95, 4.34, 0.5, 0.9],
+        [2.65, 4.32, 0.54, 4.2],
+        [5.35, 0.85, 0.52, 0.7],
+        [6.85, 1.85, 0.56, 2.2],
+        // Clean wet stepping-stone borders (middle path left completely open!)
+        [-4.55, 5.85, 0.56, 0.9],
+        [-4.45, 8.25, 0.58, 5.2],
+        [-4.25, 10.65, 0.54, 1.7],
+        [-1.35, 9.65, 0.52, 3.5],
+        [-1.05, 12.15, 0.56, 2.9],
+        // Campfire boulder accents
+        [2.25, 5.65, 0.5, 1.2],
+        [6.55, 5.85, 0.58, 2.4],
+        [5.85, 8.45, 0.58, 1.1],
+        // Fern-lined firefly woodland trail corridor -> watchtower stair base (ref_28s & ref_30s)
+        [6.3, 10.0, 0.66, 1.3],
+        [8.4, 11.2, 0.7, 2.8],
+        [10.5, 12.4, 0.72, 4.1],
+        [12.6, 13.5, 0.68, 1.9],
+        [7.2, 6.2, 0.64, 2.1],
+        [9.4, 7.5, 0.68, 4.6],
+        [11.6, 8.8, 0.7, 3.4],
+        [13.8, 10.1, 0.66, 1.6],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -1999,27 +1972,16 @@ export function buildCabin(
       propsGroup.add(buildInstancedGlb(trunkGlb, trunkSpots));
     }
 
-    // 7. Dense instanced shrub_03 (18 moody midnight-pine clumps hugging path, rocks & cabin eaves)
+    // 7. Tidy shrub_03 clumps (reduced ~60% so wet stepping-stone path & mossy clearing stay crisp!)
     if (shrubGlb) {
       const shrubCoords: Array<[number, number, number, number]> = [
-        [-3.38, 4.42, 0.44, 0.6],
-        [-1.95, 4.38, 0.38, 2.1],
-        [0.95, 4.38, 0.4, 3.4],
-        [3.38, 4.36, 0.46, 1.2],
-        [-4.9, 1.9, 0.46, 0.8],
-        [4.95, 1.3, 0.44, 1.5],
-        [-3.8, -4.6, 0.5, 0.4],
-        [2.9, -4.8, 0.48, 3.1],
-        [-4.85, 6.1, 0.44, 1.7],
-        [-1.75, 6.25, 0.42, 3.9],
-        [-4.95, 9.1, 0.46, 2.4],
-        [-1.15, 8.85, 0.4, 0.5],
-        [1.15, 6.35, 0.42, 1.3],
-        [6.95, 4.55, 0.5, 2.8],
-        [7.55, 2.35, 0.48, 5.4],
-        [6.15, 8.25, 0.48, 3.3],
-        [2.55, 10.65, 0.46, 1.6],
-        [0.45, 10.05, 0.42, 4.7],
+        [-4.9, 1.9, 0.44, 0.8],
+        [4.95, 1.3, 0.42, 1.5],
+        [-4.85, 6.1, 0.42, 1.7],
+        [-4.95, 9.1, 0.44, 2.4],
+        [6.95, 4.55, 0.48, 2.8],
+        [7.55, 2.35, 0.46, 5.4],
+        [6.15, 8.25, 0.46, 3.3],
       ];
       propsGroup.add(
         buildInstancedGlb(
@@ -2181,56 +2143,7 @@ export function buildCabin(
     anchorGroup.add(benchGrp);
   }
 
-  // Weathered trail signpost ("AYUSH · ELEV. 1,420M") angled near lower-left footpath edge
-  const signCanvas = document.createElement('canvas');
-  signCanvas.width = 512;
-  signCanvas.height = 192;
-  const sCtx = signCanvas.getContext('2d')!;
-  sCtx.fillStyle = '#332419';
-  sCtx.fillRect(0, 0, 512, 192);
-  for (let y = 0; y < 192; y += 9) {
-    sCtx.fillStyle = y % 2 === 0 ? 'rgba(20, 12, 6, 0.25)' : 'rgba(210, 170, 120, 0.06)';
-    sCtx.fillRect(0, y, 512, 3);
-  }
-  sCtx.strokeStyle = '#6c5138';
-  sCtx.lineWidth = 8;
-  sCtx.strokeRect(10, 10, 492, 172);
-  sCtx.textAlign = 'center';
-  sCtx.textBaseline = 'middle';
-  sCtx.fillStyle = '#f2dfc0';
-  sCtx.font = '700 44px "Geist", "Segoe UI", system-ui, sans-serif';
-  sCtx.fillText('AYUSH', 256, 70);
-  sCtx.fillStyle = '#d4a362';
-  sCtx.font = '600 26px monospace';
-  sCtx.fillText('ELEV. 1,420M  →', 256, 128);
-  const signTex = new CanvasTexture(signCanvas);
-  signTex.colorSpace = SRGBColorSpace;
-  signTex.anisotropy = Math.min(maxAnisotropy, 16);
-  const signFaceMat = new MeshStandardMaterial({
-    map: signTex,
-    roughness: 0.86,
-    metalness: 0.04,
-  });
-  const signGroup = new Group();
-  signGroup.name = 'trail-signpost';
-  const signX = -4.65;
-  const signZ = 7.4;
-  signGroup.position.set(signX, getGroundHeight(signX, signZ) - groundY - 0.08, signZ);
-  signGroup.rotation.y = 0.42;
-  const signPost = new Mesh(new BoxGeometry(0.11, 1.48, 0.11), beamMat);
-  signPost.position.y = 0.74;
-  signPost.castShadow = true;
-  signPost.receiveShadow = true;
-  const signCap = new Mesh(new BoxGeometry(0.15, 0.05, 0.15), ironMat);
-  signCap.position.y = 1.49;
-  const signBoard = new Mesh(new BoxGeometry(0.92, 0.34, 0.048), beamMat);
-  signBoard.position.set(0.12, 1.18, 0.072);
-  signBoard.castShadow = true;
-  const signFace = new Mesh(new PlaneGeometry(0.86, 0.3), signFaceMat);
-  signFace.position.set(0.12, 1.18, 0.098);
-  signGroup.add(signPost, signCap, signBoard, signFace);
-  anchorGroup.add(signGroup);
-  clonedTextures.push(signTex);
+  // Removed freestanding yard signpost ("AYUSH") — flush lit brass porch-nameplate handles identity cleanly!
 
   // Ensure every procedural cabin geometry carries uv1 so aoMap samples properly.
   ensureAoUvOnObject(anchorGroup);
@@ -2467,7 +2380,6 @@ export function buildCabin(
       winLiteLeft, winLiteRight,
       wedgeMat, glassMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
-      signFaceMat,
       ...extShellMaterials,
       ...extGlowMats,
       ...vestibuleMats,

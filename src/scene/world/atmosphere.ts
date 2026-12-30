@@ -327,8 +327,8 @@ export function buildAtmosphere(
   smokeMesh.instanceMatrix.needsUpdate = true;
   group.add(smokeMesh);
 
-  // 6. GPU Forest Fireflies (1 draw call, 145 low-altitude yellow-green #D6F56B over clearing ferns & watchtower woodland trail!)
-  const fireflyCount = 145;
+  // 6. GPU Forest Fireflies (1 draw call, 190 low-altitude yellow-green #D6F56B over clearing & rich firefly trail!)
+  const fireflyCount = 190;
   const ffPos = new Float32Array(fireflyCount * 3);
   const ffPhase = new Float32Array(fireflyCount);
   const ffSpeed = new Float32Array(fireflyCount);
@@ -336,17 +336,17 @@ export function buildAtmosphere(
     let x = 0;
     let y = 1.0;
     let z = 0;
-    if (i < 60) {
+    if (i < 65) {
       x = -5.8 + rng() * 14.5;
       y = 0.35 + rng() * 1.65;
       z = 2.6 + rng() * 12.2;
-    } else if (i < 110) {
-      // Waist-high glowing fireflies lining the fern woodland trail from campfire (4,6.7) -> watchtower base (13.8,11.6)
+    } else if (i < 150) {
+      // Rich waist-high firefly swarm lining the damp woodland trail from campfire -> watchtower stairs (ref_28s/30s)
       const u = rng();
-      const spread = (rng() - 0.5) * 5.2;
-      x = 4.2 + u * 10.2 - spread * 0.45;
-      z = 6.8 + u * 5.4 + spread * 0.88;
-      y = 0.55 + rng() * 2.1;
+      const spread = (rng() - 0.5) * 6.4;
+      x = 4.2 + u * 11.2 - spread * 0.45;
+      z = 6.8 + u * 6.2 + spread * 0.88;
+      y = 0.5 + rng() * 2.5;
     } else {
       x = (rng() - 0.5) * 32;
       y = 1.0 + rng() * 2.8;
@@ -544,9 +544,9 @@ export function buildAtmosphere(
       shaftMat.uniforms.uColor!.value.setRGB(mood.sunColor.r, mood.sunColor.g, mood.sunColor.b);
     }
 
-    // Mist drift
-    mistMat.color.setRGB(mood.fogColor.r * 1.06, mood.fogColor.g * 1.06, mood.fogColor.b * 1.06);
-    mistMat.opacity = mood.mistOpacity * 0.28;
+    // Mist drift (slightly richer cool blue-silver valley depth haze across clearing & watchtower trail!)
+    mistMat.color.setRGB(mood.fogColor.r * 1.18, mood.fogColor.g * 1.2, mood.fogColor.b * 1.24);
+    mistMat.opacity = Math.min(0.42, mood.mistOpacity * 0.38);
     for (const mc of mistCards) {
       mc.mesh.position.x = mc.baseX + Math.sin(time * mc.speed + mc.phase) * 2.8;
     }

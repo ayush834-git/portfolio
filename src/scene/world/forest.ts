@@ -268,7 +268,7 @@ export function buildForest(
   // Hand-placed hero framing Douglas-firs framing outer edges with open sky behind text!
   const heroTrunks: Array<[number, number, number]> = [
     [-8.9, 17.8, 1.18],   // Act I far-left framing trunk (leaves open sky behind serif headline)
-    [6.9, 16.4, 1.24],    // Act I right foreground framing trunk
+    [7.2, 20.6, 1.24],    // Act I right foreground trunk (shifted clear of watchtower overlook left half!)
     [-11.6, 11.4, 1.14],  // Act II left wing
     [23.2, 4.2, 1.12],    // Act III outer-right framing trunk (shifted right clear of watchtower overlook!)
     [6.4, -10.2, 1.28],   // Behind chimney right anchor (clear of Act IV crane ray)

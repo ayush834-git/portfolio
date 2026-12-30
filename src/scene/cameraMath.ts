@@ -237,7 +237,7 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
     const lookCamp = new Vector3(4.0, getGroundHeight(4.0, 6.7) + 0.85, 6.7);
     const lookTrailMid = watchtowerLocalToWorld(stairCx, 5.2, 7.2);
     const lookStairTop = watchtowerLocalToWorld(stairCx, deckY + 1.35, 3.2);
-    const lookCabinValley = new Vector3(1.85, 1.9, 3.6);
+    const lookCabinValley = new Vector3(1.15, 1.82, 2.85);
 
     let px: number;
     let py: number;

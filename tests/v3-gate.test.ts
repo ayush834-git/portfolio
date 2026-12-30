@@ -106,7 +106,7 @@ describe('v3 5-Act Camera Rig & Preloader copy', () => {
     const pos = new Vector3();
     const look = new Vector3();
     sampleExteriorCurve(0.0, pos, look);
-    expect(pos.z).toBeGreaterThan(14);
+    expect(pos.z).toBeGreaterThan(11.5);
     expect(look.z).toBeLessThan(pos.z);
 
     // Two 16.67ms steps at lambda=12 match one 33.33ms step

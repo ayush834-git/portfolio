@@ -41,9 +41,9 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
 // Framing asymmetric notched-log cabin heroically right of headline -> left-side covered entry porch & plaque!
 export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(-2.65, 1.28, 15.3), // t = 0.00 low grazing hero view over wet slate stepping stones & ferns
-    new Vector3(-2.95, 1.42, 11.8), // curving closer over wet stones toward left-side entry porch
-    new Vector3(-3.38, 1.54, 8.0),  // lining up cleanly with left-side descending porch stairs
+    new Vector3(-3.08, 1.32, 13.4), // t = 0.00 closer heroic view down moonlit wet slate stones toward porch + campfire (ref_00s!)
+    new Vector3(-2.88, 1.38, 10.2), // curving cleanly over wet stones toward left-side entry porch
+    new Vector3(-3.32, 1.52, 7.6),  // lining up cleanly with left-side descending porch stairs
     new Vector3(-3.55, 1.56, 6.2),  // porch stairs & carved handrail sweep
     new Vector3(-3.45, 1.56, 5.4),  // 02 Porch: door closed (0°), lantern & brass plaque framed cleanly
     new Vector3(-3.36, 1.56, 4.38), // subtle off-axis doorway reveal (clear of thick porch post!)
@@ -55,8 +55,8 @@ export const EXTERIOR_POS_CURVE = new CatmullRomCurve3(
 
 export const EXTERIOR_LOOK_CURVE = new CatmullRomCurve3(
   [
-    new Vector3(0.42, 2.02, 0.8),   // heroic framing: full-bleed clearing, porch left-center, campfire lower-right
-    new Vector3(-0.45, 1.98, 1.4),
+    new Vector3(0.45, 1.92, 0.85),  // heroic close framing: notched logs, warm windows, wet stones & campfire right
+    new Vector3(-0.45, 1.96, 1.4),
     new Vector3(-2.72, 1.78, 2.4),  // aiming toward left-side covered entry porch & lantern
     new Vector3(-3.45, 1.62, 2.65), // hanging lantern & brass nameplate
     new Vector3(-3.55, 1.54, 2.35), // brass nameplate & porch doorway
