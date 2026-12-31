@@ -25,6 +25,36 @@ function getHyderabadTime(): string {
   }
 }
 
+const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
+
+function runScramble(el: HTMLElement, target: string): void {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let frame = 0;
+  const total = 12;
+  const prev = Number(el.dataset.scrambleId || '0');
+  if (prev) window.clearInterval(prev);
+  const id = window.setInterval(() => {
+    frame += 1;
+    const settled = Math.floor((frame / total) * target.length);
+    let out = '';
+    for (let i = 0; i < target.length; i++) {
+      const ch = target[i]!;
+      if (ch === ' ' || ch === '·' || i < settled) {
+        out += ch;
+      } else {
+        out += SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)]!;
+      }
+    }
+    el.textContent = out;
+    if (frame >= total) {
+      el.textContent = target;
+      window.clearInterval(id);
+      delete el.dataset.scrambleId;
+    }
+  }, 24);
+  el.dataset.scrambleId = String(id);
+}
+
 export interface FastViewCallbacks {
   onEnter3D: () => void;
   onCopyEmail: (email: string) => void;
@@ -45,7 +75,9 @@ const TICKER_ITEMS = [
 
 /**
  * Standalone Fast 2D Editorial View (< 300 ms paint, 0 KB Three.js / GLBs).
- * Obsidian Swiss monograph aesthetic reusing shared config data verbatim.
+ * Synthesized from 30+ Awwwards creative portfolios with guaranteed native scrolling,
+ * clip-path hero entrance, velocity-reactive ticker, pulsing architecture diagram,
+ * Plates ↔ Index spring preview, WCAG AA case-study drawer & darkroom lightbox.
  */
 export class FastView {
   private readonly root: HTMLElement | null;
@@ -53,9 +85,21 @@ export class FastView {
   private workMode: 'plates' | 'index' = 'plates';
   private activeProjectIdx: number | null = null;
   private activeGalleryIdx: number | null = null;
-  private revealObserver: IntersectionObserver | null = null;
+  private mobileMenuOpen = false;
   private sectionObserver: IntersectionObserver | null = null;
   private clockTimer: number | null = null;
+  private tickerRaf = 0;
+  private tickerOffset = 0;
+  private tickerVelocityBoost = 0;
+  private tickerPaused = false;
+  private lastScrollY = 0;
+  private lastTickMs = 0;
+  private floatRaf = 0;
+  private floatTargetX = -999;
+  private floatTargetY = -999;
+  private floatCurX = -999;
+  private floatCurY = -999;
+  private floatVisible = false;
   private scrollRaf = 0;
   private lastFocus: HTMLElement | null = null;
 
@@ -72,17 +116,24 @@ export class FastView {
       this.render();
       this.mounted = true;
     }
+    // Guarantee native document scrolling even when switching from 3D/Explore/Lenis!
+    document.documentElement.classList.add('is-fast-2d');
+    document.documentElement.classList.remove('lenis-stopped');
     document.body.classList.add('is-fast-2d');
+    document.body.style.overflow = '';
     this.root.hidden = false;
     this.attachLiveBehaviors();
     window.scrollTo({ top: 0, behavior: 'auto' });
+    this.lastScrollY = 0;
     this.updateScrollUi();
   }
 
   public hide(): void {
     if (!this.root) return;
     this.closeOverlays();
+    this.setMobileMenu(false);
     this.detachLiveBehaviors();
+    document.documentElement.classList.remove('is-fast-2d');
     document.body.classList.remove('is-fast-2d');
     this.root.hidden = true;
   }
@@ -97,14 +148,14 @@ export class FastView {
     ).join('');
 
     const navLinks = [
-      { id: 'fv-about', label: 'About' },
-      { id: 'fv-work', label: 'Work' },
-      { id: 'fv-lab', label: 'Lab' },
-      { id: 'fv-archive', label: 'Archive' },
-      { id: 'fv-contact', label: 'Contact' },
+      { id: 'fv-about', label: 'About', num: '01' },
+      { id: 'fv-work', label: 'Work', num: '02' },
+      { id: 'fv-lab', label: 'Lab', num: '03' },
+      { id: 'fv-archive', label: 'Archive', num: '05' },
+      { id: 'fv-contact', label: 'Contact', num: '06' },
     ];
 
-    const socialFooterLinks = owner.socials
+    const socialLinks = owner.socials
       .map(
         (s) =>
           `<a class="fv-footer-link" href="${esc(s.href)}" target="_blank" rel="noreferrer">${esc(s.label)} ↗</a>`
@@ -112,316 +163,351 @@ export class FastView {
       .join('');
 
     this.root.innerHTML = `
-      <div class="fast-view">
+      <div class="fast-view" data-lenis-prevent>
+        <a class="fv-skip-link" href="#fv-work">Skip to selected work</a>
+
         <div class="fv-progress-track" aria-hidden="true">
           <div class="fv-progress-bar" id="fv-progress-bar"></div>
         </div>
 
         <header class="fv-header" id="fv-header">
-          <div class="fv-brand-group">
-            <a class="fv-wordmark" href="#fv-top">
-              <span class="fv-status-dot" aria-hidden="true"></span>
-              <span>${esc(owner.name)}</span>
-            </a>
-            <span class="fv-live-clock" id="fv-clock">HYD · ${esc(getHyderabadTime())} IST</span>
-          </div>
+          <div class="fv-shell fv-header-inner">
+            <div class="fv-brand-group">
+              <a class="fv-wordmark" href="#fv-top">
+                <span class="fv-beacon" aria-hidden="true"></span>
+                <span>${esc(owner.name)}</span>
+              </a>
+              <span class="fv-clock" id="fv-clock">HYD · ${esc(getHyderabadTime())} IST</span>
+            </div>
 
-          <nav class="fv-nav-links" aria-label="Primary sections">
-            ${navLinks
-              .map(
-                (l) => `<a class="fv-nav-link" data-fv-nav="${l.id}" href="#${l.id}">${esc(l.label)}</a>`
-              )
-              .join('')}
-          </nav>
+            <nav class="fv-nav" aria-label="Primary navigation">
+              ${navLinks
+                .map(
+                  (l) =>
+                    `<a class="fv-nav-link" data-fv-nav="${l.id}" data-fv-scramble="${esc(l.label)}" href="#${l.id}">${esc(l.label)}</a>`
+                )
+                .join('')}
+            </nav>
 
-          <div class="fv-header-actions">
-            ${owner.resumeUrl ? `<a class="fv-text-link" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Resume ↗</a>` : ''}
-            <button type="button" class="fv-pill fv-pill--primary fv-pill--compact fv-magnetic" id="fv-enter-3d">
-              Enter 3D ↗
-            </button>
+            <div class="fv-header-right">
+              ${owner.resumeUrl ? `<a class="fv-nav-ext" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Resume ↗</a>` : ''}
+              <button type="button" class="fv-btn fv-btn--solid fv-btn--sm" id="fv-enter-3d">
+                Enter 3D ↗
+              </button>
+              <button type="button" class="fv-menu-toggle" id="fv-menu-toggle" aria-expanded="false" aria-controls="fv-mobile-drawer">
+                Menu
+              </button>
+            </div>
           </div>
         </header>
 
-        <div id="fv-top"></div>
-
-        <!-- ── Monumental Swiss Hero ── -->
-        <section class="fv-hero">
-          <div class="fv-shell">
-            <div class="fv-hero-eyebrow">
-              <span><strong>Fast 2D Edition</strong> · Zero 3D Payload</span>
-              <span>${esc(owner.location)} · ${esc(owner.coordinates)}</span>
-            </div>
-
-            <h1 class="fv-hero-display">
-              <span class="fv-hero-display-line">${esc(hero.headlinePrefix)}</span>
-              <span class="fv-hero-display-line"><span class="fv-hero-display-accent">${esc(hero.headlineItalic)}</span></span>
-            </h1>
-
-            <div class="fv-hero-subrow">
-              <p class="fv-hero-lead">${esc(hero.subline)}</p>
-              <div class="fv-hero-cta-row">
-                <a class="fv-pill fv-pill--primary fv-magnetic" href="#fv-work">Selected Work ↓</a>
-                ${owner.resumeUrl ? `<a class="fv-pill fv-magnetic" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Resume PDF ↗</a>` : ''}
-                <button type="button" class="fv-pill fv-magnetic" id="fv-hero-enter-3d">Enter 3D Cabin ↗</button>
-              </div>
-            </div>
-
-            <div class="fv-meta-strip">
-              <div class="fv-meta-cell">
-                <span class="fv-meta-key">Role</span>
-                <span class="fv-meta-val">${esc(owner.role)}</span>
-              </div>
-              <div class="fv-meta-cell">
-                <span class="fv-meta-key">Education</span>
-                <span class="fv-meta-val">B.Tech CSE · GCET Hyderabad</span>
-              </div>
-              <div class="fv-meta-cell">
-                <span class="fv-meta-key">Core Stack</span>
-                <span class="fv-meta-val">TypeScript · Three.js · Supabase · Groq</span>
-              </div>
-              <div class="fv-meta-cell">
-                <span class="fv-meta-key">Status</span>
-                <span class="fv-meta-val">${esc(owner.availability)}</span>
-              </div>
-            </div>
-
-            <figure class="fv-cinema-frame">
-              <img
-                class="fv-cinema-img"
-                src="/poster-approach.webp"
-                alt="Moonlit cedar log cabin clearing with warm windows and glowing campfire"
-                fetchpriority="high"
-                decoding="async"
-              />
-              <figcaption class="fv-cinema-overlay">
-                <div class="fv-cinema-caption">
-                  <span class="fv-cinema-caption-title">Interactive 3D Timber Cabin</span>
-                  <span class="fv-cinema-caption-meta">Real-time WebGL2 · Blender Cycles GI · Spatial Ambience</span>
-                </div>
-                <button type="button" class="fv-pill fv-pill--amber fv-pill--compact fv-magnetic" id="fv-cinema-enter-3d">
-                  Launch 3D Scene ↗
-                </button>
-              </figcaption>
-            </figure>
+        <div class="fv-mobile-drawer" id="fv-mobile-drawer" hidden>
+          <nav class="fv-mobile-nav-list" aria-label="Mobile navigation">
+            ${navLinks
+              .map(
+                (l) => `<a href="#${l.id}" data-fv-mobile-link>${esc(l.label)}<span>${esc(l.num)}</span></a>`
+              )
+              .join('')}
+          </nav>
+          <div style="display:flex;flex-direction:column;gap:0.75rem;">
+            ${owner.resumeUrl ? `<a class="fv-btn" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Open Resume PDF ↗</a>` : ''}
+            <button type="button" class="fv-btn fv-btn--amber" id="fv-mobile-enter-3d">Launch 3D Cabin ↗</button>
           </div>
+        </div>
 
-          <div class="fv-marquee" aria-label="Technical stack ticker">
-            <div class="fv-marquee-track">${marqueeHalf}</div>
-            <div class="fv-marquee-track" aria-hidden="true">${marqueeHalf}</div>
-          </div>
-        </section>
-
-        <!-- ── 01 / Approach ── -->
-        <section class="fv-section" id="fv-about">
-          <div class="fv-shell">
-            <div class="fv-section-grid fv-reveal">
-              <div class="fv-col-label">
-                <span class="fv-index-label">(01) — Approach</span>
-                <p class="fv-section-note">${esc(owner.school)}</p>
+        <main id="fv-top">
+          <!-- ── Screen 1: Full-Viewport Editorial Hero ── -->
+          <section class="fv-hero" aria-label="Introduction">
+            <div class="fv-shell fv-hero-shell">
+              <div class="fv-hero-toprule">
+                <span><strong>Fast 2D Edition</strong> · Zero 3D Assets Loaded</span>
+                <span>${esc(owner.location)}</span>
               </div>
-              <div class="fv-col-body">
-                <h2 class="fv-about-statement">${esc(about.heading)}</h2>
-                <div class="fv-about-copy">
-                  ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
+
+              <h1 class="fv-hero-headline">
+                <span class="fv-clip-line"><span style="--fv-d:0ms;">${esc(hero.headlinePrefix)}</span></span>
+                <span class="fv-clip-line"><span style="--fv-d:110ms;" class="fv-accent-word">${esc(hero.headlineItalic)}</span></span>
+              </h1>
+
+              <div class="fv-hero-bar">
+                <p class="fv-hero-lead">${esc(hero.subline)}</p>
+                <div class="fv-hero-actions">
+                  <a class="fv-btn fv-btn--solid" href="#fv-work">Explore Work ↓</a>
+                  <button type="button" class="fv-btn" id="fv-hero-enter-3d">Launch 3D Cabin ↗</button>
                 </div>
-                <div class="fv-highlights">
-                  ${about.highlights
-                    .map(
-                      (h) => `
-                      <div class="fv-highlight-cell">
-                        <span class="fv-meta-key">${esc(h.label)}</span>
-                        <div class="fv-meta-val" style="margin-top:0.28rem;">${esc(h.value)}</div>
-                      </div>`
-                    )
-                    .join('')}
+              </div>
+
+              <figure class="fv-hero-stage" id="fv-hero-stage">
+                <img
+                  src="/poster-approach.webp"
+                  alt="Moonlit cedar log cabin clearing with warm amber windows and campfire"
+                  fetchpriority="high"
+                  decoding="async"
+                />
+                <figcaption class="fv-hero-stage-scrim">
+                  <div class="fv-stage-meta">
+                    <span class="fv-stage-title">Interactive 3D Timber Cabin</span>
+                    <span class="fv-stage-sub">WebGL2 · Blender Cycles GI · Spatial Audio</span>
+                  </div>
+                  <button type="button" class="fv-btn fv-btn--amber fv-btn--sm" id="fv-stage-enter-3d">
+                    Enter 3D ↗
+                  </button>
+                </figcaption>
+              </figure>
+
+              <div class="fv-hero-facts">
+                <div>
+                  <span class="fv-fact-k">Role</span>
+                  <span class="fv-fact-v">${esc(owner.role)}</span>
+                </div>
+                <div>
+                  <span class="fv-fact-k">Education</span>
+                  <span class="fv-fact-v">B.Tech CSE · GCET Hyderabad</span>
+                </div>
+                <div>
+                  <span class="fv-fact-k">Stack</span>
+                  <span class="fv-fact-v">TypeScript · Three.js · Supabase · Groq</span>
+                </div>
+                <div>
+                  <span class="fv-fact-k">Availability</span>
+                  <span class="fv-fact-v">${esc(owner.availability)}</span>
                 </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <!-- ── 02 / Selected Work ── -->
-        <section class="fv-section" id="fv-work">
-          <div class="fv-shell">
-            <div class="fv-work-head fv-reveal">
-              <div>
-                <span class="fv-index-label">(02) — Shipped Builds</span>
-                <h2 class="fv-h2" style="margin-top:0.45rem;">Selected Work<span class="fv-h2-sup">0${projects.length}</span></h2>
-              </div>
-              <div class="fv-view-switch" role="group" aria-label="Project layout view">
-                <button type="button" class="fv-view-btn is-active" data-fv-view="plates" aria-pressed="true">Plates</button>
-                <button type="button" class="fv-view-btn" data-fv-view="index" aria-pressed="false">Index</button>
+          <!-- ── Velocity-Reactive Ticker ── -->
+          <div class="fv-marquee" id="fv-marquee" aria-label="Technical stack marquee">
+            <div class="fv-marquee-rail" id="fv-marquee-rail">
+              <div>${marqueeHalf}</div>
+              <div aria-hidden="true">${marqueeHalf}</div>
+            </div>
+          </div>
+
+          <!-- ── 01 / Approach ── -->
+          <section class="fv-section" id="fv-about">
+            <div class="fv-shell">
+              <div class="fv-split-12">
+                <div class="fv-col-4">
+                  <span class="fv-eyebrow">(01) — Approach</span>
+                  <p class="fv-section-sub">${esc(owner.school)}</p>
+                </div>
+                <div class="fv-col-8">
+                  <h2 class="fv-manifesto">${esc(about.heading)}</h2>
+                  <div class="fv-two-col-copy">
+                    ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
+                  </div>
+                  <div class="fv-kv-grid">
+                    ${about.highlights
+                      .map(
+                        (h) => `
+                        <div class="fv-kv-cell">
+                          <span class="fv-fact-k">${esc(h.label)}</span>
+                          <span class="fv-fact-v" style="margin-top:0.32rem;">${esc(h.value)}</span>
+                        </div>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
               </div>
             </div>
+          </section>
 
-            <div id="fv-work-container">${this.renderWorkContent(projects)}</div>
-          </div>
-        </section>
-
-        <!-- ── 03 / Lab & Experiments ── -->
-        <section class="fv-section" id="fv-lab">
-          <div class="fv-shell">
-            <div class="fv-work-head fv-reveal">
-              <div>
-                <span class="fv-index-label">(03) — Lab &amp; Field Notes</span>
-                <h2 class="fv-h2" style="margin-top:0.45rem;">Experiments<span class="fv-h2-sup">0${bonusEntries.length}</span></h2>
+          <!-- ── 02 / Selected Work ── -->
+          <section class="fv-section" id="fv-work">
+            <div class="fv-shell">
+              <div class="fv-section-head">
+                <div>
+                  <span class="fv-eyebrow">(02) — Shipped Builds</span>
+                  <h2 class="fv-h2" style="margin-top:0.45rem;">Selected Work<span class="fv-h2-count">0${projects.length}</span></h2>
+                </div>
+                <div class="fv-mode-switch" role="group" aria-label="Project view layout">
+                  <button type="button" class="fv-mode-btn is-active" data-fv-view="plates" aria-pressed="true">Plates</button>
+                  <button type="button" class="fv-mode-btn" data-fv-view="index" aria-pressed="false">Index</button>
+                </div>
               </div>
-              <p class="fv-section-note" style="max-width:34ch;">Fast prototypes exploring weighted ranking UX and local-LLM generative UI pipelines.</p>
-            </div>
 
-            <div class="fv-lab-grid">
-              ${bonusEntries
-                .map((b, idx) => {
-                  const visual = b.imageUrl
-                    ? `<div class="fv-lab-media"><img src="${esc(b.imageUrl)}" alt="${esc(b.imageAlt ?? b.title)}" loading="lazy" decoding="async" /></div>`
-                    : `<div class="fv-blueprint" aria-hidden="true">
-                        <div class="fv-blueprint-top">
-                          <span>SPEC // LOCAL-LLM UI</span>
-                          <span>OLLAMA · MCP</span>
+              <div id="fv-work-container">${this.renderWork(projects)}</div>
+            </div>
+          </section>
+
+          <!-- ── 03 / Lab & Experiments ── -->
+          <section class="fv-section" id="fv-lab">
+            <div class="fv-shell">
+              <div class="fv-section-head">
+                <div>
+                  <span class="fv-eyebrow">(03) — Lab &amp; Field Notes</span>
+                  <h2 class="fv-h2" style="margin-top:0.45rem;">Experiments<span class="fv-h2-count">0${bonusEntries.length}</span></h2>
+                </div>
+                <p class="fv-section-sub">Fast prototypes exploring weighted ranking UX and local-LLM generative UI pipelines.</p>
+              </div>
+
+              <div class="fv-lab-grid">
+                ${bonusEntries
+                  .map((b) => {
+                    const visual = b.imageUrl
+                      ? `<div class="fv-lab-media"><img src="${esc(b.imageUrl)}" alt="${esc(b.imageAlt ?? b.title)}" loading="lazy" decoding="async" /></div>`
+                      : `<div class="fv-diagram-stage" aria-hidden="true">
+                          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:0.61rem;letter-spacing:0.12em;color:var(--fv-accent);">
+                            <span>PIPELINE // LOCAL-LLM UI</span>
+                            <span>OLLAMA · MCP</span>
+                          </div>
+                          <svg class="fv-diagram-svg" viewBox="0 0 420 124" fill="none">
+                            <line x1="88" y1="62" x2="152" y2="62" stroke="rgba(242,239,233,0.22)" stroke-width="1.5" />
+                            <line x1="258" y1="62" x2="314" y2="28" stroke="rgba(242,239,233,0.22)" stroke-width="1.5" />
+                            <line x1="258" y1="62" x2="314" y2="62" stroke="rgba(242,239,233,0.22)" stroke-width="1.5" />
+                            <line x1="258" y1="62" x2="314" y2="96" stroke="rgba(242,239,233,0.22)" stroke-width="1.5" />
+                            <line class="fv-diagram-pulse" x1="88" y1="62" x2="152" y2="62" stroke="#f3a664" stroke-width="1.8" />
+                            <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="28" stroke="#f3a664" stroke-width="1.6" />
+                            <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="62" stroke="#f3a664" stroke-width="1.6" />
+                            <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="96" stroke="#f3a664" stroke-width="1.6" />
+                            <rect x="8" y="42" width="80" height="40" rx="4" fill="#101319" stroke="rgba(242,239,233,0.28)" />
+                            <text x="48" y="66" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="10">PROMPT</text>
+                            <rect x="152" y="34" width="106" height="56" rx="4" fill="#141820" stroke="#f3a664" stroke-width="1.4" />
+                            <text x="205" y="59" text-anchor="middle" fill="#f3a664" font-family="Geist Mono, monospace" font-size="10">GEMMA 3 4B</text>
+                            <text x="205" y="75" text-anchor="middle" fill="rgba(242,239,233,0.6)" font-family="Geist Mono, monospace" font-size="9">OLLAMA LOCAL</text>
+                            <rect x="314" y="14" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
+                            <text x="363" y="32" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">COPILOTKIT</text>
+                            <rect x="314" y="48" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
+                            <text x="363" y="66" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">MCP BRIDGE</text>
+                            <rect x="314" y="82" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
+                            <text x="363" y="100" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">UI SURFACE</text>
+                          </svg>
+                          <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:0.6rem;letter-spacing:0.12em;color:var(--fv-ink-3);">
+                            <span>REACT · VITE · EXPRESS</span>
+                            <span>${esc(b.date)}</span>
+                          </div>
+                        </div>`;
+                    return `
+                    <article class="fv-lab-card">
+                      ${visual}
+                      <div class="fv-lab-body">
+                        <span class="fv-eyebrow">${esc(b.tag)} · ${esc(b.date)}</span>
+                        <h3 class="fv-lab-title">${esc(b.title)}</h3>
+                        <p class="fv-lab-text">${esc(b.body)}</p>
+                        <div class="fv-lab-actions">
+                          ${b.liveUrl ? `<a class="fv-btn fv-btn--solid fv-btn--sm" href="${esc(b.liveUrl)}" target="_blank" rel="noreferrer">Open Live App ↗</a>` : ''}
+                          ${b.repoUrl ? `<a class="fv-btn fv-btn--sm" href="${esc(b.repoUrl)}" target="_blank" rel="noreferrer">View GitHub ↗</a>` : ''}
                         </div>
-                        <div class="fv-blueprint-code">
-                          prompt -> Gemma 3 4B (local)<br />
-                          -> CopilotKit tool call<br />
-                          -> MCP schema bridge<br />
-                          -> reactive UI surface
-                        </div>
-                        <div class="fv-blueprint-top" style="color:var(--fv-ink-3);">
-                          <span>REACT · VITE · EXPRESS</span>
-                          <span>${esc(b.date)}</span>
-                        </div>
-                      </div>`;
-                  return `
-                  <article class="fv-lab-card fv-reveal" style="--fv-delay:${idx * 90}ms;">
-                    ${visual}
-                    <div class="fv-lab-body">
-                      <span class="fv-plate-num">${esc(b.tag)} · ${esc(b.date)}</span>
-                      <h3 class="fv-lab-title">${esc(b.title)}</h3>
-                      <p class="fv-lab-text">${esc(b.body)}</p>
-                      <div class="fv-lab-actions">
-                        ${b.liveUrl ? `<a class="fv-pill fv-pill--primary fv-pill--compact" href="${esc(b.liveUrl)}" target="_blank" rel="noreferrer">Live App ↗</a>` : ''}
-                        ${b.repoUrl ? `<a class="fv-pill fv-pill--compact" href="${esc(b.repoUrl)}" target="_blank" rel="noreferrer">GitHub ↗</a>` : ''}
                       </div>
-                    </div>
-                  </article>`;
-                })
-                .join('')}
-            </div>
-          </div>
-        </section>
-
-        <!-- ── 04 / Capabilities & Process ── -->
-        <section class="fv-section" id="fv-process">
-          <div class="fv-shell">
-            <div class="fv-work-head fv-reveal">
-              <div>
-                <span class="fv-index-label">(04) — Craft &amp; Systems</span>
-                <h2 class="fv-h2" style="margin-top:0.45rem;">Capabilities</h2>
+                    </article>`;
+                  })
+                  .join('')}
               </div>
-              <p class="fv-section-note" style="max-width:34ch;">Ownership of product scope, data contracts, AI steering, visual verification, and production polish.</p>
             </div>
+          </section>
 
-            <div class="fv-cap-ledger">
-              ${capabilities
-                .map(
-                  (c, idx) => `
-                  <article class="fv-cap-row fv-reveal" style="--fv-delay:${idx * 70}ms;">
-                    <span class="fv-plate-num">${esc(c.index)}</span>
-                    <h3 class="fv-cap-title">${esc(c.title)}</h3>
-                    <p class="fv-cap-desc">${esc(c.description)}</p>
-                    <div class="fv-tags">${c.tools.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
-                  </article>`
-                )
-                .join('')}
-            </div>
-
-            <div class="fv-process-grid">
-              ${process
-                .map(
-                  (s, idx) => `
-                  <div class="fv-process-step fv-reveal" style="--fv-delay:${idx * 80}ms;">
-                    <span class="fv-plate-num">${esc(s.phase)}</span>
-                    <h3 class="fv-process-title">${esc(s.title)}</h3>
-                    <p class="fv-process-detail">${esc(s.detail)}</p>
-                  </div>`
-                )
-                .join('')}
-            </div>
-          </div>
-        </section>
-
-        <!-- ── 05 / Archive & Hackathons ── -->
-        <section class="fv-section" id="fv-archive">
-          <div class="fv-shell">
-            <div class="fv-work-head fv-reveal">
-              <div>
-                <span class="fv-index-label">(05) — Unfiltered Archive</span>
-                <h2 class="fv-h2" style="margin-top:0.45rem;">Field Moments<span class="fv-h2-sup">0${GALLERY_ITEMS.length}</span></h2>
+          <!-- ── 04 / Capabilities & Process ── -->
+          <section class="fv-section" id="fv-process">
+            <div class="fv-shell">
+              <div class="fv-section-head">
+                <div>
+                  <span class="fv-eyebrow">(04) — Craft &amp; Systems</span>
+                  <h2 class="fv-h2" style="margin-top:0.45rem;">Capabilities</h2>
+                </div>
+                <p class="fv-section-sub">Product scoping, data contracts, AI steering, visual QA, and deployment polish.</p>
               </div>
-              <p class="fv-section-note" style="max-width:34ch;">Personal hackathon snapshots &amp; award moments — click any plate to open the darkroom viewer.</p>
-            </div>
 
-            <div class="fv-archive-grid">
-              ${GALLERY_ITEMS.map((g, idx) => {
-                const isWide = !g.portrait;
-                return `
-                  <button
-                    type="button"
-                    class="fv-archive-item ${isWide ? 'fv-archive-item--wide' : ''} fv-reveal"
-                    style="--fv-delay:${idx * 65}ms;"
-                    data-fv-gallery="${idx}"
-                    aria-label="Inspect ${esc(g.title)}"
-                  >
-                    <div class="fv-archive-media">
+              <div class="fv-cap-list">
+                ${capabilities
+                  .map(
+                    (c) => `
+                    <article class="fv-cap-row">
+                      <span class="fv-eyebrow">${esc(c.index)}</span>
+                      <h3 class="fv-cap-title">${esc(c.title)}</h3>
+                      <p class="fv-cap-desc">${esc(c.description)}</p>
+                      <div class="fv-tags">${c.tools.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
+                    </article>`
+                  )
+                  .join('')}
+              </div>
+
+              <div class="fv-process-strip">
+                ${process
+                  .map(
+                    (s) => `
+                    <div class="fv-process-col">
+                      <span class="fv-eyebrow">${esc(s.phase)}</span>
+                      <h3 class="fv-process-title">${esc(s.title)}</h3>
+                      <p class="fv-process-desc">${esc(s.detail)}</p>
+                    </div>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </section>
+
+          <!-- ── 05 / Unfiltered Archive ── -->
+          <section class="fv-section" id="fv-archive">
+            <div class="fv-shell">
+              <div class="fv-section-head">
+                <div>
+                  <span class="fv-eyebrow">(05) — Unfiltered Archive</span>
+                  <h2 class="fv-h2" style="margin-top:0.45rem;">Field Moments<span class="fv-h2-count">0${GALLERY_ITEMS.length}</span></h2>
+                </div>
+                <p class="fv-section-sub">Hackathon frames &amp; team milestones — select any plate to inspect full resolution.</p>
+              </div>
+
+              <div class="fv-archive-grid">
+                ${GALLERY_ITEMS.map((g, idx) => {
+                  const isWide = !g.portrait;
+                  return `
+                    <button
+                      type="button"
+                      class="fv-archive-btn ${isWide ? 'fv-archive-btn--wide' : ''}"
+                      data-fv-gallery="${idx}"
+                      aria-label="Inspect ${esc(g.title)}"
+                    >
                       <img src="${esc(g.imageUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" />
-                    </div>
-                    <div class="fv-archive-cap">
-                      <span class="fv-archive-cap-title">${esc(g.shortTitle)}</span>
-                      <span class="fv-archive-cap-meta">${esc(g.year)}</span>
-                    </div>
-                  </button>`;
-              }).join('')}
+                      <span class="fv-archive-hover-label">
+                        <span style="font-family:var(--font-display);font-size:1.05rem;font-weight:500;">${esc(g.shortTitle)}</span>
+                        <span style="font-family:var(--font-mono);font-size:0.62rem;letter-spacing:0.1em;color:var(--fv-accent);">${esc(g.year)} ↗</span>
+                      </span>
+                    </button>`;
+                }).join('')}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </main>
 
         <!-- ── 06 / Monumental Contact & Footer ── -->
         <footer class="fv-contact" id="fv-contact">
-          <div class="fv-shell fv-reveal">
-            <span class="fv-index-label">(06) — Contact · ${esc(owner.availability)}</span>
+          <div class="fv-shell">
+            <span class="fv-eyebrow">(06) — Contact · ${esc(owner.availability)}</span>
             <h2 class="fv-contact-display">
-              ${esc(contact.headlinePrefix)} <span class="fv-hero-display-accent">${esc(contact.headlineItalic)}</span>
+              ${esc(contact.headlinePrefix)} <span class="fv-accent-word">${esc(contact.headlineItalic)}</span>
             </h2>
             <p class="fv-contact-note">${esc(contact.note)}</p>
 
-            <button type="button" class="fv-email-bar" id="fv-copy-email" aria-label="Copy email address ${esc(owner.email)}">
-              <span class="fv-email-addr">${esc(owner.email)}</span>
-              <span class="fv-pill fv-pill--amber fv-pill--compact" id="fv-copy-pill">Copy email</span>
+            <button type="button" class="fv-email-row" id="fv-copy-email" aria-label="Copy email address ${esc(owner.email)}">
+              <span class="fv-email-text">${esc(owner.email)}</span>
+              <span class="fv-btn fv-btn--amber fv-btn--sm" id="fv-copy-pill">Copy email</span>
             </button>
 
-            <div class="fv-footer-grid">
+            <div class="fv-footer-cols">
               <div>
-                <div class="fv-footer-col-title">Connect</div>
-                <div class="fv-footer-links">${socialFooterLinks}</div>
+                <div class="fv-footer-head">Connect</div>
+                <div class="fv-footer-list">${socialLinks}</div>
               </div>
               <div>
-                <div class="fv-footer-col-title">Base</div>
-                <div class="fv-footer-links">
+                <div class="fv-footer-head">Location</div>
+                <div class="fv-footer-list">
                   <span class="fv-footer-link" style="color:var(--fv-ink);">${esc(owner.location)}</span>
-                  <span class="fv-footer-link">${esc(owner.coordinates)}</span>
                   <span class="fv-footer-link">GCET Hyderabad · CSE</span>
                 </div>
               </div>
               <div>
-                <div class="fv-footer-col-title">Interactive Edition</div>
-                <p class="fv-section-note" style="margin-bottom:0.9rem;">Explore the full moonlit cedar cabin in real-time WebGL2 with spatial ambience.</p>
-                <button type="button" class="fv-pill fv-pill--primary fv-magnetic" id="fv-footer-enter-3d">
-                  Enter 3D Cabin ↗
+                <div class="fv-footer-head">Interactive Edition</div>
+                <p class="fv-section-sub" style="margin-bottom:0.95rem;">Step inside the moonlit cedar log cabin in real-time WebGL2 with spatial ambience.</p>
+                <button type="button" class="fv-btn fv-btn--solid" id="fv-footer-enter-3d">
+                  Launch 3D Cabin ↗
                 </button>
               </div>
             </div>
 
             <div class="fv-footer-bottom">
               <span>© ${new Date().getFullYear()} ${esc(owner.name)} · Timber &amp; Code</span>
+              <span>Personal archive photographs are non-commercial display only</span>
               <button type="button" class="fv-top-btn" id="fv-back-top">Back to top ↑</button>
             </div>
           </div>
@@ -436,13 +522,12 @@ export class FastView {
 
     this.bindStaticEvents();
     this.bindWorkEvents();
-    this.bindMagneticPills();
   }
 
-  private renderWorkContent(projects: ProjectItem[]): string {
+  private renderWork(projects: ProjectItem[]): string {
     if (this.workMode === 'index') {
       return `
-        <div class="fv-index-list" id="fv-index-list">
+        <div class="fv-index-table">
           ${projects
             .map(
               (p, idx) => `
@@ -452,12 +537,12 @@ export class FastView {
                 data-fv-project="${idx}"
                 data-fv-preview="${esc(p.plateImage)}"
               >
-                <span class="fv-index-row-num">${esc(p.index)}</span>
-                <span class="fv-index-row-title">${esc(p.title)}</span>
-                <span class="fv-index-row-meta">${esc(p.category)}</span>
-                <span class="fv-index-row-meta">${esc(p.year)}</span>
-                <span class="fv-index-row-metric">${esc(p.metrics[0]?.value ?? '')}</span>
-                <span class="fv-index-row-arrow" aria-hidden="true">↗</span>
+                <span class="fv-index-num">${esc(p.index)}</span>
+                <span class="fv-index-title">${esc(p.title)}</span>
+                <span class="fv-index-meta">${esc(p.category)}</span>
+                <span class="fv-index-meta">${esc(p.year)}</span>
+                <span class="fv-index-metric">${esc(p.metrics[0]?.value ?? '')}</span>
+                <span class="fv-index-arrow" aria-hidden="true">↗</span>
               </button>`
             )
             .join('')}
@@ -465,34 +550,33 @@ export class FastView {
     }
 
     return `
-      <div class="fv-plates-list">
+      <div class="fv-plates">
         ${projects
           .map(
             (p, idx) => `
-            <article class="fv-plate-row ${idx % 2 === 1 ? 'fv-plate-row--alt' : ''} fv-reveal" style="--fv-delay:${idx * 55}ms;">
-              <div class="fv-plate-media-col">
-                <button type="button" class="fv-plate-media-btn" data-fv-project="${idx}" aria-label="Open ${esc(p.title)} case study">
+            <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}">
+              <div class="fv-plate-media">
+                <button type="button" class="fv-plate-frame" data-fv-project="${idx}" aria-label="Open ${esc(p.title)} case study">
                   <img src="${esc(p.plateImage)}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
-                  <span class="fv-plate-media-badge">Case Study ↗</span>
                 </button>
               </div>
-              <div class="fv-plate-info-col">
-                <span class="fv-plate-num">${esc(p.index)} · ${esc(p.category)} · ${esc(p.year)}</span>
-                <button type="button" class="fv-plate-title-btn" data-fv-project="${idx}">${esc(p.title)}</button>
-                <p class="fv-plate-subtitle">${esc(p.subtitle)}</p>
-                <p class="fv-plate-summary">${esc(p.summary)}</p>
+              <div class="fv-plate-info">
+                <span class="fv-eyebrow">${esc(p.index)} · ${esc(p.category)} · ${esc(p.year)}</span>
+                <button type="button" class="fv-plate-title" data-fv-project="${idx}">${esc(p.title)}</button>
+                <p class="fv-plate-sub">${esc(p.subtitle)}</p>
+                <p class="fv-plate-desc">${esc(p.summary)}</p>
                 <div class="fv-tags">${p.stack.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
-                <div class="fv-metrics-bar">
+                <div class="fv-metrics">
                   ${p.metrics
                     .map(
-                      (m) => `<div><span class="fv-metric-label">${esc(m.label)}</span><span class="fv-metric-val">${esc(m.value)}</span></div>`
+                      (m) => `<div><span class="fv-metric-k">${esc(m.label)}</span><span class="fv-metric-v">${esc(m.value)}</span></div>`
                     )
                     .join('')}
                 </div>
                 <div class="fv-plate-actions">
-                  <button type="button" class="fv-pill fv-pill--primary fv-pill--compact" data-fv-project="${idx}">Case Study +</button>
-                  ${p.links.live ? `<a class="fv-pill fv-pill--compact" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live ↗</a>` : ''}
-                  ${p.links.source ? `<a class="fv-pill fv-pill--compact" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">GitHub ↗</a>` : ''}
+                  <button type="button" class="fv-btn fv-btn--solid fv-btn--sm" data-fv-project="${idx}">Read Case Study</button>
+                  ${p.links.live ? `<a class="fv-btn fv-btn--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Open Live ↗</a>` : ''}
+                  ${p.links.source ? `<a class="fv-btn fv-btn--sm" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">GitHub ↗</a>` : ''}
                 </div>
               </div>
             </article>`
@@ -501,12 +585,44 @@ export class FastView {
       </div>`;
   }
 
+  private setMobileMenu(open: boolean): void {
+    this.mobileMenuOpen = open;
+    const drawer = this.root?.querySelector<HTMLElement>('#fv-mobile-drawer');
+    const btn = this.root?.querySelector<HTMLButtonElement>('#fv-menu-toggle');
+    if (drawer) drawer.hidden = !open;
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(open));
+      btn.textContent = open ? 'Close' : 'Menu';
+    }
+    document.documentElement.classList.toggle('fv-modal-open', open || this.activeProjectIdx !== null || this.activeGalleryIdx !== null);
+    document.body.classList.toggle('fv-modal-open', open || this.activeProjectIdx !== null || this.activeGalleryIdx !== null);
+  }
+
   private bindStaticEvents(): void {
     if (!this.root) return;
-    const enterIds = ['#fv-enter-3d', '#fv-hero-enter-3d', '#fv-cinema-enter-3d', '#fv-footer-enter-3d'];
-    for (const id of enterIds) {
+    for (const id of ['#fv-enter-3d', '#fv-hero-enter-3d', '#fv-stage-enter-3d', '#fv-footer-enter-3d', '#fv-mobile-enter-3d']) {
       this.root.querySelector(id)?.addEventListener('click', () => this.cb.onEnter3D());
     }
+
+    this.root.querySelector('#fv-menu-toggle')?.addEventListener('click', () => {
+      this.setMobileMenu(!this.mobileMenuOpen);
+    });
+    this.root.querySelectorAll('[data-fv-mobile-link]').forEach((a) => {
+      a.addEventListener('click', () => this.setMobileMenu(false));
+    });
+
+    this.root.querySelectorAll<HTMLElement>('[data-fv-scramble]').forEach((link) => {
+      const orig = link.dataset.fvScramble ?? '';
+      link.addEventListener('mouseenter', () => runScramble(link, orig));
+    });
+
+    const marquee = this.root.querySelector('#fv-marquee');
+    marquee?.addEventListener('mouseenter', () => {
+      this.tickerPaused = true;
+    });
+    marquee?.addEventListener('mouseleave', () => {
+      this.tickerPaused = false;
+    });
 
     this.root.querySelector('#fv-copy-email')?.addEventListener('click', () => {
       this.cb.onCopyEmail(PORTFOLIO.owner.email);
@@ -534,11 +650,10 @@ export class FastView {
           b.setAttribute('aria-pressed', String(active));
         });
         const container = this.root?.querySelector('#fv-work-container');
-        if (container && this.root) {
-          container.innerHTML = this.renderWorkContent(PORTFOLIO.projects);
+        if (container) {
+          container.innerHTML = this.renderWork(PORTFOLIO.projects);
           this.hideFloatPreview();
           this.bindWorkEvents();
-          this.observeReveals(this.root);
         }
       });
     });
@@ -552,8 +667,9 @@ export class FastView {
   }
 
   private bindWorkEvents(): void {
-    if (!this.root) return;
-    const container = this.root.querySelector('#fv-work-container');
+    const container = this.root?.querySelector('#fv-work-container');
+    const previewEl = this.root?.querySelector<HTMLElement>('#fv-float-preview');
+    const previewImg = this.root?.querySelector<HTMLImageElement>('#fv-float-img');
     if (!container) return;
 
     container.querySelectorAll<HTMLElement>('[data-fv-project]').forEach((el) => {
@@ -563,127 +679,123 @@ export class FastView {
       });
     });
 
-    const previewEl = this.root.querySelector<HTMLElement>('#fv-float-preview');
-    const previewImg = this.root.querySelector<HTMLImageElement>('#fv-float-img');
     if (!previewEl || !previewImg || this.workMode !== 'index') return;
 
     container.querySelectorAll<HTMLElement>('[data-fv-preview]').forEach((row) => {
-      row.addEventListener('mouseenter', () => {
+      row.addEventListener('mouseenter', (ev) => {
         const src = row.dataset.fvPreview ?? '';
         if (src && previewImg.getAttribute('src') !== src) previewImg.src = src;
+        this.floatTargetX = Math.min(window.innerWidth - 340, ev.clientX + 36);
+        this.floatTargetY = Math.max(84, Math.min(window.innerHeight - 216, ev.clientY - 102));
+        if (!this.floatVisible) {
+          this.floatCurX = this.floatTargetX;
+          this.floatCurY = this.floatTargetY;
+        }
+        this.floatVisible = true;
         previewEl.classList.add('is-visible');
+        this.startFloatLoop();
       });
       row.addEventListener('mousemove', (ev) => {
-        const x = Math.min(window.innerWidth - 332, ev.clientX + 36);
-        const y = Math.max(84, Math.min(window.innerHeight - 216, ev.clientY - 104));
-        previewEl.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1)`;
+        this.floatTargetX = Math.min(window.innerWidth - 340, ev.clientX + 36);
+        this.floatTargetY = Math.max(84, Math.min(window.innerHeight - 216, ev.clientY - 102));
       });
       row.addEventListener('mouseleave', () => this.hideFloatPreview());
     });
   }
 
-  private hideFloatPreview(): void {
+  private startFloatLoop(): void {
+    if (this.floatRaf) return;
     const previewEl = this.root?.querySelector<HTMLElement>('#fv-float-preview');
-    previewEl?.classList.remove('is-visible');
+    if (!previewEl) return;
+    const step = () => {
+      this.floatCurX += (this.floatTargetX - this.floatCurX) * 0.16;
+      this.floatCurY += (this.floatTargetY - this.floatCurY) * 0.16;
+      previewEl.style.transform = `translate3d(${this.floatCurX.toFixed(1)}px, ${this.floatCurY.toFixed(1)}px, 0) scale(${this.floatVisible ? 1 : 0.94})`;
+      if (this.floatVisible || Math.hypot(this.floatTargetX - this.floatCurX, this.floatTargetY - this.floatCurY) > 0.5) {
+        this.floatRaf = requestAnimationFrame(step);
+      } else {
+        this.floatRaf = 0;
+      }
+    };
+    this.floatRaf = requestAnimationFrame(step);
   }
 
-  private bindMagneticPills(): void {
-    if (!this.root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (window.matchMedia('(pointer: coarse)').matches) return;
-
-    this.root.querySelectorAll<HTMLElement>('.fv-magnetic').forEach((el) => {
-      el.addEventListener('mousemove', (e) => {
-        const rect = el.getBoundingClientRect();
-        const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.16;
-        const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.22;
-        el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-      });
-      el.addEventListener('mouseleave', () => {
-        el.style.transform = '';
-      });
-    });
+  private hideFloatPreview(): void {
+    this.floatVisible = false;
+    this.root?.querySelector('#fv-float-preview')?.classList.remove('is-visible');
+    if (this.floatRaf) {
+      cancelAnimationFrame(this.floatRaf);
+      this.floatRaf = 0;
+    }
   }
 
   private openProjectDrawer(idx: number, trigger?: HTMLElement): void {
     const project = PORTFOLIO.projects[idx];
     const slot = this.root?.querySelector('#fv-overlay-slot');
-    if (!project || !slot) return;
-
-    this.lastFocus = trigger ?? (document.activeElement as HTMLElement | null);
-    this.activeProjectIdx = idx;
-    this.activeGalleryIdx = null;
-    this.hideFloatPreview();
-    document.body.classList.add('fv-modal-open');
-
     const total = PORTFOLIO.projects.length;
     const prevIdx = (idx - 1 + total) % total;
     const nextIdx = (idx + 1) % total;
     const prev = PORTFOLIO.projects[prevIdx];
     const next = PORTFOLIO.projects[nextIdx];
-    if (!prev || !next) return;
+    if (!project || !prev || !next || !slot) return;
+
+    this.lastFocus = trigger ?? (document.activeElement as HTMLElement | null);
+    this.activeProjectIdx = idx;
+    this.activeGalleryIdx = null;
+    this.hideFloatPreview();
+    document.documentElement.classList.add('fv-modal-open');
+    document.body.classList.add('fv-modal-open');
 
     slot.innerHTML = `
-      <div class="fv-backdrop" id="fv-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="fv-drawer-heading">
-        <div class="fv-drawer" role="document">
+      <div class="fv-backdrop" id="fv-drawer-backdrop" role="dialog" aria-modal="true" aria-labelledby="fv-drawer-heading" data-lenis-prevent>
+        <div class="fv-drawer" role="document" data-lenis-prevent>
           <div class="fv-drawer-head">
-            <span class="fv-plate-num">${esc(project.index)} / 0${total} · ${esc(project.category)}</span>
+            <span class="fv-eyebrow">${esc(project.index)} / 0${total} · ${esc(project.category)}</span>
             <button type="button" class="fv-close-btn" id="fv-overlay-close" aria-label="Close case study">×</button>
           </div>
           <div class="fv-drawer-body">
             <div>
               <h2 class="fv-drawer-title" id="fv-drawer-heading">${esc(project.title)}</h2>
-              <p class="fv-drawer-role">${esc(project.role)} · ${esc(project.year)}</p>
+              <p class="fv-fact-k" style="margin-top:0.55rem;">${esc(project.role)} · ${esc(project.year)}</p>
             </div>
-
-            <img class="fv-drawer-hero-img" src="${esc(project.plateImage)}" alt="${esc(project.plateAlt)}" />
-
+            <img class="fv-drawer-hero" src="${esc(project.plateImage)}" alt="${esc(project.plateAlt)}" />
             <div class="fv-plate-actions">
-              ${project.links.live ? `<a class="fv-pill fv-pill--amber fv-pill--compact" href="${esc(project.links.live)}" target="_blank" rel="noreferrer">Open Live App ↗</a>` : ''}
-              ${project.links.source ? `<a class="fv-pill fv-pill--compact" href="${esc(project.links.source)}" target="_blank" rel="noreferrer">Source on GitHub ↗</a>` : ''}
+              ${project.links.live ? `<a class="fv-btn fv-btn--amber fv-btn--sm" href="${esc(project.links.live)}" target="_blank" rel="noreferrer">Open Live App ↗</a>` : ''}
+              ${project.links.source ? `<a class="fv-btn fv-btn--sm" href="${esc(project.links.source)}" target="_blank" rel="noreferrer">View GitHub ↗</a>` : ''}
             </div>
-
-            <div class="fv-metrics-bar">
+            <div class="fv-metrics">
               ${project.metrics
                 .map(
-                  (m) => `<div><span class="fv-metric-label">${esc(m.label)}</span><span class="fv-metric-val">${esc(m.value)}</span></div>`
+                  (m) => `<div><span class="fv-metric-k">${esc(m.label)}</span><span class="fv-metric-v">${esc(m.value)}</span></div>`
                 )
                 .join('')}
             </div>
-
             <div>
-              <div class="fv-drawer-sec-title">01 / Problem</div>
+              <div class="fv-eyebrow">01 / Problem</div>
               <p class="fv-drawer-copy">${esc(project.problem)}</p>
             </div>
-
             <div>
-              <div class="fv-drawer-sec-title">02 / Architecture</div>
+              <div class="fv-eyebrow">02 / Architecture</div>
               <p class="fv-drawer-copy">${esc(project.architecture)}</p>
               <div class="fv-tags" style="margin-top:0.85rem;">${project.stack.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
             </div>
-
             <div>
-              <div class="fv-drawer-sec-title">03 / ${esc(project.optimization.heading)}</div>
+              <div class="fv-eyebrow">03 / ${esc(project.optimization.heading)}</div>
               <p class="fv-drawer-copy">${esc(project.optimization.note)}</p>
-              <pre class="fv-code-block"><code>${esc(project.optimization.snippet)}</code></pre>
+              <pre class="fv-code"><code>${esc(project.optimization.snippet)}</code></pre>
             </div>
-
             <div>
-              <div class="fv-drawer-sec-title">04 / Tradeoffs</div>
+              <div class="fv-eyebrow">04 / Tradeoffs</div>
               <p class="fv-drawer-copy">${esc(project.tradeoffs)}</p>
             </div>
-
             ${
               project.gallery?.length
                 ? `<div>
-                    <div class="fv-drawer-sec-title">05 / Proof &amp; Recognition</div>
+                    <div class="fv-eyebrow">05 / Recognition &amp; Certificates</div>
                     <div class="fv-proof-grid">
                       ${project.gallery
                         .map(
-                          (g) => `
-                          <figure class="fv-proof-item">
-                            <img src="${esc(g.imageUrl)}" alt="${esc(g.alt)}" loading="lazy" decoding="async" />
-                            <figcaption>${esc(g.caption)}</figcaption>
-                          </figure>`
+                          (g) => `<img class="fv-proof-img" src="${esc(g.imageUrl)}" alt="${esc(g.alt)}" loading="lazy" decoding="async" />`
                         )
                         .join('')}
                     </div>
@@ -691,10 +803,9 @@ export class FastView {
                 : ''
             }
           </div>
-
           <div class="fv-drawer-nav">
-            <button type="button" class="fv-pill fv-pill--compact" id="fv-drawer-prev">← ${esc(prev.title)}</button>
-            <button type="button" class="fv-pill fv-pill--compact" id="fv-drawer-next">${esc(next.title)} →</button>
+            <button type="button" class="fv-btn fv-btn--sm" id="fv-drawer-prev">← ${esc(prev.title)}</button>
+            <button type="button" class="fv-btn fv-btn--sm" id="fv-drawer-next">${esc(next.title)} →</button>
           </div>
         </div>
       </div>
@@ -718,6 +829,7 @@ export class FastView {
     this.lastFocus = trigger ?? (document.activeElement as HTMLElement | null);
     this.activeGalleryIdx = idx;
     this.activeProjectIdx = null;
+    document.documentElement.classList.add('fv-modal-open');
     document.body.classList.add('fv-modal-open');
 
     const total = GALLERY_ITEMS.length;
@@ -725,23 +837,23 @@ export class FastView {
     const nextIdx = (idx + 1) % total;
 
     slot.innerHTML = `
-      <div class="fv-backdrop fv-backdrop--center" id="fv-lb-backdrop" role="dialog" aria-modal="true" aria-labelledby="fv-lb-title">
+      <div class="fv-backdrop fv-backdrop--center" id="fv-lb-backdrop" role="dialog" aria-modal="true" aria-labelledby="fv-lb-title" data-lenis-prevent>
         <div class="fv-lightbox">
-          <div class="fv-lightbox-top">
+          <div class="fv-lightbox-head">
             <div>
-              <span class="fv-plate-num">0${idx + 1} / 0${total} · ${esc(item.year)}</span>
+              <span class="fv-eyebrow">0${idx + 1} / 0${total} · ${esc(item.year)}</span>
               <h3 id="fv-lb-title" style="font-family:var(--font-display);font-size:1.25rem;font-weight:500;margin-top:0.15rem;">${esc(item.title)}</h3>
             </div>
-            <button type="button" class="fv-close-btn" id="fv-overlay-close" aria-label="Close photo">×</button>
+            <button type="button" class="fv-close-btn" id="fv-overlay-close" aria-label="Close photograph">×</button>
           </div>
           <div class="fv-lightbox-stage">
             <img src="${esc(item.imageUrl)}" alt="${esc(item.title)}" />
           </div>
           <div class="fv-lightbox-foot">
-            <p class="fv-lightbox-caption">${esc(item.caption)}</p>
+            <p class="fv-drawer-copy" style="margin:0;max-width:66ch;font-size:0.84rem;">${esc(item.caption)}</p>
             <div style="display:flex;gap:0.5rem;">
-              <button type="button" class="fv-pill fv-pill--compact" id="fv-lb-prev">← Prev</button>
-              <button type="button" class="fv-pill fv-pill--compact" id="fv-lb-next">Next →</button>
+              <button type="button" class="fv-btn fv-btn--sm" id="fv-lb-prev">← Prev</button>
+              <button type="button" class="fv-btn fv-btn--sm" id="fv-lb-next">Next →</button>
             </div>
           </div>
         </div>
@@ -763,12 +875,17 @@ export class FastView {
     if (slot) slot.innerHTML = '';
     this.activeProjectIdx = null;
     this.activeGalleryIdx = null;
+    document.documentElement.classList.remove('fv-modal-open');
     document.body.classList.remove('fv-modal-open');
     this.lastFocus?.focus?.();
     this.lastFocus = null;
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && this.mobileMenuOpen) {
+      this.setMobileMenu(false);
+      return;
+    }
     if (this.activeProjectIdx === null && this.activeGalleryIdx === null) return;
     if (e.key === 'Escape') {
       this.closeOverlays();
@@ -790,8 +907,6 @@ export class FastView {
     window.addEventListener('scroll', this.onScrollBound, { passive: true });
     window.addEventListener('keydown', this.onKeyDownBound);
 
-    if (this.root) this.observeReveals(this.root);
-
     if ('IntersectionObserver' in window && this.root) {
       this.sectionObserver = new IntersectionObserver(
         (entries) => {
@@ -806,47 +921,48 @@ export class FastView {
       this.root.querySelectorAll('section[id], footer[id]').forEach((s) => this.sectionObserver?.observe(s));
     }
 
+    // Velocity-reactive marquee ticker (compositor transform only; paused on hover / reduced motion)
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.lastTickMs = performance.now();
+      const rail = this.root?.querySelector<HTMLElement>('#fv-marquee-rail');
+      const tick = (now: number) => {
+        const dt = Math.min(0.05, (now - this.lastTickMs) / 1000);
+        this.lastTickMs = now;
+        this.tickerVelocityBoost *= Math.pow(0.05, dt);
+        if (rail && !this.tickerPaused) {
+          const halfW = rail.scrollWidth * 0.5;
+          if (halfW > 0) {
+            this.tickerOffset = (this.tickerOffset + (36 + this.tickerVelocityBoost) * dt) % halfW;
+            rail.style.transform = `translate3d(${-this.tickerOffset.toFixed(2)}px, 0, 0)`;
+          }
+        }
+        this.tickerRaf = requestAnimationFrame(tick);
+      };
+      this.tickerRaf = requestAnimationFrame(tick);
+    }
+
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
       if (clock) clock.textContent = `HYD · ${getHyderabadTime()} IST`;
     }, 30_000);
   }
 
-  private observeReveals(scope: ParentNode): void {
-    if (!('IntersectionObserver' in window)) {
-      scope.querySelectorAll('.fv-reveal').forEach((el) => el.classList.add('is-in'));
-      return;
-    }
-    this.revealObserver?.disconnect();
-    this.revealObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('is-in');
-            this.revealObserver?.unobserve(entry.target);
-          }
-        }
-      },
-      { rootMargin: '0px 0px -60px 0px', threshold: 0.05 }
-    );
-    scope.querySelectorAll('.fv-reveal').forEach((el) => {
-      if (!el.classList.contains('is-in')) this.revealObserver?.observe(el);
-    });
-  }
-
   private detachLiveBehaviors(): void {
     window.removeEventListener('scroll', this.onScrollBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
+    this.hideFloatPreview();
     if (this.scrollRaf) {
       cancelAnimationFrame(this.scrollRaf);
       this.scrollRaf = 0;
+    }
+    if (this.tickerRaf) {
+      cancelAnimationFrame(this.tickerRaf);
+      this.tickerRaf = 0;
     }
     if (this.clockTimer !== null) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
     }
-    this.revealObserver?.disconnect();
-    this.revealObserver = null;
     this.sectionObserver?.disconnect();
     this.sectionObserver = null;
   }
@@ -860,11 +976,25 @@ export class FastView {
   }
 
   private updateScrollUi(): void {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const dy = Math.abs(y - this.lastScrollY);
+    this.lastScrollY = y;
+    this.tickerVelocityBoost = Math.min(260, this.tickerVelocityBoost + dy * 1.45);
+
     const bar = this.root?.querySelector<HTMLElement>('#fv-progress-bar');
     const header = this.root?.querySelector<HTMLElement>('#fv-header');
+    const stage = this.root?.querySelector<HTMLElement>('#fv-hero-stage');
+
     const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-    if (bar) bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    if (header) header.classList.toggle('is-scrolled', window.scrollY > 36);
+    const ratio = Math.max(0, Math.min(1, y / maxScroll));
+    if (bar && !CSS.supports('animation-timeline', 'scroll()')) {
+      bar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    }
+    if (header) header.classList.toggle('is-scrolled', y > 36);
+    if (stage && y < window.innerHeight * 1.2) {
+      const heroProg = Math.max(0, Math.min(1, y / Math.max(1, window.innerHeight)));
+      stage.style.setProperty('--fv-hero-zoom', heroProg.toFixed(4));
+      stage.style.setProperty('--fv-hero-shift', heroProg.toFixed(4));
+    }
   }
 }

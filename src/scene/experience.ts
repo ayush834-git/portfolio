@@ -229,9 +229,10 @@ export function createCabinExperience(
         wheelMultiplier: 0.65,
         touchMultiplier: 0.85,
         prevent: (node) =>
+          document.body.classList.contains('is-fast-2d') ||
           Boolean(
             node.closest?.(
-              '[data-lenis-prevent], .drawer-backdrop, .drawer-panel, .lightbox-backdrop, .mobile-menu-sheet, .phonograph-sleeve'
+              '[data-lenis-prevent], .fast-view, #fast-view-root, .drawer-backdrop, .drawer-panel, .lightbox-backdrop, .mobile-menu-sheet, .phonograph-sleeve'
             )
           ),
       });
@@ -1619,6 +1620,8 @@ export function createCabinExperience(
       paused = nextPaused;
       if (nextPaused) {
         lenis?.stop();
+        document.documentElement.classList.remove('lenis-stopped');
+        document.body.style.overflow = '';
       } else {
         lastTime = performance.now() / 1000;
         if (!exploreController.isExploring()) lenis?.start();
