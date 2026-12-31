@@ -656,12 +656,15 @@ body.fv-modal-open .fv-stage-wrap {
   flex-direction: column;
   overflow: hidden;
   border-bottom: 1px solid var(--fv-line);
-  background: radial-gradient(ellipse 78% 68% at 50% 42%, #111926 0%, #07090e 58%, #050608 100%);
-  cursor: grab;
+  background: radial-gradient(ellipse 80% 70% at 60% 42%, #1a1820 0%, #0a0c12 58%, #050608 100%);
+  cursor: crosshair;
 }
 
-.fv-hero--open:active {
-  cursor: grabbing;
+.fv-hero--open.is-fallback-grad {
+  background:
+    radial-gradient(circle at 68% 36%, rgba(243, 166, 100, 0.34) 0%, transparent 45%),
+    radial-gradient(circle at 32% 62%, rgba(36, 62, 98, 0.38) 0%, transparent 50%),
+    #06080c;
 }
 
 .fv-hero-canvas {
@@ -679,7 +682,8 @@ body.fv-modal-open .fv-stage-wrap {
   z-index: 2;
   pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(5, 6, 8, 0.55) 0%, rgba(5, 6, 8, 0) 24%, rgba(5, 6, 8, 0) 64%, rgba(5, 6, 8, 0.86) 100%);
+    radial-gradient(ellipse 68% 58% at 14% 92%, rgba(5, 6, 8, 0.78) 0%, rgba(5, 6, 8, 0) 100%),
+    linear-gradient(180deg, rgba(5, 6, 8, 0.72) 0%, rgba(5, 6, 8, 0.22) 22%, rgba(5, 6, 8, 0) 42%, rgba(5, 6, 8, 0.14) 64%, rgba(5, 6, 8, 0.90) 100%);
 }
 
 .fv-hero-overlay {
@@ -708,7 +712,8 @@ body.fv-modal-open .fv-stage-wrap {
   font-size: 0.62rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--fv-ink-3);
+  color: rgba(242, 239, 233, 0.68);
+  text-shadow: 0 1px 10px rgba(4, 5, 7, 0.85);
 }
 
 .fv-hero-toprule strong {
@@ -717,7 +722,7 @@ body.fv-modal-open .fv-stage-wrap {
 }
 
 .fv-hero-whisper {
-  color: rgba(242, 239, 233, 0.42);
+  color: rgba(242, 239, 233, 0.62);
 }
 
 .fv-hero-bottom {

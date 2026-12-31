@@ -4,7 +4,7 @@ import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { PORTFOLIO, type ProjectItem } from '../config/portfolio.ts';
 import { FastViewMotion, runViewTransition, splitWordsMarkup } from './fastViewMotion.ts';
 import { FastViewOverlays } from './fastViewOverlays.ts';
-import { HeroCenterpiece } from './fastViewCenterpiece.ts';
+import { ShaderHero } from './fastViewShaderHero.ts';
 
 function esc(value: string): string {
   return value
@@ -76,7 +76,7 @@ export class FastView {
   private clockTimer: number | null = null;
   private motion: FastViewMotion | null = null;
   private overlays: FastViewOverlays | null = null;
-  private centerpiece: HeroCenterpiece | null = null;
+  private centerpiece: ShaderHero | null = null;
   private readonly onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
 
   constructor(private readonly cb: FastViewCallbacks) {
@@ -202,7 +202,7 @@ export class FastView {
               <div class="fv-shell fv-hero-overlay">
                 <div class="fv-hero-toprule">
                   <span><strong>Timber &amp; Code</strong> · ${esc(owner.location)}</span>
-                  <span class="fv-hero-whisper">Drag to orbit · Click to pulse</span>
+                  <span class="fv-hero-whisper">Move to bend light · Click to ripple</span>
                 </div>
 
                 <div class="fv-hero-bottom">
@@ -517,7 +517,7 @@ export class FastView {
     const heroCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-hero-canvas');
     const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
     if (heroCanvas && heroHost) {
-      this.centerpiece = new HeroCenterpiece(heroCanvas, heroHost);
+      this.centerpiece = new ShaderHero(heroCanvas, heroHost);
     }
     this.overlays = new FastViewOverlays(this.root, (open) => {
       if (open) this.motion?.setFloatPreview(false, 0);
