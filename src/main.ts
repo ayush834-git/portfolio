@@ -8,7 +8,7 @@ import { GALLERY_ITEMS } from './config/gallery.ts';
 import { PORTFOLIO, validatePortfolioConfig } from './config/portfolio.ts';
 import type { ExperienceController } from './scene/experience.ts';
 import type { QualityTier } from './scene/qualityTier.ts';
-import { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
+import type { ChaptersOverlay } from './ui/ChaptersOverlay.ts';
 import { ContentModal } from './ui/ContentModal.ts';
 import { CabinCursor } from './ui/Cursor.ts';
 import { FastView } from './ui/FastView.ts';
@@ -233,9 +233,10 @@ function boot(): void {
   slowFpsSwitchBtn?.addEventListener('click', () => switchTo2D());
   slowFpsDismissBtn?.addEventListener('click', () => hideSlowToast());
 
-  const ensure3DShellMounted = () => {
+  const ensure3DShellMounted = async () => {
     if (hudMounted) return;
     hudMounted = true;
+    const { ChaptersOverlay: ChaptersOverlayCtor } = await import('./ui/ChaptersOverlay.ts');
     const hud = new Hud(PORTFOLIO, {
       onNavigate: navigate,
       onToggleExplore: () => experience?.toggleExploreMode(),
@@ -269,7 +270,7 @@ function boot(): void {
     });
     hudRef = hud;
 
-    const overlay = new ChaptersOverlay(PORTFOLIO, {
+    const overlay = new ChaptersOverlayCtor(PORTFOLIO, {
       onScrollTo: navigate,
       onEnterWithSound: () => playRealSound(),
       onOpenProject: (project, trigger) => drawer.open(project, trigger),
@@ -293,7 +294,7 @@ function boot(): void {
     if (experience || booting3D) return;
     booting3D = true;
     void ambience.probe();
-    ensure3DShellMounted();
+    await ensure3DShellMounted();
     preloader.show();
 
     if (!canvas || !scrollTrack || !isWebGLSupportedInline()) {

@@ -1,18 +1,22 @@
 /* ─────────────────────────────────────────────────────────────────────
- *  Fast 2D Editorial View — Awwwards-Caliber Obsidian Swiss Monograph
- *  Synthesized from 30+ WebGL/editorial portfolios (Lusion, Igloo Inc.,
- *  Active Theory, Unseen, Obys, Dennis Snellenberg, Locomotive, Rauno,
- *  Basement, Studio Freight, Aristide Benoist, Maxime Heckel, etc.)
- *
+ *  Flagship Fast 2D Portfolio — Studio-Grade Motion & Editorial System
  *  Fonts locked: Clash Display · Geist · Geist Mono
- *  Zero Three.js dependencies; native scroll + compositor-only motion.
+ *  Motion tokens shared across every reveal, transition, and micro-UI.
  * ───────────────────────────────────────────────────────────────────── */
+
+:root {
+  --fv-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --fv-ease-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --fv-dur-micro: 160ms;
+  --fv-dur-ui: 260ms;
+  --fv-dur-panel: 420ms;
+}
 
 @keyframes fvClipMaskIn {
   from {
     opacity: 0;
     clip-path: inset(0 0 100% 0);
-    transform: translate3d(0, 38px, 0);
+    transform: translate3d(0, 42px, 0);
   }
   to {
     opacity: 1;
@@ -21,14 +25,49 @@
   }
 }
 
+@keyframes fvLensSettle {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes fvRiseSoft {
   from {
     opacity: 0;
-    transform: translate3d(0, 18px, 0);
+    transform: translate3d(0, 16px, 0);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fvDrawX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes fvTopSweep {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
   }
 }
 
@@ -61,6 +100,17 @@
   }
 }
 
+@keyframes fvSwapIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @keyframes fvFadeIn {
   from {
     opacity: 0;
@@ -70,7 +120,17 @@
   }
 }
 
-/* Native scroll-progress enhancement when supported */
+@keyframes fvRippleSweep {
+  from {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.7;
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+    opacity: 0;
+  }
+}
+
 @keyframes fvScrollProgress {
   from {
     transform: scaleX(0);
@@ -78,6 +138,18 @@
   to {
     transform: scaleX(1);
   }
+}
+
+/* View Transitions API smooth shared-element timing */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 280ms;
+  animation-timing-function: var(--fv-ease-out);
+}
+
+::view-transition-group(fv-active-media) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--fv-ease-out);
 }
 
 /* ── Guaranteed Native Document Scrolling (never locked by Lenis) ── */
@@ -138,9 +210,9 @@ body.is-fast-2d .cabin-cursor {
 .fast-view {
   --fv-bg: #060709;
   --fv-surface: #0b0d11;
-  --fv-surface-2: #101319;
+  --fv-surface-2: #11151c;
   --fv-ink: #f2efe9;
-  --fv-ink-2: rgba(242, 239, 233, 0.72);
+  --fv-ink-2: rgba(242, 239, 233, 0.74);
   --fv-ink-3: rgba(242, 239, 233, 0.50);
   --fv-line: rgba(242, 239, 233, 0.11);
   --fv-line-strong: rgba(242, 239, 233, 0.25);
@@ -149,7 +221,6 @@ body.is-fast-2d .cabin-cursor {
   --fv-gutter: clamp(1.25rem, 3.8vw, 3.25rem);
   --fv-max: 1440px;
   --fv-radius-media: 4px;
-  --fv-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
   position: relative;
   z-index: 20;
@@ -159,6 +230,20 @@ body.is-fast-2d .cabin-cursor {
   font-family: var(--font-sans);
   overflow-x: clip;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Vaul/iOS background depth scale when Case-Study Sheet or Lightbox opens */
+.fv-stage-wrap {
+  transition: transform 0.42s var(--fv-ease-out), opacity 0.36s ease, border-radius 0.42s var(--fv-ease-out);
+  transform-origin: center top;
+  background: var(--fv-bg);
+}
+
+body.fv-modal-open .fv-stage-wrap {
+  transform: scale(0.972) translate3d(0, 8px, 0);
+  opacity: 0.46;
+  border-radius: 14px;
+  overflow: hidden;
 }
 
 .fast-view ::selection {
@@ -175,7 +260,7 @@ body.is-fast-2d .cabin-cursor {
   position: fixed;
   top: -120px;
   left: 1rem;
-  z-index: 200;
+  z-index: 220;
   padding: 0.7rem 1.1rem;
   border-radius: 999px;
   background: var(--fv-accent);
@@ -197,7 +282,20 @@ body.is-fast-2d .cabin-cursor {
   padding-inline: var(--fv-gutter);
 }
 
-/* ── Top Scroll-Progress Hairline ─────────────────────────────────── */
+/* ── Top Boot Sweep + Scroll Progress Hairline ────────────────────── */
+
+.fv-boot-sweep {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--fv-accent);
+  transform-origin: 0 50%;
+  z-index: 98;
+  pointer-events: none;
+  animation: fvTopSweep 560ms var(--fv-ease-out) both;
+}
 
 .fv-progress-track {
   position: fixed;
@@ -226,7 +324,7 @@ body.is-fast-2d .cabin-cursor {
   }
 }
 
-/* ── Minimal Fixed Header ─────────────────────────────────────────── */
+/* ── Smart Auto-Hiding Header + Sliding Active Pill ───────────────── */
 
 .fv-header {
   position: fixed;
@@ -234,10 +332,11 @@ body.is-fast-2d .cabin-cursor {
   left: 0;
   right: 0;
   z-index: 75;
-  padding-block: 0.9rem;
-  background: linear-gradient(180deg, rgba(6, 7, 9, 0.9) 0%, rgba(6, 7, 9, 0.45) 70%, rgba(6, 7, 9, 0) 100%);
+  padding-block: 0.88rem;
+  background: linear-gradient(180deg, rgba(6, 7, 9, 0.92) 0%, rgba(6, 7, 9, 0.45) 72%, rgba(6, 7, 9, 0) 100%);
   border-bottom: 1px solid transparent;
-  transition: background-color 0.3s ease, border-color 0.3s ease;
+  transition: transform 0.36s var(--fv-ease-out), background-color 0.28s ease, border-color 0.28s ease;
+  animation: fvRiseSoft 520ms var(--fv-ease-out) both;
 }
 
 .fv-header.is-scrolled {
@@ -245,6 +344,10 @@ body.is-fast-2d .cabin-cursor {
   border-bottom-color: var(--fv-line);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+}
+
+.fv-header.is-hidden {
+  transform: translate3d(0, -104%, 0);
 }
 
 .fv-header-inner {
@@ -257,7 +360,7 @@ body.is-fast-2d .cabin-cursor {
 .fv-brand-group {
   display: flex;
   align-items: center;
-  gap: 1.1rem;
+  gap: 1.05rem;
   min-width: 0;
 }
 
@@ -280,7 +383,7 @@ body.is-fast-2d .cabin-cursor {
   height: 6px;
   border-radius: 50%;
   background: var(--fv-accent);
-  box-shadow: 0 0 10px rgba(243, 166, 100, 0.75);
+  box-shadow: 0 0 10px rgba(243, 166, 100, 0.78);
   animation: fvPulseBeacon 2.8s ease-in-out infinite;
   flex: none;
 }
@@ -296,14 +399,32 @@ body.is-fast-2d .cabin-cursor {
 }
 
 .fv-nav {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: clamp(1rem, 2.2vw, 2rem);
+  gap: clamp(1rem, 2vw, 1.85rem);
+}
+
+.fv-nav-indicator {
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  height: 1.5px;
+  width: 0;
+  background: var(--fv-accent);
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.34s var(--fv-ease-out), width 0.34s var(--fv-ease-out), opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.fv-nav-indicator.is-visible {
+  opacity: 1;
 }
 
 .fv-nav-link {
   position: relative;
-  padding-block: 0.35rem;
+  padding-block: 0.38rem;
   font-family: var(--font-mono);
   font-size: 0.66rem;
   font-weight: 500;
@@ -311,20 +432,7 @@ body.is-fast-2d .cabin-cursor {
   text-transform: uppercase;
   color: var(--fv-ink-2);
   text-decoration: none;
-  transition: color 0.2s ease;
-}
-
-.fv-nav-link::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: var(--fv-accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.28s var(--fv-ease);
+  transition: color var(--fv-dur-micro) ease;
 }
 
 .fv-nav-link:hover,
@@ -332,16 +440,11 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-ink);
 }
 
-.fv-nav-link:hover::after,
-.fv-nav-link.is-active::after {
-  transform: scaleX(1);
-}
-
 .fv-header-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1rem;
+  gap: 0.95rem;
 }
 
 .fv-nav-ext {
@@ -353,7 +456,7 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-ink-2);
   text-decoration: none;
   white-space: nowrap;
-  transition: color 0.2s ease;
+  transition: color var(--fv-dur-micro) ease;
 }
 
 .fv-nav-ext:hover {
@@ -379,7 +482,7 @@ body.is-fast-2d .cabin-cursor {
 .fv-mobile-drawer {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 120;
   background: rgba(6, 7, 9, 0.98);
   padding: 5.5rem var(--fv-gutter) 2.5rem;
   display: flex;
@@ -403,10 +506,10 @@ body.is-fast-2d .cabin-cursor {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1.15rem 0;
+  padding: 1.1rem 0;
   border-bottom: 1px solid var(--fv-line);
   font-family: var(--font-display);
-  font-size: clamp(1.8rem, 8vw, 2.6rem);
+  font-size: clamp(1.85rem, 8vw, 2.6rem);
   font-weight: 500;
   letter-spacing: -0.03em;
   color: var(--fv-ink);
@@ -419,7 +522,7 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-accent);
 }
 
-/* ── Buttons (Step on Hover + Press on Click) ─────────────────────── */
+/* ── Buttons + Dual-Text Roll Micro-Interaction ───────────────────── */
 
 .fv-btn {
   position: relative;
@@ -440,15 +543,15 @@ body.is-fast-2d .cabin-cursor {
   text-transform: uppercase;
   text-decoration: none;
   white-space: nowrap;
+  overflow: hidden;
   transition:
-    transform 0.24s var(--fv-ease),
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    color 0.2s ease;
+    transform var(--fv-dur-ui) var(--fv-ease-out),
+    background-color var(--fv-dur-micro) ease,
+    border-color var(--fv-dur-micro) ease,
+    color var(--fv-dur-micro) ease;
 }
 
 .fv-btn:hover {
-  transform: translate3d(0, -2px, 0);
   border-color: var(--fv-ink);
   background: rgba(242, 239, 233, 0.08);
 }
@@ -486,6 +589,33 @@ body.is-fast-2d .cabin-cursor {
   font-size: 0.63rem;
 }
 
+/* Slot-machine dual-text roll on hover */
+.fv-roll {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.fv-roll > span {
+  display: block;
+  transition: transform 0.28s var(--fv-ease-out);
+}
+
+.fv-roll > span:last-child {
+  position: absolute;
+  inset: 0;
+  transform: translate3d(0, 108%, 0);
+}
+
+.fv-btn:hover .fv-roll > span:first-child {
+  transform: translate3d(0, -108%, 0);
+}
+
+.fv-btn:hover .fv-roll > span:last-child {
+  transform: translate3d(0, 0, 0);
+}
+
 /* ── Shared Typography & Section Rhythm ───────────────────────────── */
 
 .fv-eyebrow {
@@ -516,20 +646,12 @@ body.is-fast-2d .cabin-cursor {
   margin-left: 0.35rem;
 }
 
-.fv-muted {
-  color: var(--fv-ink-2);
-}
-
-.fv-dim {
-  color: var(--fv-ink-3);
-}
-
 /* ── Screen 1: Full-Viewport Editorial Hero ───────────────────────── */
 
 .fv-hero {
   min-height: 100dvh;
   padding-top: clamp(4.75rem, 7.6vh, 6rem);
-  padding-bottom: clamp(1.5rem, 3vh, 2.25rem);
+  padding-bottom: clamp(1.35rem, 2.8vh, 2.1rem);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -541,7 +663,7 @@ body.is-fast-2d .cabin-cursor {
   flex-direction: column;
   flex: 1;
   justify-content: space-between;
-  gap: clamp(1rem, 2.2vh, 1.75rem);
+  gap: clamp(0.95rem, 2vh, 1.65rem);
 }
 
 .fv-hero-toprule {
@@ -556,6 +678,7 @@ body.is-fast-2d .cabin-cursor {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--fv-ink-3);
+  transform-origin: 0 50%;
 }
 
 .fv-hero-toprule strong {
@@ -580,7 +703,7 @@ body.is-fast-2d .cabin-cursor {
 
 .fv-clip-line > span {
   display: inline-block;
-  animation: fvClipMaskIn 0.82s var(--fv-ease) var(--fv-d, 0ms) both;
+  animation: fvClipMaskIn 0.82s var(--fv-ease-out) var(--fv-d, 0ms) both;
 }
 
 .fv-accent-word {
@@ -592,7 +715,7 @@ body.is-fast-2d .cabin-cursor {
   grid-template-columns: minmax(0, 1.25fr) auto;
   gap: 1.25rem 2.5rem;
   align-items: end;
-  animation: fvRiseSoft 0.75s var(--fv-ease) 210ms both;
+  animation: fvRiseSoft 0.72s var(--fv-ease-out) 220ms both;
 }
 
 .fv-hero-lead {
@@ -609,19 +732,17 @@ body.is-fast-2d .cabin-cursor {
   gap: 0.65rem;
 }
 
-/* Full-width Cinema Stage Frame — fits cabin + moon cleanly inside screen 1! */
-
 .fv-hero-stage {
   position: relative;
   width: 100%;
   flex: 1 1 auto;
-  min-height: clamp(230px, 38dvh, 430px);
+  min-height: clamp(220px, 38dvh, 430px);
   max-height: 50dvh;
   border-radius: var(--fv-radius-media);
   overflow: hidden;
   background: #090d14;
   border: 1px solid var(--fv-line);
-  animation: fvRiseSoft 0.88s var(--fv-ease) 260ms both;
+  animation: fvLensSettle 0.92s var(--fv-ease-out) 280ms both;
 }
 
 .fv-hero-stage img {
@@ -633,12 +754,12 @@ body.is-fast-2d .cabin-cursor {
   object-position: center 44%;
   display: block;
   will-change: transform;
-  transform: scale(calc(1.01 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 28px), 0);
-  transition: transform 0.6s var(--fv-ease);
+  transform: scale(calc(1.01 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 40px), 0);
+  transition: transform 0.65s var(--fv-ease-out);
 }
 
 .fv-hero-stage:hover img {
-  transform: scale(calc(1.035 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 28px), 0);
+  transform: scale(calc(1.038 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 40px), 0);
 }
 
 .fv-hero-stage-scrim {
@@ -652,13 +773,8 @@ body.is-fast-2d .cabin-cursor {
   padding: clamp(0.85rem, 2vw, 1.5rem);
 }
 
-.fv-stage-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0.16rem;
-}
-
 .fv-stage-title {
+  display: block;
   font-family: var(--font-display);
   font-size: clamp(1rem, 1.6vw, 1.35rem);
   font-weight: 500;
@@ -667,20 +783,34 @@ body.is-fast-2d .cabin-cursor {
 }
 
 .fv-stage-sub {
+  display: block;
   font-family: var(--font-mono);
   font-size: 0.61rem;
   letter-spacing: 0.11em;
   text-transform: uppercase;
   color: rgba(246, 243, 238, 0.72);
+  margin-top: 0.15rem;
 }
 
 .fv-hero-facts {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid var(--fv-line);
   padding-top: 0.85rem;
   gap: 0.75rem 1.25rem;
-  animation: fvRiseSoft 0.8s var(--fv-ease) 310ms both;
+  animation: fvRiseSoft 0.7s var(--fv-ease-out) 360ms both;
+}
+
+.fv-hero-facts::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--fv-line);
+  transform-origin: 0 50%;
+  animation: fvDrawX 0.75s var(--fv-ease-out) 340ms both;
 }
 
 .fv-fact-k {
@@ -700,12 +830,12 @@ body.is-fast-2d .cabin-cursor {
   line-height: 1.35;
 }
 
-/* ── Velocity-Reactive Kinetic Ticker ─────────────────────────────── */
+/* ── Velocity-Skewed Reversible Ticker ────────────────────────────── */
 
 .fv-marquee {
   overflow: hidden;
   border-bottom: 1px solid var(--fv-line);
-  background: rgba(242, 239, 233, 0.014);
+  background: rgba(242, 239, 233, 0.015);
   padding-block: 1rem;
   user-select: none;
 }
@@ -735,7 +865,7 @@ body.is-fast-2d .cabin-cursor {
   font-size: 0.62rem;
 }
 
-/* ── Editorial Section Frame (Generous Screen Cadence) ────────────── */
+/* ── Editorial Section Frame ──────────────────────────────────────── */
 
 .fv-section {
   padding-block: clamp(4.5rem, 9vh, 7.25rem);
@@ -758,19 +888,22 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-ink-3);
 }
 
-/* ── 01 / Approach (Asymmetric 12-Col Split) ──────────────────────── */
+/* ── 01 / Approach (Sticky Label + Scroll-Lit Word Highlight) ─────── */
 
 .fv-split-12 {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(1.5rem, 3vw, 2.5rem);
+  align-items: start;
 }
 
 .fv-col-4 {
   grid-column: span 4;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.75rem;
+  position: sticky;
+  top: 6.5rem;
 }
 
 .fv-col-8 {
@@ -780,14 +913,20 @@ body.is-fast-2d .cabin-cursor {
 .fv-manifesto {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(1.9rem, 3.85vw, 3.25rem);
-  line-height: 1.06;
+  font-size: clamp(1.95rem, 3.9vw, 3.3rem);
+  line-height: 1.08;
   letter-spacing: -0.03em;
   max-width: 24ch;
 }
 
+.fv-lit-word {
+  opacity: 0.24;
+  transition: opacity 140ms linear;
+  will-change: opacity;
+}
+
 .fv-two-col-copy {
-  margin-top: 1.75rem;
+  margin-top: 1.85rem;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.75rem;
@@ -816,34 +955,49 @@ body.is-fast-2d .cabin-cursor {
   border-left: 1px solid var(--fv-line);
 }
 
-/* ── 02 / Selected Work (PLATES ↔ INDEX + Spring Preview) ─────────── */
+/* ── 02 / Selected Work (Sliding Pill Switch + Sticky Plates/Index) ─ */
 
 .fv-mode-switch {
-  display: inline-flex;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
   padding: 0.25rem;
   border-radius: 999px;
   border: 1px solid var(--fv-line-strong);
   background: var(--fv-surface);
 }
 
+.fv-mode-thumb {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  width: calc(50% - 0.25rem);
+  height: calc(100% - 0.5rem);
+  border-radius: 999px;
+  background: var(--fv-ink);
+  transition: transform 0.34s var(--fv-ease-out);
+  pointer-events: none;
+}
+
 .fv-mode-btn {
+  position: relative;
+  z-index: 1;
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--fv-ink-3);
   min-height: 36px;
-  padding-inline: 1rem;
+  padding-inline: 1.1rem;
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: 0.64rem;
   font-weight: 500;
   letter-spacing: 0.11em;
   text-transform: uppercase;
-  transition: background-color 0.22s ease, color 0.22s ease;
+  transition: color 0.22s ease;
 }
 
 .fv-mode-btn.is-active {
-  background: var(--fv-ink);
   color: #060709;
 }
 
@@ -855,14 +1009,10 @@ body.is-fast-2d .cabin-cursor {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(1.5rem, 3.2vw, 3rem);
-  align-items: center;
+  align-items: start;
   padding-block: clamp(2.5rem, 5vw, 4rem);
   border-bottom: 1px solid var(--fv-line);
-  transition: background-color 0.3s ease;
-}
-
-.fv-plate:hover {
-  background: rgba(242, 239, 233, 0.015);
+  position: relative;
 }
 
 .fv-plate-media {
@@ -871,6 +1021,8 @@ body.is-fast-2d .cabin-cursor {
 
 .fv-plate-info {
   grid-column: span 5;
+  position: sticky;
+  top: 6rem;
   display: flex;
   flex-direction: column;
   gap: 0.95rem;
@@ -894,12 +1046,12 @@ body.is-fast-2d .cabin-cursor {
   border-radius: var(--fv-radius-media);
   overflow: hidden;
   background: var(--fv-surface);
-  transition: border-color 0.28s ease, transform 0.35s var(--fv-ease);
+  transition: border-color var(--fv-dur-ui) ease, transform 0.34s var(--fv-ease-out);
 }
 
 .fv-plate-frame:hover {
   transform: translate3d(0, -2px, 0);
-  border-color: rgba(243, 166, 100, 0.45);
+  border-color: rgba(243, 166, 100, 0.5);
 }
 
 .fv-plate-frame img {
@@ -907,7 +1059,7 @@ body.is-fast-2d .cabin-cursor {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.72s var(--fv-ease);
+  transition: transform 0.72s var(--fv-ease-out);
 }
 
 .fv-plate-frame:hover img {
@@ -926,7 +1078,7 @@ body.is-fast-2d .cabin-cursor {
   line-height: 0.96;
   letter-spacing: -0.032em;
   color: var(--fv-ink);
-  transition: color 0.2s ease;
+  transition: color var(--fv-dur-micro) ease;
 }
 
 .fv-plate-title:hover {
@@ -996,13 +1148,14 @@ body.is-fast-2d .cabin-cursor {
   margin-top: 0.25rem;
 }
 
-/* Index Table + Sibling Dim + Smooth Spring Cursor Preview */
+/* Index Table + Amber Tick + Stacked Spring Preview */
 
 .fv-index-table {
   border-top: 1px solid var(--fv-line);
 }
 
 .fv-index-row {
+  position: relative;
   appearance: none;
   border: 0;
   border-bottom: 1px solid var(--fv-line);
@@ -1012,20 +1165,36 @@ body.is-fast-2d .cabin-cursor {
   grid-template-columns: 64px minmax(0, 1.45fr) minmax(0, 1fr) 90px 140px 44px;
   align-items: center;
   gap: 1rem;
-  padding: 1.7rem 0.4rem;
+  padding: 1.75rem 0.45rem;
   text-align: left;
   color: var(--fv-ink);
-  transition: opacity 0.24s ease, padding-left 0.3s var(--fv-ease), background-color 0.24s ease;
+  transition: opacity 0.24s ease, padding-left 0.3s var(--fv-ease-out), background-color 0.22s ease;
+}
+
+.fv-index-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 2px;
+  background: var(--fv-accent);
+  transform: scaleY(0);
+  transition: transform 0.26s var(--fv-ease-out);
 }
 
 .fv-index-table:hover .fv-index-row {
-  opacity: 0.34;
+  opacity: 0.28;
 }
 
 .fv-index-table:hover .fv-index-row:hover {
   opacity: 1;
-  padding-left: 1.05rem;
+  padding-left: 1.15rem;
   background: rgba(242, 239, 233, 0.025);
+}
+
+.fv-index-row:hover::before {
+  transform: scaleY(1);
 }
 
 .fv-index-num {
@@ -1040,7 +1209,7 @@ body.is-fast-2d .cabin-cursor {
   font-size: clamp(1.4rem, 2.6vw, 2.3rem);
   font-weight: 500;
   letter-spacing: -0.028em;
-  transition: color 0.2s ease;
+  transition: color var(--fv-dur-micro) ease;
 }
 
 .fv-index-row:hover .fv-index-title {
@@ -1068,7 +1237,7 @@ body.is-fast-2d .cabin-cursor {
   font-size: 1rem;
   text-align: right;
   color: var(--fv-accent);
-  transition: transform 0.28s var(--fv-ease);
+  transition: transform 0.28s var(--fv-ease-out);
 }
 
 .fv-index-row:hover .fv-index-arrow {
@@ -1079,18 +1248,18 @@ body.is-fast-2d .cabin-cursor {
   position: fixed;
   top: 0;
   left: 0;
-  width: 316px;
+  width: 320px;
   aspect-ratio: 16 / 10;
   border-radius: var(--fv-radius-media);
   overflow: hidden;
   pointer-events: none;
-  z-index: 85;
-  border: 1px solid rgba(243, 166, 100, 0.45);
+  z-index: 88;
+  border: 1px solid rgba(243, 166, 100, 0.52);
   background: var(--fv-surface);
-  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 32px 72px rgba(0, 0, 0, 0.68);
   opacity: 0;
   transform: translate3d(-999px, -999px, 0) scale(0.92);
-  transition: opacity 0.22s ease;
+  transition: opacity 0.2s ease;
   will-change: transform, opacity;
 }
 
@@ -1098,14 +1267,21 @@ body.is-fast-2d .cabin-cursor {
   opacity: 1;
 }
 
-.fv-float-preview img {
+.fv-float-strip {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.42s var(--fv-ease-out);
+  will-change: transform;
+}
+
+.fv-float-strip img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-/* ── 03 / Lab & Live Pipeline Diagram ─────────────────────────────── */
+/* ── 03 / Lab & Interactive Pipeline Diagram ──────────────────────── */
 
 .fv-lab-grid {
   display: grid;
@@ -1120,7 +1296,7 @@ body.is-fast-2d .cabin-cursor {
   border-radius: var(--fv-radius-media);
   background: var(--fv-surface);
   overflow: hidden;
-  transition: border-color 0.26s ease, transform 0.28s var(--fv-ease);
+  transition: border-color var(--fv-dur-ui) ease, transform 0.3s var(--fv-ease-out);
 }
 
 .fv-lab-card:hover {
@@ -1141,14 +1317,12 @@ body.is-fast-2d .cabin-cursor {
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.65s var(--fv-ease);
+  transition: transform 0.65s var(--fv-ease-out);
 }
 
 .fv-lab-card:hover .fv-lab-media img {
   transform: scale(1.03);
 }
-
-/* Pulsing Architecture Flow Diagram (Forma local-LLM bridge) */
 
 .fv-diagram-stage {
   width: 100%;
@@ -1170,9 +1344,35 @@ body.is-fast-2d .cabin-cursor {
   display: block;
 }
 
+.fv-diagram-node {
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.fv-diagram-node rect {
+  transition: stroke 0.2s ease, fill 0.2s ease;
+}
+
+.fv-diagram-node:hover rect,
+.fv-diagram-node.is-selected rect {
+  stroke: #f3a664;
+  fill: #171c26;
+}
+
 .fv-diagram-pulse {
   stroke-dasharray: 8 16;
   animation: fvSignalDash 2.6s linear infinite;
+}
+
+.fv-diagram-readout {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--fv-ink-2);
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--fv-line);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 .fv-lab-body {
@@ -1205,19 +1405,33 @@ body.is-fast-2d .cabin-cursor {
   gap: 0.5rem;
 }
 
-/* ── 04 / Capabilities & Process Ledger ───────────────────────────── */
+/* ── 04 / Capabilities Accordion & Drawn Process Line ─────────────── */
 
 .fv-cap-list {
   border-top: 1px solid var(--fv-line);
 }
 
-.fv-cap-row {
-  display: grid;
-  grid-template-columns: 60px minmax(0, 1.05fr) minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 1.5rem;
-  align-items: start;
-  padding-block: 1.85rem;
+.fv-cap-item {
   border-bottom: 1px solid var(--fv-line);
+}
+
+.fv-cap-trigger {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  color: var(--fv-ink);
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1.05fr) minmax(0, 1.4fr) auto;
+  gap: 1.25rem;
+  align-items: center;
+  padding-block: 1.65rem;
+  text-align: left;
+  transition: background-color 0.2s ease;
+}
+
+.fv-cap-trigger:hover {
+  background: rgba(242, 239, 233, 0.02);
 }
 
 .fv-cap-title {
@@ -1230,28 +1444,81 @@ body.is-fast-2d .cabin-cursor {
 
 .fv-cap-desc {
   font-size: 0.91rem;
-  line-height: 1.6;
+  line-height: 1.56;
   color: var(--fv-ink-2);
 }
 
+.fv-cap-plus {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--fv-line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--fv-accent);
+  transition: transform 0.28s var(--fv-ease-out), border-color 0.2s ease;
+}
+
+.fv-cap-item.is-open .fv-cap-plus {
+  transform: rotate(45deg);
+  border-color: var(--fv-accent);
+}
+
+/* Smooth CSS-Grid accordion (zero JS height calculation!) */
+.fv-cap-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.36s var(--fv-ease-out);
+}
+
+.fv-cap-item.is-open .fv-cap-panel {
+  grid-template-rows: 1fr;
+}
+
+.fv-cap-panel-inner {
+  overflow: hidden;
+  padding-left: 72px;
+}
+
+.fv-cap-detail {
+  padding-bottom: 1.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.fv-cap-proof {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--fv-ink-3);
+  max-width: 66ch;
+}
+
+.fv-process-wrap {
+  margin-top: clamp(2.8rem, 5.2vw, 4.2rem);
+  position: relative;
+}
+
+.fv-process-line {
+  height: 2px;
+  background: var(--fv-accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.9s var(--fv-ease-out);
+}
+
+.fv-process-line.is-drawn {
+  transform: scaleX(1);
+}
+
 .fv-process-strip {
-  margin-top: clamp(2.5rem, 5vw, 4rem);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(1.2rem, 2.4vw, 2rem);
-}
-
-.fv-process-col {
   padding-top: 1.35rem;
-  border-top: 2px solid var(--fv-line-strong);
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  transition: border-top-color 0.25s ease;
-}
-
-.fv-process-col:hover {
-  border-top-color: var(--fv-accent);
 }
 
 .fv-process-title {
@@ -1259,15 +1526,17 @@ body.is-fast-2d .cabin-cursor {
   font-size: 1.28rem;
   font-weight: 500;
   letter-spacing: -0.02em;
+  margin-top: 0.45rem;
 }
 
 .fv-process-desc {
   font-size: 0.89rem;
   line-height: 1.58;
   color: var(--fv-ink-2);
+  margin-top: 0.45rem;
 }
 
-/* ── 05 / Archive Darkroom Plates (Clean, Zero Image Caption Soup) ── */
+/* ── 05 / Archive Darkroom Plates ─────────────────────────────────── */
 
 .fv-archive-grid {
   display: grid;
@@ -1286,7 +1555,7 @@ body.is-fast-2d .cabin-cursor {
   overflow: hidden;
   background: var(--fv-surface);
   aspect-ratio: 4 / 5;
-  transition: border-color 0.26s ease, transform 0.28s var(--fv-ease);
+  transition: border-color var(--fv-dur-ui) ease, transform 0.3s var(--fv-ease-out);
 }
 
 .fv-archive-btn--wide {
@@ -1312,7 +1581,7 @@ body.is-fast-2d .cabin-cursor {
   object-fit: cover;
   object-position: center 22%;
   display: block;
-  transition: transform 0.7s var(--fv-ease);
+  transition: transform 0.7s var(--fv-ease-out);
 }
 
 .fv-archive-btn:hover img {
@@ -1326,10 +1595,10 @@ body.is-fast-2d .cabin-cursor {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  background: linear-gradient(180deg, rgba(6, 7, 9, 0) 0%, rgba(6, 7, 9, 0.86) 100%);
+  background: linear-gradient(180deg, rgba(6, 7, 9, 0) 0%, rgba(6, 7, 9, 0.88) 100%);
   opacity: 0;
   transform: translate3d(0, 6px, 0);
-  transition: opacity 0.24s ease, transform 0.24s var(--fv-ease);
+  transition: opacity 0.24s ease, transform 0.24s var(--fv-ease-out);
   pointer-events: none;
 }
 
@@ -1339,7 +1608,7 @@ body.is-fast-2d .cabin-cursor {
   transform: translate3d(0, 0, 0);
 }
 
-/* ── 06 / Monumental Contact & Footer ─────────────────────────────── */
+/* ── 06 / Monumental Contact & Ripple Copy Email ──────────────────── */
 
 .fv-contact {
   padding-top: clamp(4.8rem, 10vw, 8.2rem);
@@ -1365,6 +1634,8 @@ body.is-fast-2d .cabin-cursor {
 }
 
 .fv-email-row {
+  position: relative;
+  overflow: hidden;
   margin-top: clamp(2rem, 4vw, 3.2rem);
   width: 100%;
   display: flex;
@@ -1380,6 +1651,19 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-ink);
   text-align: left;
   transition: border-color 0.25s ease;
+}
+
+.fv-email-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(243, 166, 100, 0.22), transparent);
+  transform: translate3d(-100%, 0, 0);
+  pointer-events: none;
+}
+
+.fv-email-row.is-copied::after {
+  animation: fvRippleSweep 0.65s var(--fv-ease-out);
 }
 
 .fv-email-row:hover {
@@ -1460,18 +1744,84 @@ body.is-fast-2d .cabin-cursor {
   color: var(--fv-accent);
 }
 
-/* ── Case-Study Side Drawer & Darkroom Lightbox ───────────────────── */
+/* ── Custom Context Cursor Pill (fine pointers only) ──────────────── */
+
+.fv-cursor-pill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 210;
+  pointer-events: none;
+  padding: 0.38rem 0.78rem;
+  border-radius: 999px;
+  background: var(--fv-accent);
+  color: var(--fv-accent-ink);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate3d(-120px, -120px, 0);
+  transition: opacity 0.18s ease;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+.fv-cursor-pill.is-active {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .fv-cursor-pill {
+    display: none !important;
+  }
+}
+
+/* ── 2D → 3D Obsidian Portal Curtain Wipe ─────────────────────────── */
+
+.fv-portal-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: radial-gradient(circle at 50% 45%, #161d2b 0%, #05070a 72%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.85rem;
+  clip-path: inset(100% 0 0 0);
+  transition: clip-path 0.42s var(--fv-ease-out);
+  pointer-events: all;
+}
+
+.fv-portal-curtain[hidden] {
+  display: none;
+}
+
+.fv-portal-curtain.is-active {
+  clip-path: inset(0 0 0 0);
+}
+
+.fv-portal-line {
+  width: 64px;
+  height: 1.5px;
+  background: var(--fv-accent);
+  box-shadow: 0 0 18px rgba(243, 166, 100, 0.85);
+}
+
+/* ── Case-Study Sheet Drawer & Darkroom Lightbox ──────────────────── */
 
 .fv-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 140;
-  background: rgba(3, 4, 6, 0.84);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  z-index: 150;
+  background: rgba(3, 4, 6, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   justify-content: flex-end;
-  animation: fvFadeIn 0.2s ease both;
+  animation: fvFadeIn 0.22s ease both;
 }
 
 .fv-backdrop--center {
@@ -1485,23 +1835,53 @@ body.is-fast-2d .cabin-cursor {
   height: 100dvh;
   background: #090b0f;
   border-left: 1px solid var(--fv-line-strong);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  animation: fvDrawerIn 0.34s var(--fv-ease) both;
+  overflow: hidden;
+  animation: fvDrawerIn 0.38s var(--fv-ease-out) both;
 }
 
 .fv-drawer-head {
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.1rem clamp(1.25rem, 3vw, 2.2rem);
-  background: rgba(9, 11, 15, 0.94);
+  padding: 1.05rem clamp(1.25rem, 3vw, 2.2rem);
+  background: #090b0f;
   border-bottom: 1px solid var(--fv-line);
+}
+
+.fv-drawer-rail {
+  flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  overflow-x: auto;
+  gap: 0.45rem;
+  padding: 0.72rem clamp(1.25rem, 3vw, 2.2rem);
+  border-bottom: 1px solid var(--fv-line);
+  background: #0b0e14;
+}
+
+.fv-rail-chip {
+  appearance: none;
+  border: 1px solid var(--fv-line);
+  background: transparent;
+  color: var(--fv-ink-2);
+  border-radius: 999px;
+  padding: 0.32rem 0.78rem;
+  font-family: var(--font-mono);
+  font-size: 0.59rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: border-color 0.18s ease, color 0.18s ease;
+}
+
+.fv-rail-chip:hover {
+  border-color: var(--fv-accent);
+  color: var(--fv-accent);
 }
 
 .fv-close-btn {
@@ -1516,19 +1896,26 @@ body.is-fast-2d .cabin-cursor {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
 }
 
 .fv-close-btn:hover {
   border-color: var(--fv-accent);
   background: rgba(243, 166, 100, 0.14);
+  transform: rotate(90deg);
 }
 
 .fv-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
   padding: clamp(1.35rem, 3vw, 2.3rem);
   display: flex;
   flex-direction: column;
   gap: 1.85rem;
+}
+
+.fv-swap-in {
+  animation: fvSwapIn 0.32s var(--fv-ease-out) both;
 }
 
 .fv-drawer-title {
@@ -1586,8 +1973,8 @@ body.is-fast-2d .cabin-cursor {
 }
 
 .fv-drawer-nav {
-  margin-top: auto;
-  padding: 1.15rem clamp(1.25rem, 3vw, 2.2rem);
+  flex: none;
+  padding: 1.05rem clamp(1.25rem, 3vw, 2.2rem);
   border-top: 1px solid var(--fv-line);
   display: flex;
   justify-content: space-between;
@@ -1605,7 +1992,7 @@ body.is-fast-2d .cabin-cursor {
   border: 1px solid var(--fv-line-strong);
   border-radius: var(--fv-radius-media);
   padding: 1rem;
-  animation: fvRiseSoft 0.25s var(--fv-ease) both;
+  animation: fvRiseSoft 0.25s var(--fv-ease-out) both;
 }
 
 .fv-lightbox-head {
@@ -1622,6 +2009,7 @@ body.is-fast-2d .cabin-cursor {
   max-height: 68dvh;
   overflow: hidden;
   background: #050608;
+  touch-action: pan-y;
 }
 
 .fv-lightbox-stage img {
@@ -1658,15 +2046,17 @@ body.is-fast-2d .cabin-cursor {
   .fv-plate-media,
   .fv-plate-info {
     grid-column: span 12;
+    position: static;
     order: initial !important;
   }
-  .fv-cap-row {
-    grid-template-columns: 44px 1fr;
-    gap: 0.7rem 1rem;
+  .fv-cap-trigger {
+    grid-template-columns: 44px 1fr auto;
   }
-  .fv-cap-desc,
-  .fv-cap-row .fv-tags {
-    grid-column: 2;
+  .fv-cap-desc {
+    grid-column: 2 / -1;
+  }
+  .fv-cap-panel-inner {
+    padding-left: 0;
   }
   .fv-index-row {
     grid-template-columns: 42px minmax(0, 1fr) 92px 32px;
@@ -1686,9 +2076,7 @@ body.is-fast-2d .cabin-cursor {
   .fv-nav-ext {
     display: none;
   }
-  .fv-btn {
-    min-height: 44px;
-  }
+  .fv-btn,
   .fv-mode-btn {
     min-height: 44px;
   }
@@ -1748,25 +2136,40 @@ body.is-fast-2d .cabin-cursor {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .fv-boot-sweep,
+  .fv-header,
   .fv-clip-line > span,
   .fv-hero-bar,
   .fv-hero-stage,
   .fv-hero-facts,
+  .fv-hero-facts::before,
   .fv-beacon,
   .fv-diagram-pulse,
   .fv-drawer,
   .fv-lightbox,
   .fv-backdrop,
-  .fv-mobile-drawer {
+  .fv-mobile-drawer,
+  .fv-swap-in,
+  .fv-email-row.is-copied::after {
     animation: none !important;
   }
+  .fv-lit-word {
+    opacity: 1 !important;
+  }
+  .fv-process-line {
+    transform: scaleX(1) !important;
+  }
+  .fv-stage-wrap,
+  .fv-portal-curtain,
   .fv-hero-stage img,
   .fv-plate-frame img,
   .fv-archive-btn img,
   .fv-btn,
+  .fv-roll > span,
   .fv-lab-card,
   .fv-plate-frame,
-  .fv-archive-btn {
+  .fv-archive-btn,
+  .fv-cap-panel {
     transition: none !important;
     transform: none !important;
   }
