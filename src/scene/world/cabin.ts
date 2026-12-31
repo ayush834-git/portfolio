@@ -1738,9 +1738,9 @@ export function buildCabin(
                     float brightLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
                     float whiteSuppress = smoothstep(0.32, 0.62, brightLuma) * plinthMask;
                     diffuseColor.rgb = mix(diffuseColor.rgb, mossyBase, max(plinthMask * 0.78, whiteSuppress * 0.94));
-                    // Darken bright gable ornament & orange-yellow window trims into aged Pacific NW cedar (matches ref_00s!)
-                    float yellowTrim = smoothstep(0.08, 0.28, diffuseColor.r - diffuseColor.b) * smoothstep(0.10, 0.34, diffuseColor.g);
-                    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.48, 0.44, 0.42), yellowTrim * 0.68);
+                    // Darken bright gable ornament & chunky yellow-orange window sills into aged Pacific NW cedar
+                    float yellowTrim = smoothstep(0.06, 0.25, diffuseColor.r - diffuseColor.b) * smoothstep(0.09, 0.32, diffuseColor.g);
+                    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.38, 0.36), yellowTrim * 0.80);
                     // Subtle cool blue-slate night bias across non-porch upper logs so lantern & windows pop
                     float upperWall = smoothstep(0.85, 2.2, vCabWorld.y);
                     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.94, 1.08), upperWall * 0.28);
@@ -1775,7 +1775,7 @@ export function buildCabin(
                           float flicker = 0.96 + 0.04 * sin(uWinTime * 3.1 + float(wi) * 2.13);
                           float atten = 1.0 / (1.0 + d * d * 2.8);
                           float cutoff = smoothstep(2.65, 0.45, d);
-                          float w = uWinPower[wi] * wallWrap * ndl * atten * cutoff * flicker * (0.76 + 0.62 * underSill);
+                          float w = uWinPower[wi] * wallWrap * ndl * atten * cutoff * flicker * (0.70 + 0.34 * underSill);
                           winDiff += winWarm * w;
                           vec3 H = normalize(-dir + winV);
                           float specPow = mix(24.0, 6.0, clamp(roughnessFactor, 0.0, 1.0));
@@ -2045,11 +2045,10 @@ export function buildCabin(
                   float hearthCol = step(0.12, hp.x) * step(hp.x, 0.74);
                   float stNoise = vnoise(hp.xy * 13.0) * 0.65 + vnoise(hp.xy * 28.0) * 0.35;
                   albedo = mix(albedo, vec3(0.075, 0.058, 0.048) * (0.58 + 0.52 * stNoise), hearthCol * 0.90);
-                  // Crisp recessed arched firebox ember glow (never a blurry flat peach orb!)
-                  vec2 fbp = vec2(hp.x - 0.40, hp.y - ry0 - 0.20);
-                  float arch = smoothstep(0.19, 0.14, abs(fbp.x)) * smoothstep(0.26, 0.16, fbp.y + fbp.x * fbp.x * 2.2) * smoothstep(-0.08, -0.02, fbp.y);
-                  float fireTongue = exp(-dot(fbp * vec2(3.6, 2.2), fbp * vec2(3.6, 2.2)) * 2.6);
-                  roomCol += mix(vec3(0.85, 0.22, 0.03), vec3(1.65, 0.82, 0.24), fireTongue) * arch * roomFlick * 0.95;
+                  // Warm subtle firebox reflection tucked low on right stone wall (no bright semicircle dome on sill!)
+                  vec2 fbp = vec2(hp.x - 0.46, hp.y - ry0 - 0.08);
+                  float fireGlow = exp(-dot(fbp * vec2(2.6, 2.1), fbp * vec2(2.6, 2.1)) * 2.4);
+                  roomCol += vec3(1.15, 0.38, 0.08) * fireGlow * roomFlick * 0.48;
                 } else if (isNook > 0.5) {
                   // Tall dark bookcase edge hugging far left back wall
                   float caseM = step(hp.x, -0.18) * step(hp.y, 0.46);
@@ -2140,23 +2139,20 @@ export function buildCabin(
                 }
               }
 
-              // Mid-depth foreground furniture edge (tabletop / chair wingback / potted silhouette) for crisp walk-past parallax!
-              float zMid = -jambDepth - 0.36;
+              // Soft mid-depth foreground shadow vignette (avoids blocky square silhouettes at bottom corners!)
+              float zMid = -jambDepth - 0.38;
               float tMid = (zMid - vP.z) * invRd.z;
               if (tMid > tBackJamb && tMid < tBackJamb + tRoom) {
                 vec3 mp = vP + rd * tMid;
                 float furn = 0.0;
                 if (isStudy > 0.5) {
-                  // Slight corner edge of desk & stacked books lower-right
-                  furn = smoothstep(-0.22, -0.28, mp.y) * smoothstep(-0.02, 0.06, mp.x);
+                  furn = smoothstep(-0.34, -0.48, mp.y) * smoothstep(-0.06, 0.24, mp.x);
                 } else if (isHearth > 0.5) {
-                  // Dark chair back silhouette lower-left
-                  furn = smoothstep(-0.14, -0.20, mp.y) * smoothstep(0.02, -0.06, mp.x);
+                  furn = smoothstep(-0.32, -0.48, mp.y) * smoothstep(0.10, -0.22, mp.x);
                 } else if (isNook > 0.5) {
-                  // Cozy low tabletop / mug edge lower-left
-                  furn = smoothstep(-0.26, -0.32, mp.y) * smoothstep(0.08, 0.0, mp.x);
+                  furn = smoothstep(-0.36, -0.48, mp.y) * smoothstep(0.12, -0.20, mp.x);
                 }
-                roomCol = mix(roomCol, vec3(0.032, 0.016, 0.009) * (0.6 + 0.4 * lampFalloff), furn * 0.72);
+                roomCol = mix(roomCol, vec3(0.028, 0.014, 0.008) * (0.55 + 0.45 * lampFalloff), furn * 0.48);
               }
             }
 
@@ -2902,6 +2898,8 @@ export function buildCabin(
       doorPivot,
       plaqueGroup,
       lanternPivot,
+      chair,
+      rack,
       stool,
       mug,
       doorWarmBack,

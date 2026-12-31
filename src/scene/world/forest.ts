@@ -594,12 +594,12 @@ export function buildForest(
     metalness: 0.04,
   });
   const fpCapMat = new MeshStandardMaterial({ color: '#8f6c3c', roughness: 0.44, metalness: 0.78 });
-  const fpPost = new Mesh(new BoxGeometry(0.074, 1.24, 0.074), fpWoodMat);
-  fpPost.position.y = 0.62;
+  const fpPost = new Mesh(new BoxGeometry(0.074, 1.15, 0.074), fpWoodMat);
+  fpPost.position.y = 0.575;
   fpPost.castShadow = true;
   fpPost.receiveShadow = true;
-  const fpCap = new Mesh(new BoxGeometry(0.104, 0.03, 0.104), fpCapMat);
-  fpCap.position.y = 1.25;
+  const fpCap = new Mesh(new BoxGeometry(0.098, 0.022, 0.098), fpCapMat);
+  fpCap.position.y = 1.161;
   fpGroup.add(fpPost, fpCap);
 
   const fpDisposables: Array<{ dispose: () => void }> = [fpWoodMat, fpCapMat, fpPost.geometry, fpCap.geometry];
