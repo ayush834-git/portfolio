@@ -140,7 +140,6 @@ function boot(): void {
   const ambience = new CabinAmbience();
   const footsteps = new SurfaceFootsteps();
   const curiosities = new Set<string>();
-  void ambience.probe();
 
   const phonographPlayer = new PhonographPlayer((playing) => {
     ambience.setYouTubeActive(playing);
@@ -293,6 +292,7 @@ function boot(): void {
   const start3D = async (initialTier: QualityTier) => {
     if (experience || booting3D) return;
     booting3D = true;
+    void ambience.probe();
     ensure3DShellMounted();
     preloader.show();
 
