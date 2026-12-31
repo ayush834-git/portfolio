@@ -2697,7 +2697,7 @@ export function buildInterior(
         }
 
         // Crisp circular realistic full moon tucked cleanly inside open glass pane clear of mullions & tie beam
-        vec2 moonCenter = vec2(0.632, 0.562);
+        vec2 moonCenter = vec2(0.632, 0.546);
         vec2 dm = (uv - moonCenter) * vec2(uAspect, 1.0);
         float md = length(dm);
         float moonHalo = exp(-md * 10.5) * 0.14 + exp(-md * 28.0) * 0.28;
@@ -3322,8 +3322,10 @@ export function buildInterior(
       sofaGlb.traverse((c) => {
         const m = c as Mesh;
         if (m.isMesh && m.material instanceof MeshStandardMaterial) {
-          m.material.envMapIntensity = 1.25;
-          m.material.roughness = Math.min(m.material.roughness, 0.68);
+          m.material.envMapIntensity = 1.85;
+          m.material.roughness = Math.min(m.material.roughness, 0.54);
+          m.material.emissive = new Color('#241208');
+          m.material.emissiveIntensity = 0.22;
           m.material.needsUpdate = true;
         }
       });

@@ -277,12 +277,12 @@ export function buildForest(
   const heroTrunks: Array<[number, number, number]> = [
     [-8.9, 17.8, 1.18],   // Act I far-left framing trunk (leaves open sky behind serif headline)
     [7.2, 20.6, 1.24],    // Act I right foreground trunk (shifted clear of watchtower overlook left half!)
-    [-13.4, 10.6, 1.14],  // Act II left wing (pulled wider clear of hero headline)
+    [-14.6, 10.2, 1.14],  // Act II left wing (pulled wider clear of hero subtitle)
     [23.2, 4.2, 1.12],    // Act III outer-right framing trunk (shifted right clear of watchtower overlook!)
     [6.4, -10.2, 1.28],   // Behind chimney right anchor (clear of Act IV crane ray)
     [-8.8, -4.8, 1.16],   // Behind cabin left silhouette
     [2.8, -14.2, 1.32],   // Tall backdrop framing roof peak
-    [-12.8, 3.6, 1.1],
+    [-13.8, 3.2, 1.1],
     [18.6, -2.8, 1.18],
     // Framing spruce corridor flanking the fern-lined woodland trail -> watchtower ridge (clear of overlook sightline!)
     [3.2, 20.5, 1.16],

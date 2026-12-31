@@ -99,8 +99,8 @@ export function buildWatchtower(): WatchtowerRig {
     normalScale: 2.15,
     fallbackColor: '#1b140f',
   });
-  cedarPbr.material.color.set('#1f1813');
-  cedarPbr.material.envMapIntensity = 0.28;
+  cedarPbr.material.color.set('#140f0c');
+  cedarPbr.material.envMapIntensity = 0.25;
   // Rotate plank seams 90° so wood grain runs LENGTHWISE down every timber post, girt, stringer & X-brace
   void cedarPbr.ready.then(() => {
     for (const tex of [cedarPbr.material.map, cedarPbr.material.normalMap, cedarPbr.material.roughnessMap]) {
@@ -383,10 +383,10 @@ export function buildWatchtower(): WatchtowerRig {
           tex.needsUpdate = true;
           lightMapTex = tex;
           cedarPbr.material.lightMap = tex;
-          cedarPbr.material.lightMapIntensity = 0.62;
+          cedarPbr.material.lightMapIntensity = 0.56;
           cedarPbr.material.needsUpdate = true;
           concretePbr.material.lightMap = tex;
-          concretePbr.material.lightMapIntensity = 0.58;
+          concretePbr.material.lightMapIntensity = 0.52;
           concretePbr.material.needsUpdate = true;
           resolve();
         },
