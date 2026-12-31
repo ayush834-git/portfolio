@@ -8,16 +8,19 @@ import {
   DodecahedronGeometry,
   Float32BufferAttribute,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   NormalBlending,
   Object3D,
+  PlaneGeometry,
   PointLight,
   Points,
   Quaternion,
   ShaderMaterial,
+  Vector2,
   Vector3,
 } from 'three';
 import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
@@ -25,6 +28,7 @@ import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 import { createBlackbodyFireRig } from './glslFire.ts';
+import type { WindField } from './windField.ts';
 
 export interface BonfireRig {
   group: Group;
@@ -71,7 +75,8 @@ export function computeBonfireFlicker(time: number, intensity: number): number {
  */
 export function buildBonfire(
   textures: ProceduralTextureLibrary,
-  maxAnisotropy = 8
+  maxAnisotropy = 8,
+  windField?: WindField
 ): BonfireRig {
   const group = new Group();
   group.name = 'bonfire';
@@ -329,52 +334,115 @@ export function buildBonfire(
   sparks.frustumCulled = false;
   group.add(sparks);
 
-  // 8. Low-opacity (~0.16) normal-blended dark curling smoke puffs
-  const smokePos = new Float32Array(SMOKE_COUNT * 3);
-  const smokeLife = new Float32Array(SMOKE_COUNT);
-  const smokeSeed = new Float32Array(SMOKE_COUNT);
+  // 8. Zero-CPU billowing FBM campfire smoke plume (InstancedMesh of domain-warped wind-noise billboards!)
+  const smokeGeo = new PlaneGeometry(1.0, 1.0);
+  const smokeOffsets = new Float32Array(SMOKE_COUNT);
+  const smokeSeeds = new Float32Array(SMOKE_COUNT);
   for (let i = 0; i < SMOKE_COUNT; i++) {
-    smokeLife[i] = i / SMOKE_COUNT;
-    smokeSeed[i] = rng() * Math.PI * 2;
+    smokeOffsets[i] = i / SMOKE_COUNT;
+    smokeSeeds[i] = rng() * Math.PI * 2;
   }
-  const smokeGeo = new BufferGeometry();
-  smokeGeo.setAttribute('position', new BufferAttribute(smokePos, 3));
-  smokeGeo.setAttribute('aLife', new BufferAttribute(smokeLife, 1));
+  smokeGeo.setAttribute('aOffset', new InstancedBufferAttribute(smokeOffsets, 1));
+  smokeGeo.setAttribute('aSeed', new InstancedBufferAttribute(smokeSeeds, 1));
+
+  const smokeNoiseFallback = windField?.uniforms.uWindNoise.value ?? textures.smokePuff;
   const smokeMat = new ShaderMaterial({
+    precision: 'highp',
     transparent: true,
     depthWrite: false,
     blending: NormalBlending,
     uniforms: {
-      uMap: { value: textures.smokePuff },
+      uNoiseMap: { value: smokeNoiseFallback },
+      uUseWindAtlas: { value: windField ? 1.0 : 0.0 },
+      uTime: { value: 0 },
+      uWindDir: windField ? windField.uniforms.uWindDir : { value: new Vector2(0.84, 0.54) },
+      uGust: windField ? windField.uniforms.uGustStrength : { value: 1.0 },
       uIntensity: { value: 0 },
     },
     vertexShader: /* glsl */ `
-      attribute float aLife;
+      attribute float aOffset;
+      attribute float aSeed;
+      uniform float uTime;
+      uniform vec2 uWindDir;
+      uniform float uGust;
+      varying vec2 vUv;
       varying float vLife;
+      varying float vSeed;
       void main() {
-        vLife = aLife;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(mix(34.0, 146.0, aLife) * (8.5 / max(1.0, -mv.z)), 18.0, 148.0);
-        gl_Position = projectionMatrix * mv;
+        vUv = uv;
+        vSeed = aSeed;
+        float t = fract(uTime * 0.165 + aOffset);
+        vLife = t;
+        // Organic upward rise with shared wind-gust bend & subtle curl
+        float gustBend = (0.85 + 0.35 * uGust) * t * t;
+        vec3 center = vec3(
+          uWindDir.x * gustBend * 1.45 + sin(uTime * 0.72 + aSeed + t * 4.0) * (0.08 + t * 0.28),
+          0.62 + t * 4.15,
+          uWindDir.y * gustBend * -0.85 + cos(uTime * 0.64 + aSeed + t * 3.3) * (0.08 + t * 0.24)
+        );
+        float scale = mix(0.62, 2.55, pow(t, 0.78));
+        vec4 mvCenter = modelViewMatrix * vec4(center, 1.0);
+        float rot = aSeed + t * 0.85;
+        float cr = cos(rot);
+        float sr = sin(rot);
+        vec2 bill = vec2(
+          position.x * cr - position.y * sr,
+          position.x * sr + position.y * cr
+        ) * scale;
+        mvCenter.xy += bill;
+        gl_Position = projectionMatrix * mvCenter;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
+      precision highp float;
+      uniform sampler2D uNoiseMap;
+      uniform float uUseWindAtlas;
+      uniform float uTime;
       uniform float uIntensity;
+      varying vec2 vUv;
       varying float vLife;
+      varying float vSeed;
       void main() {
-        vec4 tex = texture2D(uMap, gl_PointCoord);
-        float env = smoothstep(0.0, 0.14, vLife) * smoothstep(1.0, 0.22, vLife);
-        // Dual-lit smoke plume: warm amber belly lit by fire underneath -> cool moonlit slate above!
-        vec3 warmUnder = vec3(0.42, 0.22, 0.11);
-        vec3 coolMoon = vec3(0.24, 0.31, 0.42);
-        vec3 col = mix(warmUnder, coolMoon, smoothstep(0.08, 0.52, vLife));
-        gl_FragColor = vec4(col, tex.a * env * 0.26 * uIntensity);
+        vec2 p = vUv - 0.5;
+        float r = length(p);
+        float radial = smoothstep(0.49, 0.11, r);
+        if (radial < 0.005) discard;
+
+        float alphaNoise = 1.0;
+        float densityShade = 0.5;
+        if (uUseWindAtlas > 0.5) {
+          vec2 nUv = vUv * 0.85 + vec2(vSeed * 0.13, -uTime * 0.075 - vLife * 0.25);
+          vec4 n1 = texture2D(uNoiseMap, nUv);
+          vec2 warp = (n1.gb - 0.5) * 0.26;
+          vec4 n2 = texture2D(uNoiseMap, nUv * 1.9 + warp + vec2(0.17, -uTime * 0.05));
+          float fbm = n1.a * 0.62 + n2.a * 0.38;
+          // Erode outer edge softly with FBM billow so smoke curls instead of forming circles
+          float erode = smoothstep(0.24 + vLife * 0.18, 0.78, fbm * radial * 1.55);
+          alphaNoise = erode;
+          densityShade = clamp(fbm, 0.0, 1.0);
+        } else {
+          alphaNoise = texture2D(uNoiseMap, vUv).a * radial;
+        }
+
+        float env = smoothstep(0.0, 0.16, vLife) * smoothstep(1.0, 0.24, vLife);
+        float alpha = alphaNoise * env * 0.38 * uIntensity;
+        if (alpha < 0.004) discard;
+
+        // Dual-lit smoke: warm amber fire-belly underneath -> cool Purkinje moonlit slate mist above!
+        vec3 warmBelly = vec3(0.54, 0.26, 0.10) * (0.75 + 0.45 * densityShade);
+        vec3 coolPlume = vec3(0.16, 0.23, 0.34) * (0.78 + 0.42 * densityShade);
+        vec3 col = mix(warmBelly, coolPlume, smoothstep(0.06, 0.48, vLife));
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
-  const smoke = new Points(smokeGeo, smokeMat);
+  const smoke = new InstancedMesh(smokeGeo, smokeMat, SMOKE_COUNT);
+  smoke.name = 'bonfire-fbm-smoke';
   smoke.frustumCulled = false;
+  smoke.renderOrder = 4;
+  const idSmokeMat = new Matrix4();
+  for (let i = 0; i < SMOKE_COUNT; i++) smoke.setMatrixAt(i, idSmokeMat);
+  smoke.instanceMatrix.needsUpdate = true;
   group.add(smoke);
 
   // 9. Flickering warm PointLight (castShadow = false — zero cube shadow map overhead!)
@@ -384,15 +452,13 @@ export function buildBonfire(
   group.add(fireLight);
 
   const sparkAttr = sparkGeo.attributes.position as BufferAttribute;
-  const smokePosAttr = smokeGeo.attributes.position as BufferAttribute;
-  const smokeLifeAttr = smokeGeo.attributes.aLife as BufferAttribute;
   let smokeDrawCount = SMOKE_COUNT;
 
   const setQuality = (cfg: QualityTierConfig) => {
     const sCount = cfg.tier === 'low' ? 10 : Math.max(10, Math.round(SPARK_COUNT * cfg.particleRatio));
-    smokeDrawCount = cfg.tier === 'low' ? 0 : Math.max(4, Math.round(SMOKE_COUNT * cfg.particleRatio));
+    smokeDrawCount = cfg.tier === 'low' ? 0 : Math.max(6, Math.round(SMOKE_COUNT * cfg.particleRatio));
     sparkGeo.setDrawRange(0, sCount);
-    smokeGeo.setDrawRange(0, smokeDrawCount);
+    smoke.count = smokeDrawCount;
     ashMesh.castShadow = cfg.shadowMapEnabled;
     ringMesh.castShadow = cfg.shadowMapEnabled;
     logsMesh.castShadow = cfg.shadowMapEnabled;
@@ -420,6 +486,7 @@ export function buildBonfire(
     emberMat.uniforms.uTime!.value = time;
     emberMat.uniforms.uIntensity!.value = clamped;
     sparkMat.uniforms.uIntensity!.value = clamped;
+    smokeMat.uniforms.uTime!.value = time;
     smokeMat.uniforms.uIntensity!.value = clamped;
 
     logPbr.material.emissiveIntensity = 0.02 + flicker * 0.04;
@@ -448,23 +515,6 @@ export function buildBonfire(
       );
     }
     sparkAttr.needsUpdate = true;
-
-    // Update drifting dark smoke puffs in-place
-    for (let i = 0; i < SMOKE_COUNT; i++) {
-      let life = smokeLife[i]! + safeDt * 0.22;
-      if (life >= 1) life -= 1;
-      smokeLife[i] = life;
-      const ph = smokeSeed[i]!;
-      smokePosAttr.setXYZ(
-        i,
-        life * 1.15 + Math.sin(time * 0.9 + ph + life * 3.0) * (0.14 + life * 0.26),
-        0.85 + life * 3.6,
-        -life * 0.55 + Math.cos(time * 0.75 + ph + life * 2.4) * (0.12 + life * 0.22)
-      );
-      smokeLifeAttr.setX(i, life);
-    }
-    smokePosAttr.needsUpdate = true;
-    smokeLifeAttr.needsUpdate = true;
   };
 
   const ready = Promise.all([ashPbr.ready, ringStonePbr.ready, logPbr.ready]).then(() => undefined);

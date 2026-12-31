@@ -25,6 +25,7 @@ import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight, getTrailCenterX } from './terrain.ts';
 import { applyHeightFog } from './heightFog.ts';
+import type { WindField } from './windField.ts';
 
 export interface ForestRig {
   group: Group;
@@ -252,7 +253,8 @@ function buildCameraSamplePoints(): Vector3[] {
 
 export function buildForest(
   textures: ProceduralTextureLibrary,
-  maxAnisotropy = 8
+  maxAnisotropy = 8,
+  windField?: WindField
 ): ForestRig {
   const group = new Group();
   group.name = 'forest';
@@ -382,23 +384,36 @@ export function buildForest(
     metalness: 0.0,
   });
 
-  // Organic vertex-shader wind sway (higher boughs drift gently, base stays rooted)
+  // Organic vertex-shader wind sway (shared wind_noise gust field — higher boughs sway smoothly, base stays rooted)
   foliageMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniform;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
-      .replace(
-        '#include <begin_vertex>',
-        /* glsl */ `
-        #include <begin_vertex>
+    if (windField) {
+      shader.uniforms.uWindNoise = windField.uniforms.uWindNoise;
+      shader.uniforms.uWindDir = windField.uniforms.uWindDir;
+      shader.uniforms.uGustStrength = windField.uniforms.uGustStrength;
+    }
+    const decl = windField
+      ? 'uniform float uWindTime;\nuniform sampler2D uWindNoise;\nuniform vec2 uWindDir;\nuniform float uGustStrength;'
+      : 'uniform float uWindTime;';
+    const swayBody = windField
+      ? /* glsl */ `
+        float hMask = smoothstep(2.6, 15.0, transformed.y);
+        vec2 tXZ = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+        vec3 ws = texture2D(uWindNoise, tXZ * 0.024 - uWindDir * (uWindTime * 0.052)).rgb;
+        float sway = (ws.r * 0.24 * uGustStrength + sin(uWindTime * 1.15 + tXZ.x * 0.35 + transformed.y * 0.3) * 0.09) * hMask;
+        transformed.xz += (uWindDir * sway + (ws.gb - 0.5) * 0.07 * hMask);
+        `
+      : /* glsl */ `
         float hMask = smoothstep(2.6, 15.0, transformed.y);
         float sway = sin(uWindTime * 0.95 + instanceMatrix[3][0] * 0.35 + instanceMatrix[3][2] * 0.25 + transformed.y * 0.3) * 0.19 * hMask;
         transformed.x += sway;
         transformed.z += sway * 0.55;
-        `
-      );
+        `;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${decl}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${swayBody}`);
   };
-  foliageMat.customProgramCacheKey = () => 'forest-foliage-sway-v1';
+  foliageMat.customProgramCacheKey = () => (windField ? 'forest-foliage-sway-v2-wind' : 'forest-foliage-sway-v1');
   applyHeightFog(foliageMat, 9.5);
 
   // Sort non-hero trees by distance ascending, then split into Near (hero + <= 24m) and Far LOD (> 24m)
@@ -563,13 +578,13 @@ export function buildForest(
   const dryRocks = rocks.filter((r) => r.sy >= 0.2);
   const stepStones = rocks.filter((r) => r.sy < 0.2);
 
-  // Diegetic weathered cedar Trailhead Fingerpost clearly between right cabin corner & split-log bench (off campfire sightline!)
+  // Diegetic weathered cedar Trailhead Fingerpost tucked cleanly near right cabin corner (clear of bench & campfire sightline!)
   const fpGroup = new Group();
   fpGroup.name = 'trailhead-fingerpost';
-  const fpX = 1.25;
-  const fpZ = 7.8;
+  const fpX = 1.92;
+  const fpZ = 5.42;
   fpGroup.position.set(fpX, getGroundHeight(fpX, fpZ) - 0.06, fpZ);
-  fpGroup.rotation.y = -0.44;
+  fpGroup.rotation.y = -0.56;
 
   const fpWoodMat = new MeshStandardMaterial({
     color: '#523826',
@@ -665,7 +680,7 @@ export function buildForest(
       alphaTest: 0.45,
       emissive: new Color('#ffe2b8'),
       emissiveMap: tex,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.16,
       roughness: 0.72,
       metalness: 0.06,
     });
@@ -712,12 +727,44 @@ export function buildForest(
     slabGeo.computeVertexNormals();
     ensureAoUv(slabGeo);
   }
+  // Wet slate stepping stones (Lagarde wet-stone physics: glistening top face, matte vertical rims, rich dark slate)
   const wetStoneMat = new MeshStandardMaterial({
-    color: '#333b46',
-    roughness: 0.48,
+    color: '#232b36',
+    roughness: 0.34,
     metalness: 0.04,
-    envMapIntensity: 0.85,
+    envMapIntensity: 0.95,
   });
+  wetStoneMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStoneNormal;\nvarying vec3 vStoneWorld;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvStoneNormal = normalize(normal);\nvStoneWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vStoneNormal;\nvarying vec3 vStoneWorld;')
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        #include <map_fragment>
+        float topMask = smoothstep(0.35, 0.85, vStoneNormal.y);
+        float micro = sin(vStoneWorld.x * 7.2 + vStoneWorld.z * 5.9) * 0.5 + 0.5;
+        // Lagarde non-linear porous darkening across damp top pools
+        vec3 wetTop = pow(max(diffuseColor.rgb, vec3(0.0001)), vec3(1.22)) * mix(0.62, 0.44, micro);
+        diffuseColor.rgb = mix(diffuseColor.rgb, wetTop, topMask);
+        `
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        float rTop = smoothstep(0.35, 0.85, vStoneNormal.y);
+        float rVar = sin(vStoneWorld.x * 7.2 + vStoneWorld.z * 5.9) * 0.5 + 0.5;
+        roughnessFactor = mix(0.72, mix(0.28, 0.14, rVar), rTop);
+        `
+      );
+  };
+  wetStoneMat.customProgramCacheKey = () => 'wet-slate-stones-v2-lagarde';
   applyHeightFog(wetStoneMat, 8.2);
   const stepStoneMesh = new InstancedMesh(slabGeo, wetStoneMat, stepStones.length);
   stepStoneMesh.castShadow = false;

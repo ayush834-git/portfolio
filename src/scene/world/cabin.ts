@@ -39,6 +39,7 @@ import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 import { applyHeightFog } from './heightFog.ts';
 import { buildMeadowGrassField, type MeadowGrassField } from './meadowGrass.ts';
+import type { WindField } from './windField.ts';
 
 export interface PorchNameplateHook {
   mesh: Mesh;
@@ -707,7 +708,8 @@ export function buildCabin(
   textures: ProceduralTextureLibrary,
   maxAnisotropy = 8,
   onRockGlbLoaded?: (root: Group) => void,
-  owner?: PortfolioConfig['owner']
+  owner?: PortfolioConfig['owner'],
+  windField?: WindField
 ): CabinRig {
   const group = new Group();
   group.name = 'cabin-root';
@@ -1543,7 +1545,7 @@ export function buildCabin(
 
   const windTimeUniform = { value: 0 };
   let activeGrassTier: QualityTier = 'high';
-  const meadowGrass: MeadowGrassField = buildMeadowGrassField(groundY, maxAnisotropy, activeGrassTier);
+  const meadowGrass: MeadowGrassField = buildMeadowGrassField(groundY, maxAnisotropy, activeGrassTier, windField);
   group.add(meadowGrass.mesh);
 
   const propsGroup = new Group();
@@ -1660,7 +1662,7 @@ export function buildCabin(
           } else if (opaqueNames.has(mn)) {
             raw.aoMap = null;
             raw.lightMap = extLightMap;
-            raw.lightMapIntensity = 1.65;
+            raw.lightMapIntensity = 1.02;
             if (raw.map) raw.map.anisotropy = Math.min(maxAnisotropy, 16);
             raw.needsUpdate = true;
             extShellMaterials.push(raw);
@@ -2494,7 +2496,7 @@ export function buildCabin(
   const pushInWindowWorld = new Vector3(-1.326, groundY + 1.749, 3.30);
 
   const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number; extLm: number }> = {
-    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22, extLm: 1.65 },
+    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22, extLm: 1.02 },
     dusk: { tint: new Color('#ff9e58'), intensity: 0.78, reflect: 0.45, extLm: 0.65 },
     dawn: { tint: new Color('#d9c5a8'), intensity: 0.56, reflect: 0.65, extLm: 0.3 },
   };

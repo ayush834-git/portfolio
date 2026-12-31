@@ -18,6 +18,7 @@ import {
   SphereGeometry,
   UniformsLib,
   UniformsUtils,
+  Vector2,
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
@@ -25,6 +26,7 @@ import type { QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { buildNightSky } from './nightSky.ts';
 import { buildExteriorVolumetrics } from './volumetrics.ts';
+import type { WindField } from './windField.ts';
 
 export interface AtmosphereRig {
   /** Outdoor volumetric FX (shafts, mist, Fresnel cones, dust motes, smoke, fireflies, embers) hidden indoors. */
@@ -52,7 +54,8 @@ export function buildAtmosphere(
   chimneyTop: Vector3,
   lanternWorld: Vector3,
   frontWindowWorlds: readonly Vector3[] = [],
-  bonfireWorld?: Vector3
+  bonfireWorld?: Vector3,
+  windField?: WindField
 ): AtmosphereRig {
   const group = new Group();
   group.name = 'atmosphere-outdoor-fx';
@@ -288,6 +291,7 @@ export function buildAtmosphere(
   smokeGeo.setAttribute('aOffset', new InstancedBufferAttribute(smokeOffsets, 1));
   smokeGeo.setAttribute('aSeed', new InstancedBufferAttribute(smokeSeeds, 1));
 
+  const smokeNoiseFallback = windField?.uniforms.uWindNoise.value ?? textures.smokePuff;
   const smokeMat = new ShaderMaterial({
     precision: 'highp',
     transparent: true,
@@ -295,33 +299,41 @@ export function buildAtmosphere(
     blending: NormalBlending,
     fog: false,
     uniforms: {
-      uMap: { value: textures.smokePuff },
+      uNoiseMap: { value: smokeNoiseFallback },
+      uUseWindAtlas: { value: windField ? 1.0 : 0.0 },
       uTime: { value: 0 },
+      uWindDir: windField ? windField.uniforms.uWindDir : { value: new Vector2(0.84, 0.54) },
+      uGust: windField ? windField.uniforms.uGustStrength : { value: 1.0 },
       uOrigin: { value: chimneyTop.clone() },
-      uColor: { value: new Color('#6B7C93') },
-      uOpacity: { value: 0.34 },
+      uColor: { value: new Color('#5A6C82') },
+      uOpacity: { value: 0.36 },
     },
     vertexShader: /* glsl */ `
       attribute float aOffset;
       attribute float aSeed;
       uniform float uTime;
+      uniform vec2 uWindDir;
+      uniform float uGust;
       uniform vec3 uOrigin;
       varying vec2 vUv;
       varying float vLife;
+      varying float vSeed;
       void main() {
         vUv = uv;
+        vSeed = aSeed;
         float t = fract(uTime * 0.105 + aOffset);
         vLife = t;
-        // Upward rise with gentle t*t wind bend + sinusoidal curl
+        float gustBend = (0.85 + 0.35 * uGust) * t * t;
+        // Upward rise with shared forest wind bend & subtle curl
         vec3 center = uOrigin + vec3(
-          t * t * 3.8 + sin(uTime * 0.45 + aSeed + t * 4.2) * (0.22 + t * 0.65),
+          uWindDir.x * gustBend * 4.2 + sin(uTime * 0.45 + aSeed + t * 4.2) * (0.20 + t * 0.58),
           t * 7.8,
-          -t * t * 1.9 + cos(uTime * 0.38 + aSeed + t * 3.4) * (0.18 + t * 0.45)
+          uWindDir.y * gustBend * -2.2 + cos(uTime * 0.38 + aSeed + t * 3.4) * (0.16 + t * 0.42)
         );
-        float scale = mix(0.7, 3.4, t);
+        float scale = mix(0.68, 3.6, pow(t, 0.82));
         vec4 mvCenter = modelViewMatrix * vec4(center, 1.0);
         // Camera-facing billboard quad offset in view space
-        float rot = aSeed + t * 1.1;
+        float rot = aSeed + t * 0.95;
         float cr = cos(rot);
         float sr = sin(rot);
         vec2 bill = vec2(
@@ -334,15 +346,31 @@ export function buildAtmosphere(
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform sampler2D uMap;
+      uniform sampler2D uNoiseMap;
+      uniform float uUseWindAtlas;
+      uniform float uTime;
       uniform vec3 uColor;
       uniform float uOpacity;
       varying vec2 vUv;
       varying float vLife;
+      varying float vSeed;
       void main() {
-        vec4 tex = texture2D(uMap, vUv);
-        float env = sin(vLife * 3.14159265) * uOpacity;
-        float alpha = tex.a * env;
+        float r = length(vUv - 0.5);
+        float radial = smoothstep(0.49, 0.12, r);
+        if (radial < 0.005) discard;
+        float alphaNoise = 1.0;
+        if (uUseWindAtlas > 0.5) {
+          vec2 nUv = vUv * 0.82 + vec2(vSeed * 0.17, -uTime * 0.055 - vLife * 0.22);
+          vec4 n1 = texture2D(uNoiseMap, nUv);
+          vec2 warp = (n1.gb - 0.5) * 0.24;
+          vec4 n2 = texture2D(uNoiseMap, nUv * 1.85 + warp);
+          float fbm = n1.a * 0.62 + n2.a * 0.38;
+          alphaNoise = smoothstep(0.24 + vLife * 0.18, 0.78, fbm * radial * 1.55);
+        } else {
+          alphaNoise = texture2D(uNoiseMap, vUv).a * radial;
+        }
+        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.22, vLife) * uOpacity;
+        float alpha = alphaNoise * env;
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(uColor, alpha);
       }
@@ -537,6 +565,81 @@ export function buildAtmosphere(
   emberPoints.renderOrder = 5;
   group.add(emberPoints);
 
+  // 8. Igloo-style Sparse Toroidal GPU Wind Motes (1 draw call, mod()-wrapped box, 0% CPU — subtle cool mist specks!)
+  const moteCount = 96;
+  const wmPos = new Float32Array(moteCount * 3);
+  const wmSeed = new Float32Array(moteCount);
+  const wmSpeed = new Float32Array(moteCount);
+  for (let i = 0; i < moteCount; i++) {
+    wmPos[i * 3] = (rng() - 0.5) * 34;
+    wmPos[i * 3 + 1] = rng() * 10;
+    wmPos[i * 3 + 2] = (rng() - 0.5) * 28;
+    wmSeed[i] = rng() * 6.2831;
+    wmSpeed[i] = 0.55 + rng() * 0.95;
+  }
+  const wmGeo = new BufferGeometry();
+  wmGeo.setAttribute('position', new BufferAttribute(wmPos, 3));
+  wmGeo.setAttribute('aSeed', new BufferAttribute(wmSeed, 1));
+  wmGeo.setAttribute('aSpeed', new BufferAttribute(wmSpeed, 1));
+  const wmMat = new ShaderMaterial({
+    precision: 'highp',
+    transparent: true,
+    depthWrite: false,
+    blending: NormalBlending,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uWindDir: windField ? windField.uniforms.uWindDir : { value: new Vector2(0.84, 0.54) },
+      uGust: windField ? windField.uniforms.uGustStrength : { value: 1.0 },
+      uColor: { value: new Color('#9ab4d2') },
+      uOpacity: { value: 0.24 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      attribute float aSpeed;
+      uniform float uTime;
+      uniform vec2 uWindDir;
+      uniform float uGust;
+      varying float vFade;
+      void main() {
+        vec3 bounds = vec3(17.0, 5.2, 14.0);
+        vec3 center = vec3(3.0, 4.6, 5.0);
+        float drift = uTime * aSpeed * 1.15 * (0.85 + 0.25 * uGust);
+        vec3 p = position;
+        p.x += uWindDir.x * drift + sin(uTime * 0.6 + aSeed) * 0.45;
+        p.y -= uTime * (0.28 + aSpeed * 0.16) + cos(uTime * 0.5 + aSeed) * 0.22;
+        p.z += uWindDir.y * drift * 0.55;
+        // Toroidal modular wrap around clearing/trail box (zero CPU respawns!)
+        p = mod(p + bounds, bounds * 2.0) - bounds;
+        float yFade = smoothstep(bounds.y, bounds.y * 0.55, abs(p.y));
+        float xFade = smoothstep(bounds.x, bounds.x * 0.72, abs(p.x));
+        vFade = yFade * xFade;
+        vec4 mv = modelViewMatrix * vec4(p + center, 1.0);
+        float nearFade = smoothstep(1.8, 4.5, -mv.z);
+        vFade *= nearFade;
+        gl_PointSize = clamp((1.6 + aSpeed * 1.1) * (16.0 / max(1.0, -mv.z)), 1.4, 5.2);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float soft = smoothstep(0.5, 0.08, d);
+        gl_FragColor = vec4(uColor, soft * vFade * uOpacity);
+      }
+    `,
+  });
+  const windMotes = new Points(wmGeo, wmMat);
+  windMotes.name = 'igloo-wind-motes';
+  windMotes.frustumCulled = false;
+  windMotes.renderOrder = 3;
+  group.add(windMotes);
+
   let allowVolumetrics = true;
   const setQuality = (cfg: QualityTierConfig) => {
     allowVolumetrics = cfg.enableVolumetrics;
@@ -546,6 +649,7 @@ export function buildAtmosphere(
     smokeMesh.count = Math.max(6, Math.round(smokeCount * cfg.particleRatio));
     ffGeo.setDrawRange(0, Math.max(24, Math.round(fireflyCount * cfg.particleRatio)));
     embGeo.setDrawRange(0, Math.max(24, Math.round(emberCount * cfg.particleRatio)));
+    wmGeo.setDrawRange(0, cfg.tier === 'low' ? 24 : Math.max(36, Math.round(moteCount * cfg.particleRatio)));
     for (let i = 0; i < mistCards.length; i++) {
       mistCards[i]!.mesh.visible = cfg.tier === 'low' ? i < 2 : true;
     }
@@ -588,14 +692,21 @@ export function buildAtmosphere(
 
     // Pure GPU uniform updates (ZERO CPU particle loops!)
     smokeMat.uniforms.uTime!.value = time;
-    smokeMat.uniforms.uColor!.value.set('#6B7C93').lerp(
+    smokeMat.uniforms.uColor!.value.set('#5C7088').lerp(
       new Color(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b),
-      0.28
+      0.34
     );
     ffMat.uniforms.uTime!.value = time;
     ffMat.uniforms.uOpacity!.value = mood.fireflyOpacity;
     embMat.uniforms.uTime!.value = time;
     embMat.uniforms.uOpacity!.value = Math.max(0.0, Math.min(1.0, (mood.lanternIntensity - 0.5) / 2.2));
+    wmMat.uniforms.uTime!.value = time;
+    wmMat.uniforms.uColor!.value.setRGB(
+      Math.min(1, mood.fogColor.r * 2.2 + 0.34),
+      Math.min(1, mood.fogColor.g * 2.2 + 0.38),
+      Math.min(1, mood.fogColor.b * 2.2 + 0.44)
+    );
+    wmMat.uniforms.uOpacity!.value = mood.starOpacity > 0.3 ? 0.24 : 0.14;
   };
 
   const dispose = () => {
@@ -613,6 +724,8 @@ export function buildAtmosphere(
     ffMat.dispose();
     embGeo.dispose();
     embMat.dispose();
+    wmGeo.dispose();
+    wmMat.dispose();
   };
 
   return {

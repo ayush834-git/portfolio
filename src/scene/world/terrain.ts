@@ -10,12 +10,14 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   Texture,
+  Vector2,
   Vector3,
 } from 'three';
 import type { MoodState } from '../mood.ts';
 import { createPbrMaterial, ensureAoUv } from '../loaders/pbrMaterial.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { applyHeightFog } from './heightFog.ts';
+import type { WindField } from './windField.ts';
 
 /** Winding dirt trail center X as a function of Z (+Z approaches cabin porch stairs) */
 export function getTrailCenterX(z: number): number {
@@ -136,7 +138,7 @@ function createRidgeRing(
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
 
-    positions.push(x, -8, z);
+    positions.push(x, -18, z);
     heights.push(0);
     positions.push(x, peakY, z);
     heights.push(1);
@@ -192,11 +194,12 @@ function createRidgeRing(
       void main() {
         vec3 viewDir = normalize(vWorldPos - cameraPosition);
         float sunAlign = pow(max(dot(viewDir, normalize(uSunDir)), 0.0001), 7.0);
-        vec3 rim = uSunColor * sunAlign * 0.28 * uRimScale * vHeight;
-        float valleyMist = smoothstep(0.62, 0.0, vHeight) * uHazeStrength;
-        float crestBlend = smoothstep(0.55, 1.0, vHeight) * 0.32;
-        vec3 col = mix(uColor, uHorizonColor, crestBlend);
-        col = mix(col, uFogColor, valleyMist) + rim;
+        vec3 rim = uSunColor * sunAlign * 0.24 * uRimScale * vHeight;
+        // Soften valley mist smoothly across bottom AND far upper horizon crest (zero floating ridge strips in 07c!)
+        float valleyMist = smoothstep(0.68, 0.08, vHeight) * uHazeStrength;
+        float crestMist = smoothstep(0.72, 1.0, vHeight) * (0.28 + 0.14 * uHazeStrength);
+        vec3 col = mix(uColor, uHorizonColor, crestMist);
+        col = mix(col, uFogColor, clamp(valleyMist, 0.0, 0.92)) + rim;
         gl_FragColor = vec4(clamp(col, 0.0, 4.0), 1.0);
       }
     `,
@@ -212,7 +215,8 @@ function createRidgeRing(
 
 export function buildTerrain(
   _textures: ProceduralTextureLibrary,
-  maxAnisotropy = 8
+  maxAnisotropy = 8,
+  windField?: WindField
 ): TerrainRig {
   const group = new Group();
   group.name = 'terrain';
@@ -378,6 +382,8 @@ export function buildTerrain(
     uMoonDir: { value: Vector3 };
     uMoonColor: { value: Color };
     uMoonSheen: { value: number };
+    uWindTime: { value: number };
+    uWindDir: { value: Vector2 };
   } = {
     uTrailMap: { value: null },
     uTrailArm: { value: null },
@@ -386,6 +392,8 @@ export function buildTerrain(
     uMoonDir: { value: new Vector3(-0.36, 0.48, -0.8).normalize() },
     uMoonColor: { value: new Color('#9ec2ee') },
     uMoonSheen: { value: 1.0 },
+    uWindTime: windField ? windField.uniforms.uWindTime : { value: 0 },
+    uWindDir: windField ? windField.uniforms.uWindDir : { value: new Vector2(0.84, 0.54) },
   };
 
   floorPbr.material.onBeforeCompile = (shader) => {
@@ -396,6 +404,8 @@ export function buildTerrain(
     shader.uniforms.uMoonDir = trailUniforms.uMoonDir;
     shader.uniforms.uMoonColor = trailUniforms.uMoonColor;
     shader.uniforms.uMoonSheen = trailUniforms.uMoonSheen;
+    shader.uniforms.uWindTime = trailUniforms.uWindTime;
+    shader.uniforms.uWindDir = trailUniforms.uWindDir;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -410,7 +420,7 @@ export function buildTerrain(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D uTrailMap;\nuniform sampler2D uTrailArm;\nuniform float uTrailReady;\nuniform sampler2D uWetMask;\nuniform vec3 uMoonDir;\nuniform vec3 uMoonColor;\nuniform float uMoonSheen;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;\nvarying vec2 vWetUv;'
+        '#include <common>\nuniform sampler2D uTrailMap;\nuniform sampler2D uTrailArm;\nuniform float uTrailReady;\nuniform sampler2D uWetMask;\nuniform vec3 uMoonDir;\nuniform vec3 uMoonColor;\nuniform float uMoonSheen;\nuniform float uWindTime;\nuniform vec2 uWindDir;\nvarying float vTrailMask;\nvarying vec2 vTrailUv;\nvarying vec3 vWetWorldPos;\nvarying vec2 vWetUv;'
       )
       .replace(
         '#include <map_fragment>',
@@ -431,7 +441,9 @@ export function buildTerrain(
         vec3 mossyTurf = mix(vec3(0.032, 0.056, 0.022), vec3(0.064, 0.100, 0.038), turfPatch);
         float soilLuma = clamp(dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11)) * 4.2 + 0.58, 0.52, 1.38);
         diffuseColor.rgb = mix(diffuseColor.rgb, mossyTurf * soilLuma, meadowMask * 0.92);
-        diffuseColor.rgb *= mix(1.0, 0.48, puddleMask);
+        // Sébastien Lagarde non-linear porous wet albedo darkening (Water drop 3a/3b: boosts richness & saturation!)
+        vec3 lagardeWet = pow(max(diffuseColor.rgb, vec3(0.0001)), vec3(1.28)) * 0.52;
+        diffuseColor.rgb = mix(diffuseColor.rgb, lagardeWet, smoothstep(0.08, 0.75, puddleMask));
         `
       )
       .replace(
@@ -442,7 +454,11 @@ export function buildTerrain(
           float trailRough = texture2D(uTrailArm, vTrailUv).g;
           roughnessFactor = mix(roughnessFactor, trailRough, smoothstep(0.08, 0.78, vTrailMask));
         }
-        roughnessFactor = mix(clamp(roughnessFactor, 0.78, 0.94), 0.22, puddleMask);
+        // Sharp wet-core roughness collapse: dry 0.80..0.94 -> damp rim 0.34 -> puddle mirror 0.04
+        float coreWet = smoothstep(0.32, 0.78, puddleMask);
+        float dampRim = smoothstep(0.06, 0.42, puddleMask);
+        roughnessFactor = mix(clamp(roughnessFactor, 0.80, 0.94), 0.34, dampRim);
+        roughnessFactor = mix(roughnessFactor, 0.04, coreWet);
         `
       )
       .replace(
@@ -450,21 +466,36 @@ export function buildTerrain(
         /* glsl */ `
         if (puddleMask > 0.02 && uMoonSheen > 0.01) {
           vec3 Vw = normalize(cameraPosition - vWetWorldPos);
-          vec3 Nw = normalize(vec3((wetSample.g - 0.5) * 0.08, 1.0, (wetSample.b - 0.5) * 0.08));
+          // Subtle wind-driven micro-ripples strictly inside standing puddle cores (zero CubeCamera cost!)
+          float ripPhaseA = dot(vWetWorldPos.xz, uWindDir * 5.2) - uWindTime * 1.9;
+          float ripPhaseB = dot(vWetWorldPos.xz, vec2(-uWindDir.y, uWindDir.x) * 7.8) - uWindTime * 1.3;
+          vec2 rip = vec2(sin(ripPhaseA), cos(ripPhaseB)) * 0.018 * smoothstep(0.35, 0.85, puddleMask);
+          vec3 Nw = normalize(vec3((wetSample.g - 0.5) * 0.065 + rip.x, 1.0, (wetSample.b - 0.5) * 0.065 + rip.y));
+          // Schlick Fresnel for pure water (IOR 1.33 -> F0 = 0.02)
+          float NdotV = max(dot(Nw, Vw), 0.0);
+          float fres = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
           vec3 Lmoon = normalize(uMoonDir);
           vec3 Hmoon = normalize(Vw + Lmoon);
-          float fres = pow(clamp(1.0 - max(dot(Nw, Vw), 0.0), 0.0, 1.0), 3.6);
-          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 36.0) * 0.56;
-          float skyRefl = fres * 0.34;
-          float distFade = 1.0 - smoothstep(16.0, 30.0, length(cameraPosition - vWetWorldPos));
-          vec3 wetTint = uMoonColor * vec3(0.64, 0.80, 1.08);
-          outgoingLight += wetTint * (skyRefl + moonSpec) * puddleMask * uMoonSheen * distFade * 0.44;
+          float moonSpec = pow(max(dot(Nw, Hmoon), 0.0), 68.0) * 1.25;
+          float skyRefl = fres * 0.56;
+          float distFade = 1.0 - smoothstep(17.0, 32.0, length(cameraPosition - vWetWorldPos));
+          vec3 wetTint = uMoonColor * vec3(0.68, 0.82, 1.12);
+          outgoingLight += wetTint * (skyRefl + moonSpec) * puddleMask * uMoonSheen * distFade * 0.62;
+
+          // Warm stretched campfire & porch-lantern grazing glints across foreground wet puddles!
+          vec3 toFire = normalize(vec3(4.0, 0.85, 6.7) - vWetWorldPos);
+          float fireDist = length(vec2(4.0, 6.7) - vWetWorldPos.xz);
+          float fireGlint = pow(max(dot(Nw, normalize(Vw + toFire)), 0.0), 42.0) * exp(-fireDist * fireDist * 0.032);
+          vec3 toLant = normalize(vec3(-4.0, 2.2, 3.85) - vWetWorldPos);
+          float lantDist = length(vec2(-4.0, 3.85) - vWetWorldPos.xz);
+          float lantGlint = pow(max(dot(Nw, normalize(Vw + toLant)), 0.0), 38.0) * exp(-lantDist * lantDist * 0.038);
+          outgoingLight += vec3(1.0, 0.56, 0.22) * (fireGlint * 1.15 + lantGlint * 0.72) * puddleMask * fres * 1.8 * distFade;
         }
         #include <opaque_fragment>
         `
       );
   };
-  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v6';
+  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v7-lagarde';
   applyHeightFog(floorPbr.material, 8.2);
 
   const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {
@@ -496,7 +527,8 @@ export function buildTerrain(
   ];
 
   const updateMood = (mood: MoodState) => {
-    const rimScale = Math.max(0.04, 1.0 - mood.starOpacity * 0.94);
+    // Eliminate stray warm brown horizon rim line at night (seen in v52-07c-overlook upper-left!)
+    const rimScale = mood.starOpacity > 0.8 ? 0.0 : Math.max(0.02, 1.0 - mood.starOpacity * 0.96);
     for (const r of ridges) {
       const c = mood[r.key];
       r.material.uniforms.uColor!.value.setRGB(c.r, c.g, c.b);

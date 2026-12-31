@@ -46,6 +46,7 @@ import { buildInterior, type InteractablePayload, type InteriorInteractable } fr
 import type { PhonographPlaybackState } from './phonograph.ts';
 import { buildTerrain, getGroundHeight } from './world/terrain.ts';
 import { buildWatchtower } from './world/watchtower.ts';
+import { createWindField } from './world/windField.ts';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -161,21 +162,24 @@ export function createCabinExperience(
   scene.add(exteriorGroup, interiorGroup);
 
   onLoadProgress(22, 'BUILD · EXTERIOR CLEARING, BONFIRE & VAULTED STUDIO');
-  const terrain = buildTerrain(textures, maxAniso);
+  const windField = createWindField(256);
+
+  const terrain = buildTerrain(textures, maxAniso, windField);
   exteriorGroup.add(terrain.group);
 
-  const bonfire = buildBonfire(textures, maxAniso);
+  const bonfire = buildBonfire(textures, maxAniso, windField);
   exteriorGroup.add(bonfire.group);
 
   const cabin = buildCabin(
     textures,
     maxAniso,
     (rockGlbRoot) => bonfire.attachRingStonesFromGlb(rockGlbRoot),
-    config.owner
+    config.owner,
+    windField
   );
   exteriorGroup.add(cabin.group);
 
-  const forest = buildForest(textures, maxAniso);
+  const forest = buildForest(textures, maxAniso, windField);
   exteriorGroup.add(forest.group);
 
   const watchtower = buildWatchtower();
@@ -186,7 +190,8 @@ export function createCabinExperience(
     cabin.chimneyTopWorld,
     cabin.lanternWorld,
     cabin.frontWindowWorlds,
-    bonfire.worldPos
+    bonfire.worldPos,
+    windField
   );
   // Real sky dome + NASA Milky Way Night Sky stays visible behind BOTH exterior AND interior windows
   scene.add(atmosphere.skyGroup);
@@ -1195,6 +1200,7 @@ export function createCabinExperience(
       watchtower.setLightsActive(nearWatchtower);
       cabin.setLanternLightActive(!nearWatchtower);
       bonfire.setLightActive(!nearWatchtower);
+      windField.update(elapsed);
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, dt, currentFireIntensity);
@@ -1529,6 +1535,7 @@ export function createCabinExperience(
       watchtower.setLightsActive(nearWatchtower);
       cabin.setLanternLightActive(!nearWatchtower);
       bonfire.setLightActive(!nearWatchtower);
+      windField.update(elapsed);
       terrain.updateMood(currentMood);
       cabin.update(elapsed, currentMood, activeMoodId, 1.0);
       bonfire.update(elapsed, 0.016, currentFireIntensity);
@@ -1580,6 +1587,7 @@ export function createCabinExperience(
     watchtower.dispose();
     interior.dispose();
     atmosphere.dispose();
+    windField.dispose();
     textures.dispose();
     sceneRenderer.dispose();
   };

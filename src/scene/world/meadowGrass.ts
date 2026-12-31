@@ -13,6 +13,7 @@ import {
 import type { QualityTier } from '../qualityTier.ts';
 import { applyHeightFog } from './heightFog.ts';
 import { getGroundHeight } from './terrain.ts';
+import type { WindField } from './windField.ts';
 
 export interface MeadowGrassField {
   mesh: InstancedMesh;
@@ -213,7 +214,8 @@ function createCrossedGrassCardGeometry(): BufferGeometry {
 export function buildMeadowGrassField(
   groundY: number,
   maxAnisotropy: number,
-  initialTier: QualityTier = 'high'
+  initialTier: QualityTier = 'high',
+  windField?: WindField
 ): MeadowGrassField {
   const MAX_HIGH = 5000;
   const countForTier = (t: QualityTier): number =>
@@ -238,10 +240,34 @@ export function buildMeadowGrassField(
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = timeUniform;
+    if (windField) {
+      shader.uniforms.uWindNoise = windField.uniforms.uWindNoise;
+      shader.uniforms.uWindDir = windField.uniforms.uWindDir;
+      shader.uniforms.uGustStrength = windField.uniforms.uGustStrength;
+    }
+    const noiseDecl = windField
+      ? 'uniform sampler2D uWindNoise;\nuniform vec2 uWindDir;\nuniform float uGustStrength;\n'
+      : '';
+    const swayCode = windField
+      ? /* glsl */ `
+        vec2 wUv = wPosXZ * 0.036 - uWindDir * (uTime * 0.062);
+        vec3 windSample = texture2D(uWindNoise, wUv).rgb;
+        float gust = pow(windSample.r, 1.45) * 0.165 * uGustStrength;
+        vec2 curl = (windSample.gb - 0.5) * 0.065;
+        float flutter = sin(uTime * 3.6 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9 + vClumpSeed * 6.28) * 0.022;
+        transformed.xz += (uWindDir * (gust + flutter) + curl) * bend;
+        vWaveCrest = clamp(windSample.r * 1.15, 0.0, 1.0);
+        `
+      : /* glsl */ `
+        float wave = pow(sin(dot(wPosXZ, vec2(0.28, 0.16)) - uTime * 1.45) * 0.5 + 0.5, 1.8) * 0.14;
+        float flutter = sin(uTime * 3.8 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9 + vClumpSeed * 6.28) * 0.026;
+        transformed.xz += vec2(0.85, 0.52) * (wave + flutter) * bend;
+        vWaveCrest = wave / 0.14;
+        `;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aBladeHeight;\nuniform float uTime;\nvarying float vBladeH;\nvarying float vWaveCrest;\nvarying vec2 vFieldPos;\nvarying float vClumpSeed;'
+        `#include <common>\nattribute float aBladeHeight;\nuniform float uTime;\n${noiseDecl}varying float vBladeH;\nvarying float vWaveCrest;\nvarying vec2 vFieldPos;\nvarying float vClumpSeed;`
       )
       .replace(
         '#include <begin_vertex>',
@@ -254,10 +280,7 @@ export function buildMeadowGrassField(
         #endif
         vClumpSeed = fract(sin(dot(wPosXZ, vec2(12.9898, 78.233))) * 43758.5453);
         float bend = aBladeHeight * aBladeHeight;
-        float wave = pow(sin(dot(wPosXZ, vec2(0.28, 0.16)) - uTime * 1.45) * 0.5 + 0.5, 1.8) * 0.14;
-        float flutter = sin(uTime * 3.8 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9 + vClumpSeed * 6.28) * 0.026;
-        transformed.xz += vec2(0.85, 0.52) * (wave + flutter) * bend;
-        vWaveCrest = wave / 0.14;
+        ${swayCode}
         vFieldPos = wPosXZ + transformed.xz;
         `
       );
@@ -287,7 +310,7 @@ export function buildMeadowGrassField(
         `
       );
   };
-  mat.customProgramCacheKey = () => 'meadow-crossed-cards-v2';
+  mat.customProgramCacheKey = () => (windField ? 'meadow-crossed-cards-v3-wind' : 'meadow-crossed-cards-v2');
   applyHeightFog(mat, 9.0);
   mat.needsUpdate = true;
 

@@ -57,7 +57,10 @@ export function applyHeightFog(material: Material, fogHeight = 9.5): void {
             float hfDistFog = smoothstep(fogNear, fogFar, vFogDepth);
           #endif
           float hfHeightFog = 1.0 - smoothstep(0.0, uFogHeight, vHfWorldPos.y);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(hfDistFog * hfHeightFog, 0.0, 1.0));
+          // Blend baseline aerial-perspective distance fog (0.72) with denser low valley mist (1.0)
+          // so high distant hillsides & pine crowns never pop darkly above the valley fog band (07c fix!)
+          float hfCombined = clamp(hfDistFog * mix(0.72, 1.0, hfHeightFog), 0.0, 1.0);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, hfCombined);
         #endif
         `
       );
