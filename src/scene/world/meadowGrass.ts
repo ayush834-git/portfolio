@@ -250,13 +250,13 @@ export function buildMeadowGrassField(
       : '';
     const swayCode = windField
       ? /* glsl */ `
-        vec2 wUv = wPosXZ * 0.036 - uWindDir * (uTime * 0.062);
+        vec2 wUv = wPosXZ * 0.038 - uWindDir * (uTime * 0.075);
         vec3 windSample = texture2D(uWindNoise, wUv).rgb;
-        float gust = pow(windSample.r, 1.45) * 0.165 * uGustStrength;
-        vec2 curl = (windSample.gb - 0.5) * 0.065;
-        float flutter = sin(uTime * 3.6 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9 + vClumpSeed * 6.28) * 0.022;
+        float gust = pow(windSample.r, 1.25) * 0.23 * uGustStrength;
+        vec2 curl = (windSample.gb - 0.5) * 0.088;
+        float flutter = sin(uTime * 3.8 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9 + vClumpSeed * 6.28) * 0.028;
         transformed.xz += (uWindDir * (gust + flutter) + curl) * bend;
-        vWaveCrest = clamp(windSample.r * 1.15, 0.0, 1.0);
+        vWaveCrest = clamp(windSample.r * 1.18, 0.0, 1.0);
         `
       : /* glsl */ `
         float wave = pow(sin(dot(wPosXZ, vec2(0.28, 0.16)) - uTime * 1.45) * 0.5 + 0.5, 1.8) * 0.14;
@@ -297,20 +297,20 @@ export function buildMeadowGrassField(
         float tintVar = mix(0.82, 1.18, vClumpSeed);
         vec3 hueShift = mix(vec3(0.92, 1.0, 0.96), vec3(1.06, 0.98, 0.86), fract(vClumpSeed * 3.7));
         diffuseColor.rgb *= tintVar * hueShift;
-        // Soft soil-contact AO darkening at root -> lush moonlit forest-olive tips
-        diffuseColor.rgb *= mix(0.40, 1.10, smoothstep(0.0, 0.92, vBladeH));
-        // Gentle green-preserving rolling sheen on wave crests (no chalky grey blowout)
+        // Soft soil-contact AO darkening at root -> cool moonlit olive tips
+        diffuseColor.rgb *= mix(0.36, 1.06, smoothstep(0.0, 0.92, vBladeH));
+        // Subtle green-preserving rolling sheen + cool moon tip rim on wave crests
         float crest = vWaveCrest * vBladeH;
-        diffuseColor.rgb *= mix(1.0, 1.38, crest);
-        diffuseColor.rgb += vec3(0.004, 0.008, 0.005) * crest;
-        // Subtle warm campfire rim bounce near (4.0, 6.7)
+        diffuseColor.rgb *= mix(1.0, 1.32, crest);
+        diffuseColor.rgb += vec3(0.004, 0.010, 0.014) * crest * smoothstep(0.45, 1.0, vBladeH);
+        // Tight physical inverse-square campfire translucency glow pool close to stones (4.0, 6.7)
         float dFire = length(vFieldPos - vec2(4.0, 6.7));
-        float fireRim = exp(-dFire * dFire * 0.09) * vBladeH;
-        diffuseColor.rgb += vec3(0.18, 0.082, 0.018) * fireRim;
+        float fireRim = (1.0 / (1.0 + dFire * dFire * 0.44)) * smoothstep(5.5, 1.4, dFire) * vBladeH;
+        diffuseColor.rgb += vec3(0.36, 0.155, 0.032) * fireRim;
         `
       );
   };
-  mat.customProgramCacheKey = () => (windField ? 'meadow-crossed-cards-v3-wind' : 'meadow-crossed-cards-v2');
+  mat.customProgramCacheKey = () => (windField ? 'meadow-crossed-cards-v4-wind-sss' : 'meadow-crossed-cards-v2');
   applyHeightFog(mat, 9.0);
   mat.needsUpdate = true;
 

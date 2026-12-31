@@ -305,8 +305,8 @@ export function buildAtmosphere(
       uWindDir: windField ? windField.uniforms.uWindDir : { value: new Vector2(0.84, 0.54) },
       uGust: windField ? windField.uniforms.uGustStrength : { value: 1.0 },
       uOrigin: { value: chimneyTop.clone() },
-      uColor: { value: new Color('#5A6C82') },
-      uOpacity: { value: 0.36 },
+      uColor: { value: new Color('#3B4B5F') },
+      uOpacity: { value: 0.24 },
     },
     vertexShader: /* glsl */ `
       attribute float aOffset;
@@ -692,7 +692,7 @@ export function buildAtmosphere(
 
     // Pure GPU uniform updates (ZERO CPU particle loops!)
     smokeMat.uniforms.uTime!.value = time;
-    smokeMat.uniforms.uColor!.value.set('#5C7088').lerp(
+    smokeMat.uniforms.uColor!.value.set('#3A4A5E').lerp(
       new Color(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b),
       0.34
     );

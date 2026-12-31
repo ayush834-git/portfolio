@@ -1607,8 +1607,11 @@ export function buildCabin(
       extShellGlb.traverse((c) => {
         const mesh = c as Mesh;
         if (!mesh.isMesh) return;
-        // Hide detached/floating window shutters, loose shutter hinges & stray rope peg without modifying the cabin shell.
-        if (/shutter|rope_peg/i.test(mesh.name || '') || /shutter|rope_peg/i.test(mesh.parent?.name || '')) {
+        // Hide detached/floating window shutters, loose shutter hinges, stray rope peg & porch cobwebs without modifying the cabin shell.
+        if (
+          /shutter|rope_peg|cobweb/i.test(mesh.name || '') ||
+          /shutter|rope_peg|cobweb/i.test(mesh.parent?.name || '')
+        ) {
           mesh.visible = false;
           mesh.castShadow = false;
           mesh.receiveShadow = false;
@@ -1619,6 +1622,13 @@ export function buildCabin(
           if (!(raw instanceof MeshStandardMaterial) || seenMats.has(raw)) continue;
           seenMats.add(raw);
           const mn = raw.name || '';
+          if (mn.includes('cobweb') || mn.includes('patina')) {
+            // Hide stock cobweb/smear decals on porch logs & door (matches clean weathered ref_04s!)
+            mesh.visible = false;
+            mesh.castShadow = false;
+            mesh.receiveShadow = false;
+            continue;
+          }
           if (mn.includes('porch_door_timber')) {
             // Clean weathered_brown_planks PBR rotated 90° so grain/seams run VERTICALLY like real rustic doors!
             const doorMat = planksPbr.material.clone();
@@ -1637,12 +1647,12 @@ export function buildCabin(
             doorMat.map = rotateTex90(planksPbr.material.map);
             doorMat.normalMap = rotateTex90(planksPbr.material.normalMap);
             doorMat.roughnessMap = rotateTex90(planksPbr.material.roughnessMap);
-            doorMat.color.set('#6e4e34');
-            doorMat.roughness = 0.82;
+            doorMat.color.set('#4c3523');
+            doorMat.roughness = 0.84;
             doorMat.metalness = 0.02;
             doorMat.aoMap = null;
             doorMat.lightMap = null;
-            doorMat.envMapIntensity = 0.6;
+            doorMat.envMapIntensity = 0.42;
             doorMat.side = DoubleSide;
             doorMat.needsUpdate = true;
             extShellMaterials.push(doorMat);
@@ -1651,8 +1661,8 @@ export function buildCabin(
             continue;
           } else if (mn.includes('weathered_sheet_metal')) {
             // Dark forged-iron door strap & latch hardware catching subtle moonlight (never flat tan!)
-            raw.color.setHex(0x1f1b18);
-            raw.metalness = 0.82;
+            raw.color.setHex(0x191614);
+            raw.metalness = 0.84;
             raw.roughness = 0.42;
             raw.envMapIntensity = 0.9;
             raw.aoMap = null;
@@ -1662,8 +1672,46 @@ export function buildCabin(
           } else if (opaqueNames.has(mn)) {
             raw.aoMap = null;
             raw.lightMap = extLightMap;
-            raw.lightMapIntensity = 1.02;
+            raw.lightMapIntensity = 0.74;
+            // Cool weathered dark-cedar shift at night + eliminate screaming bright white concrete plinth strip!
+            raw.color.set('#7a828f');
+            raw.envMapIntensity = 0.42;
             if (raw.map) raw.map.anisotropy = Math.min(maxAnisotropy, 16);
+            if (mn === 'izba_opaque_wood_and_stone') {
+              raw.onBeforeCompile = (shader) => {
+                shader.vertexShader = shader.vertexShader
+                  .replace('#include <common>', '#include <common>\nvarying vec3 vCabWorld;')
+                  .replace(
+                    '#include <begin_vertex>',
+                    '#include <begin_vertex>\nvCabWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+                  );
+                shader.fragmentShader = shader.fragmentShader
+                  .replace('#include <common>', '#include <common>\nvarying vec3 vCabWorld;')
+                  .replace(
+                    '#include <map_fragment>',
+                    /* glsl */ `
+                    #include <map_fragment>
+                    // Ground foundation strip (y < 0.74m) in dark mossy river stone so zero bright white plinth shows!
+                    float plinthMask = 1.0 - smoothstep(0.46, 0.78, vCabWorld.y);
+                    float stoneMottle = sin(vCabWorld.x * 6.5 + vCabWorld.z * 5.2) * cos(vCabWorld.x * 13.0 - vCabWorld.y * 18.0) * 0.5 + 0.5;
+                    vec3 mossyBase = mix(vec3(0.055, 0.062, 0.058), vec3(0.095, 0.115, 0.088), stoneMottle);
+                    // Suppress bright plaster/whitewash strips along base & weather logs cooler outside the porch lantern!
+                    float brightLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+                    float whiteSuppress = smoothstep(0.32, 0.62, brightLuma) * plinthMask;
+                    diffuseColor.rgb = mix(diffuseColor.rgb, mossyBase, max(plinthMask * 0.78, whiteSuppress * 0.94));
+                    // Darken bright gable ornament & orange-yellow window trims into aged Pacific NW cedar (matches ref_00s!)
+                    float yellowTrim = smoothstep(0.08, 0.28, diffuseColor.r - diffuseColor.b) * smoothstep(0.10, 0.34, diffuseColor.g);
+                    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.48, 0.44, 0.42), yellowTrim * 0.68);
+                    // Subtle cool blue-slate night bias across non-porch upper logs so lantern & windows pop
+                    float upperWall = smoothstep(0.85, 2.2, vCabWorld.y);
+                    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.94, 1.08), upperWall * 0.28);
+                    // Subtle grass-line contact AO darkening right where cabin meets soil
+                    diffuseColor.rgb *= mix(0.48, 1.0, smoothstep(0.02, 0.65, vCabWorld.y));
+                    `
+                  );
+              };
+              raw.customProgramCacheKey = () => 'izba-night-moss-plinth-v2';
+            }
             raw.needsUpdate = true;
             extShellMaterials.push(raw);
           } else if (mn.includes('cutout')) {
@@ -1671,11 +1719,6 @@ export function buildCabin(
             raw.alphaToCoverage = true;
             raw.transparent = false;
             raw.depthWrite = true;
-            raw.side = DoubleSide;
-            raw.needsUpdate = true;
-          } else if (mn.includes('patina')) {
-            raw.transparent = true;
-            raw.depthWrite = false;
             raw.side = DoubleSide;
             raw.needsUpdate = true;
           }
@@ -1699,111 +1742,112 @@ export function buildCabin(
         w.glassMesh.visible = false;
       }
 
-      // ── 3-Layer Realistic Recessed Cabin Windows (Interior Vignette + Curtains, 3D Mullions, Reflective Glass) ──
+      // ── 3-Layer Realistic Recessed Cabin Windows: 3-Panel UNIQUE Interior Vignette Atlas (zero repeating hotspots!) ──
       const heroWinCanvas = document.createElement('canvas');
-      heroWinCanvas.width = 512;
-      heroWinCanvas.height = 640;
+      const panelW = 384;
+      const panelH = 480;
+      heroWinCanvas.width = panelW * 3;
+      heroWinCanvas.height = panelH;
       const hwCtx = heroWinCanvas.getContext('2d')!;
 
-      // Base shadowed timber-room backdrop (dark upper ceiling, deep warm sides — never flat orange!)
-      const hwBg = hwCtx.createLinearGradient(0, 0, 0, 640);
-      hwBg.addColorStop(0.0, '#1e0e06');
-      hwBg.addColorStop(0.24, '#3d1b0a');
-      hwBg.addColorStop(0.58, '#8a4417');
-      hwBg.addColorStop(0.84, '#b86222');
-      hwBg.addColorStop(1.0, '#3a1809');
-      hwCtx.fillStyle = hwBg;
-      hwCtx.fillRect(0, 0, 512, 640);
-
-      // Subtle dark interior ceiling beams / back-wall plank bands
-      for (let py = 28; py < 640; py += 56) {
-        hwCtx.fillStyle = 'rgba(20, 9, 4, 0.2)';
-        hwCtx.fillRect(0, py, 512, 5);
-      }
-      // Subtle softened bookshelf / distant interior furniture silhouette depth behind lamp glow
-      hwCtx.save();
-      hwCtx.filter = 'blur(8px)';
-      hwCtx.fillStyle = 'rgba(28, 12, 5, 0.40)';
-      hwCtx.fillRect(68, 162, 114, 294);
-      hwCtx.fillStyle = 'rgba(42, 18, 8, 0.32)';
-      hwCtx.fillRect(336, 218, 99, 224);
-      hwCtx.restore();
-
-      // Soft warm 2400K golden-amber hearth/lamp glow brightest near lower-center
-      const lampCore = hwCtx.createRadialGradient(246, 425, 18, 250, 395, 250);
-      lampCore.addColorStop(0.0, 'rgba(255, 232, 182, 0.96)');
-      lampCore.addColorStop(0.22, 'rgba(255, 186, 102, 0.86)');
-      lampCore.addColorStop(0.5, 'rgba(206, 112, 38, 0.52)');
-      lampCore.addColorStop(0.78, 'rgba(84, 34, 12, 0.22)');
-      lampCore.addColorStop(1.0, 'rgba(22, 9, 4, 0.0)');
-      hwCtx.fillStyle = lampCore;
-      hwCtx.fillRect(0, 0, 512, 640);
-
-      // Soft upper ceiling bounce glow (much dimmer than lower-center core for true vertical falloff)
-      const ceilBounce = hwCtx.createRadialGradient(256, 145, 20, 256, 145, 210);
-      ceilBounce.addColorStop(0.0, 'rgba(235, 148, 68, 0.24)');
-      ceilBounce.addColorStop(1.0, 'rgba(24, 10, 4, 0.0)');
-      hwCtx.fillStyle = ceilBounce;
-      hwCtx.fillRect(0, 0, 512, 640);
-
-      // Pleated sheer/linen curtain silhouettes hugging left & right edges with backlit inner rim
-      const drawPleatedCurtain = (isLeft: boolean) => {
-        const cw = 132;
+      const paintWindowPanel = (idx: number, variant: { lampX: number; lampY: number; warm: number; shelfLeft: boolean; curtainLeftW: number; curtainRightW: number }) => {
+        const ox = idx * panelW;
         hwCtx.save();
         hwCtx.beginPath();
-        if (isLeft) {
-          hwCtx.moveTo(0, 0);
-          hwCtx.lineTo(cw, 0);
-          hwCtx.bezierCurveTo(cw - 14, 180, cw - 36, 320, cw - 20, 460);
-          hwCtx.bezierCurveTo(cw - 8, 540, cw + 4, 600, cw + 8, 640);
-          hwCtx.lineTo(0, 640);
-        } else {
-          hwCtx.moveTo(512, 0);
-          hwCtx.lineTo(512 - cw, 0);
-          hwCtx.bezierCurveTo(512 - cw + 14, 180, 512 - cw + 36, 320, 512 - cw + 20, 460);
-          hwCtx.bezierCurveTo(512 - cw + 8, 540, 512 - cw - 4, 600, 512 - cw - 8, 640);
-          hwCtx.lineTo(512, 640);
-        }
-        hwCtx.closePath();
+        hwCtx.rect(ox, 0, panelW, panelH);
         hwCtx.clip();
 
-        for (let i = 0; i < cw + 12; i++) {
-          const px = isLeft ? i : 511 - i;
-          const u = i / cw;
-          const pleat = 0.5 + 0.5 * Math.sin(u * Math.PI * 5.2 + (isLeft ? 0.2 : 1.1));
-          const edgeGlow = Math.pow(Math.max(0, u), 2.4);
-          const alpha = 0.88 - pleat * 0.22 - edgeGlow * 0.34;
-          const r = Math.round(44 + edgeGlow * 126 + pleat * 28);
-          const g = Math.round(23 + edgeGlow * 68 + pleat * 15);
-          const b = Math.round(13 + edgeGlow * 28 + pleat * 8);
-          hwCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0.28, Math.min(0.92, alpha)).toFixed(3)})`;
-          hwCtx.fillRect(px, 0, 1, 640);
+        // Deep shadowed upper room ceiling -> warm lower interior timber (matches ref_00s!)
+        const bg = hwCtx.createLinearGradient(ox, 0, ox, panelH);
+        bg.addColorStop(0.0, '#120905');
+        bg.addColorStop(0.32, '#241108');
+        bg.addColorStop(0.68, idx === 1 ? '#5e2e11' : idx === 2 ? '#6e3614' : '#4a240e');
+        bg.addColorStop(0.92, idx === 1 ? '#8a4417' : idx === 2 ? '#9a4d1b' : '#6c3413');
+        bg.addColorStop(1.0, '#2a1207');
+        hwCtx.fillStyle = bg;
+        hwCtx.fillRect(ox, 0, panelW, panelH);
+
+        // Soft interior log beams & bookshelf / table silhouette (unique per window!)
+        for (let py = 24; py < panelH; py += 44) {
+          hwCtx.fillStyle = 'rgba(10, 5, 3, 0.28)';
+          hwCtx.fillRect(ox, py, panelW, 4);
+        }
+        hwCtx.save();
+        hwCtx.filter = 'blur(7px)';
+        hwCtx.fillStyle = 'rgba(18, 9, 4, 0.52)';
+        if (variant.shelfLeft) {
+          hwCtx.fillRect(ox + 34, 130, 86, 260);
+        } else {
+          hwCtx.fillRect(ox + panelW - 122, 148, 86, 240);
+        }
+        if (idx === 1) {
+          // Subtle diagonal framed painting / hanging lamp cord silhouette in center room
+          hwCtx.fillRect(ox + 128, 135, 118, 92);
         }
         hwCtx.restore();
 
-        // Warm backlit curtain edge highlight
-        const rimGrad = hwCtx.createLinearGradient(
-          isLeft ? cw - 28 : 512 - cw + 28,
-          0,
-          isLeft ? cw + 6 : 512 - cw - 6,
-          0
-        );
-        rimGrad.addColorStop(0, 'rgba(255, 198, 122, 0.0)');
-        rimGrad.addColorStop(0.55, 'rgba(255, 198, 122, 0.28)');
-        rimGrad.addColorStop(1, 'rgba(255, 198, 122, 0.0)');
-        hwCtx.fillStyle = rimGrad;
-        hwCtx.fillRect(isLeft ? cw - 28 : 512 - cw - 6, 0, 34, 640);
-      };
-      drawPleatedCurtain(true);
-      drawPleatedCurtain(false);
+        // Asymmetric soft 2300K practical pool (never identical bright center bullseye!)
+        const lx = ox + variant.lampX * panelW;
+        const ly = variant.lampY * panelH;
+        const core = hwCtx.createRadialGradient(lx, ly, 12, lx, ly - 16, 178);
+        core.addColorStop(0.0, `rgba(255, 224, 164, ${(0.88 * variant.warm).toFixed(2)})`);
+        core.addColorStop(0.24, `rgba(248, 170, 84, ${(0.72 * variant.warm).toFixed(2)})`);
+        core.addColorStop(0.55, `rgba(176, 86, 26, ${(0.38 * variant.warm).toFixed(2)})`);
+        core.addColorStop(1.0, 'rgba(18, 8, 4, 0.0)');
+        hwCtx.fillStyle = core;
+        hwCtx.fillRect(ox, 0, panelW, panelH);
 
-      // Deep recessed perimeter frame AO vignette
-      const hwVig = hwCtx.createRadialGradient(256, 365, 95, 256, 320, 380);
-      hwVig.addColorStop(0.0, 'rgba(255, 240, 208, 0.06)');
-      hwVig.addColorStop(0.7, 'rgba(26, 12, 5, 0.24)');
-      hwVig.addColorStop(1.0, 'rgba(12, 6, 3, 0.72)');
-      hwCtx.fillStyle = hwVig;
-      hwCtx.fillRect(0, 0, 512, 640);
+        // Pleated linen curtains hugging edges with varied tie-back widths per window
+        const drawCurtain = (isLeft: boolean, cw: number) => {
+          hwCtx.save();
+          hwCtx.beginPath();
+          if (isLeft) {
+            hwCtx.moveTo(ox, 0);
+            hwCtx.lineTo(ox + cw, 0);
+            hwCtx.bezierCurveTo(ox + cw - 10, 140, ox + cw - 28, 260, ox + cw - 14, 360);
+            hwCtx.bezierCurveTo(ox + cw - 4, 420, ox + cw + 4, 455, ox + cw + 6, panelH);
+            hwCtx.lineTo(ox, panelH);
+          } else {
+            hwCtx.moveTo(ox + panelW, 0);
+            hwCtx.lineTo(ox + panelW - cw, 0);
+            hwCtx.bezierCurveTo(ox + panelW - cw + 10, 140, ox + panelW - cw + 28, 260, ox + panelW - cw + 14, 360);
+            hwCtx.bezierCurveTo(ox + panelW - cw + 4, 420, ox + panelW - cw - 4, 455, ox + panelW - cw - 6, panelH);
+            hwCtx.lineTo(ox + panelW, panelH);
+          }
+          hwCtx.closePath();
+          hwCtx.clip();
+          for (let i = 0; i < cw + 8; i++) {
+            const px = isLeft ? ox + i : ox + panelW - 1 - i;
+            const u = i / cw;
+            const pleat = 0.5 + 0.5 * Math.sin(u * Math.PI * 5.0 + (isLeft ? idx * 0.7 : 1.3));
+            const edgeGlow = Math.pow(Math.max(0, u), 2.6);
+            const alpha = 0.90 - pleat * 0.20 - edgeGlow * 0.36;
+            const r = Math.round(30 + edgeGlow * 110 * variant.warm + pleat * 20);
+            const g = Math.round(16 + edgeGlow * 58 * variant.warm + pleat * 11);
+            const b = Math.round(10 + edgeGlow * 22 * variant.warm + pleat * 6);
+            hwCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0.32, Math.min(0.94, alpha)).toFixed(3)})`;
+            hwCtx.fillRect(px, 0, 1, panelH);
+          }
+          hwCtx.restore();
+        };
+        drawCurtain(true, variant.curtainLeftW);
+        drawCurtain(false, variant.curtainRightW);
+
+        // Deep perimeter recessed sash AO vignette (top dark, lower sill catching warm spill)
+        const vig = hwCtx.createRadialGradient(ox + panelW * 0.5, panelH * 0.62, 65, ox + panelW * 0.5, panelH * 0.5, 290);
+        vig.addColorStop(0.0, 'rgba(255, 232, 190, 0.04)');
+        vig.addColorStop(0.65, 'rgba(18, 8, 4, 0.34)');
+        vig.addColorStop(1.0, 'rgba(8, 4, 2, 0.84)');
+        hwCtx.fillStyle = vig;
+        hwCtx.fillRect(ox, 0, panelW, panelH);
+
+        hwCtx.restore();
+      };
+
+      // Panel 0: dim amber study corner (lamp left-low), Panel 1: warm hearth glow, Panel 2: cozy reading lamp right
+      paintWindowPanel(0, { lampX: 0.34, lampY: 0.72, warm: 0.82, shelfLeft: false, curtainLeftW: 86, curtainRightW: 112 });
+      paintWindowPanel(1, { lampX: 0.54, lampY: 0.78, warm: 0.96, shelfLeft: true, curtainLeftW: 108, curtainRightW: 94 });
+      paintWindowPanel(2, { lampX: 0.68, lampY: 0.68, warm: 0.90, shelfLeft: true, curtainLeftW: 98, curtainRightW: 78 });
 
       const heroGlowTex = new CanvasTexture(heroWinCanvas);
       heroGlowTex.colorSpace = SRGBColorSpace;
@@ -1812,25 +1856,25 @@ export function buildCabin(
 
       const glowMatHero = new MeshBasicMaterial({
         map: heroGlowTex,
-        color: new Color(1.0, 0.94, 0.84),
+        color: new Color(0.95, 0.88, 0.78),
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.92,
       });
       extGlowMats.push(glowMatHero);
 
       const mullionMatHero = new MeshStandardMaterial({
-        color: '#2c1b10',
-        roughness: 0.72,
+        color: '#1e130c',
+        roughness: 0.76,
         metalness: 0.04,
       });
       const outerGlassMatHero = new MeshStandardMaterial({
-        color: '#9dbfe8',
-        roughness: 0.12,
-        metalness: 0.15,
-        opacity: 0.16,
+        color: '#8ab2de',
+        roughness: 0.09,
+        metalness: 0.18,
+        opacity: 0.24,
         transparent: true,
         depthWrite: false,
-        envMapIntensity: 1.45,
+        envMapIntensity: 1.65,
       });
       heroWindowMats.push(mullionMatHero, outerGlassMatHero);
       applyHeightFog(mullionMatHero, 9.5);
@@ -1849,12 +1893,18 @@ export function buildCabin(
         cz: number,
         w: number,
         h: number,
-        rotY: number
+        rotY: number,
+        panelIdx = 0
       ) => {
         winXform.makeRotationY(rotY).setPosition(cx, cy, cz);
 
-        // Layer 1: Recessed cozy curtained interior plane
+        // Layer 1: Recessed unique curtained interior plane (UV mapped to panel 0, 1, or 2 in the 3-panel atlas)
         const innerGeo = new PlaneGeometry(w, h);
+        const uvAttr = innerGeo.attributes.uv!;
+        for (let i = 0; i < uvAttr.count; i++) {
+          const u = uvAttr.getX(i);
+          uvAttr.setX(i, (panelIdx + u) / 3);
+        }
         innerGeo.applyMatrix4(winXform);
         innerGeos.push(innerGeo);
 
@@ -1884,14 +1934,14 @@ export function buildCabin(
         glassGeo.applyMatrix4(winXform);
         glassGeos.push(glassGeo);
       };
-      // Exact recessed Izba window frame openings (1-2cm inside timber sills/frames)
-      addHeroWindowGlow(-1.326, 1.749, 3.195, 0.78, 0.96, 0);
-      addHeroWindowGlow(0.90, 1.749, 3.195, 0.78, 0.96, 0);
-      addHeroWindowGlow(3.126, 1.749, 3.195, 0.78, 0.96, 0);
-      addHeroWindowGlow(0.90, 4.053, 3.19, 0.56, 0.68, 0);
-      addHeroWindowGlow(4.79, 1.791, -0.308, 0.64, 0.78, Math.PI / 2);
-      addHeroWindowGlow(0.90, 1.769, -3.19, 0.60, 0.74, Math.PI);
-      addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2);
+      // Exact recessed Izba window frame openings with distinct panel vignettes per window
+      addHeroWindowGlow(-1.326, 1.749, 3.195, 0.78, 0.96, 0, 0);
+      addHeroWindowGlow(0.90, 1.749, 3.195, 0.78, 0.96, 0, 1);
+      addHeroWindowGlow(3.126, 1.749, 3.195, 0.78, 0.96, 0, 2);
+      addHeroWindowGlow(0.90, 4.053, 3.19, 0.56, 0.68, 0, 0);
+      addHeroWindowGlow(4.79, 1.791, -0.308, 0.64, 0.78, Math.PI / 2, 2);
+      addHeroWindowGlow(0.90, 1.769, -3.19, 0.60, 0.74, Math.PI, 1);
+      addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2, 0);
 
       // Merge 56 per-piece window meshes into 3 draw calls total (glow, mullions, outer glass).
       const mergedInner = mergeGeometries(innerGeos, false);
@@ -1954,7 +2004,7 @@ export function buildCabin(
       // Texture vestibule floor with dark oak planks + subtle woven rug runner edge & deeper warm glow (matches ref_04s!)
       const vestFloorMat = new MeshBasicMaterial({
         map: planksPbr.material.map,
-        color: new Color('#633e24'),
+        color: new Color('#3a2515'),
         side: DoubleSide,
       });
       const vestRugCanvas = document.createElement('canvas');
@@ -2496,7 +2546,7 @@ export function buildCabin(
   const pushInWindowWorld = new Vector3(-1.326, groundY + 1.749, 3.30);
 
   const WINDOW_PRESETS: Record<MoodPresetId, { tint: Color; intensity: number; reflect: number; extLm: number }> = {
-    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.22, extLm: 1.02 },
+    night: { tint: new Color('#ffaa55'), intensity: 1.0, reflect: 0.28, extLm: 0.74 },
     dusk: { tint: new Color('#ff9e58'), intensity: 0.78, reflect: 0.45, extLm: 0.65 },
     dawn: { tint: new Color('#d9c5a8'), intensity: 0.56, reflect: 0.65, extLm: 0.3 },
   };

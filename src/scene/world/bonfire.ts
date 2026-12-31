@@ -215,7 +215,7 @@ export function buildBonfire(
     void _rockGlbRoot;
   };
 
-  // 5. Flat crossed star-pattern firewood logs (charred dark bark silhouettes — never bright orange!)
+  // 5. Flat crossed star-pattern firewood logs (deep charred charcoal core + wet dark bark ends — matches ref_26s!)
   const logGeo = new CylinderGeometry(0.068, 0.078, 0.92, 8, 4);
   logGeo.rotateZ(Math.PI / 2);
   ensureAoUv(logGeo);
@@ -223,10 +223,10 @@ export function buildBonfire(
   const logColors = new Float32Array(lp.count * 3);
   for (let i = 0; i < lp.count; i++) {
     const x = Math.abs(lp.getX(i)); // 0 = charred center inside fire, 0.46 = outer bark end
-    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.14) / 0.24));
-    const r = 0.24 * (1 - charMask) + 0.035 * charMask;
-    const g = 0.18 * (1 - charMask) + 0.025 * charMask;
-    const b = 0.13 * (1 - charMask) + 0.02 * charMask;
+    const charMask = Math.max(0, Math.min(1, 1 - (x - 0.16) / 0.26));
+    const r = 0.11 * (1 - charMask) + 0.02 * charMask;
+    const g = 0.08 * (1 - charMask) + 0.015 * charMask;
+    const b = 0.06 * (1 - charMask) + 0.014 * charMask;
     logColors[i * 3] = r;
     logColors[i * 3 + 1] = g;
     logColors[i * 3 + 2] = b;
@@ -424,14 +424,14 @@ export function buildBonfire(
           alphaNoise = texture2D(uNoiseMap, vUv).a * radial;
         }
 
-        float env = smoothstep(0.0, 0.16, vLife) * smoothstep(1.0, 0.24, vLife);
-        float alpha = alphaNoise * env * 0.38 * uIntensity;
+        float env = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.26, vLife);
+        float alpha = alphaNoise * env * 0.26 * uIntensity;
         if (alpha < 0.004) discard;
 
-        // Dual-lit smoke: warm amber fire-belly underneath -> cool Purkinje moonlit slate mist above!
-        vec3 warmBelly = vec3(0.54, 0.26, 0.10) * (0.75 + 0.45 * densityShade);
-        vec3 coolPlume = vec3(0.16, 0.23, 0.34) * (0.78 + 0.42 * densityShade);
-        vec3 col = mix(warmBelly, coolPlume, smoothstep(0.06, 0.48, vLife));
+        // Dark charcoal campfire smoke (warm amber under-belly fading to translucent cool slate — pines stay visible!)
+        vec3 warmBelly = vec3(0.42, 0.18, 0.06) * (0.72 + 0.42 * densityShade);
+        vec3 coolPlume = vec3(0.068, 0.090, 0.122) * (0.75 + 0.38 * densityShade);
+        vec3 col = mix(warmBelly, coolPlume, smoothstep(0.05, 0.42, vLife));
         gl_FragColor = vec4(col, alpha);
       }
     `,

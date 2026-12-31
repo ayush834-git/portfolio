@@ -65,8 +65,13 @@ export class ChaptersOverlay {
       .join('');
 
     root.innerHTML = `
-      <!-- 01. Approach (Full-Bleed Moonlit Clearing — minimal whisper-quiet bottom prompt) -->
+      <!-- 01. Approach (Full-Bleed Moonlit Clearing — unboxed editorial hero lockup + whisper-quiet bottom prompt) -->
       <section class="chapter-panel chapter-panel--approach" data-chapter="approach" aria-label="Introduction">
+        <div class="hero-editorial-lockup">
+          <span class="hero-kicker mono-label">Creative Developer · 3D Web</span>
+          <h1 class="hero-wordmark">${escapeHtml(config.owner.name)}</h1>
+          <p class="hero-subline">Real-time worlds, shaders &amp; software from ${escapeHtml(config.owner.location)}</p>
+        </div>
         <div class="hero-minimal-bar">
           <button type="button" class="hero-minimal-cue" id="hero-scroll-cue">
             <span class="scroll-cue-line" aria-hidden="true"></span>

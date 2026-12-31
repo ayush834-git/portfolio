@@ -81,8 +81,8 @@ export function buildNightSky(): NightSkyRig {
   group.name = 'realistic-night-sky';
   const rng = createRng(20261225);
 
-  // Moon positioned cleanly above the NW valley pines (visible over clearing & directly framed from watchtower deck in 07d!)
-  const moonDir = new Vector3(-0.62, 0.56, -0.55).normalize();
+  // Moon framed cleanly between the upper clearing pines in 01 Approach AND soaring above the valley in 07d
+  const moonDir = new Vector3(-0.08, 0.34, -0.935).normalize();
   const loader = new TextureLoader();
 
   const milkyWayReady = new Promise<ShaderMaterial['uniforms']['uMilkyWayMap']['value']>((resolve) => {

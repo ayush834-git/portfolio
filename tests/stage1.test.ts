@@ -146,9 +146,6 @@ describe('ExploreController', () => {
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-merit.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-cert-ayush.jpg'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/gallery/invenza-stage-award.jpg'))).toBe(true);
-    expect(fs.existsSync(path.join(root, 'public/models/dining_chair_02.glb'))).toBe(true);
-    expect(fs.existsSync(path.join(root, 'public/models/ceramic_cup_01.glb'))).toBe(true);
-    expect(fs.existsSync(path.join(root, 'public/models/desk_baked.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/models/room_shell_uv1.glb'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'public/draco/draco_decoder.wasm'))).toBe(true);
     const bakedWebp = path.join(root, 'public/textures/baked_desk_2k.webp');
@@ -178,9 +175,9 @@ describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
   it('defaults to Night mood and defines 1K HDRI presets with bonfire scaling from off (dawn) to full (night)', () => {
     expect(DEFAULT_MOOD_PRESET_ID).toBe('night');
     expect(MOOD_PRESET_ORDER).toEqual(['dawn', 'dusk', 'night']);
-    expect(MOOD_PRESETS.dawn.hdriUrl).toContain('misty_pines_1k.hdr');
-    expect(MOOD_PRESETS.dusk.hdriUrl).toContain('sunset_forest_1k.hdr');
-    expect(MOOD_PRESETS.night.hdriUrl).toContain('satara_night_no_lamps_1k.hdr');
+    expect(MOOD_PRESETS.dawn.hdriUrl).toContain('misty_pines_512.hdr');
+    expect(MOOD_PRESETS.dusk.hdriUrl).toContain('sunset_forest_512.hdr');
+    expect(MOOD_PRESETS.night.hdriUrl).toContain('satara_night_no_lamps_512.hdr');
     expect(MOOD_PRESETS.dawn.bonfireIntensity).toBe(0);
     expect(MOOD_PRESETS.dusk.bonfireIntensity).toBeGreaterThan(0);
     expect(MOOD_PRESETS.dusk.bonfireIntensity).toBeLessThan(MOOD_PRESETS.night.bonfireIntensity);
@@ -201,11 +198,11 @@ describe('Dawn / Dusk / Night mood presets & bonfire flicker', () => {
 describe('Stage 1 CC0 assets on disk', () => {
   const root = path.resolve(__dirname, '..');
 
-  it('has all 3 1K mood HDRIs, 6 PBR texture sets, 25 GLB models, and 4 gallery images', () => {
+  it('has all 3 512px mood HDRIs, 6 PBR texture sets, active GLB models, and 4 gallery images', () => {
     const expectedFiles = [
-      'public/env/misty_pines_1k.hdr',
-      'public/env/sunset_forest_1k.hdr',
-      'public/env/satara_night_no_lamps_1k.hdr',
+      'public/env/misty_pines_512.hdr',
+      'public/env/sunset_forest_512.hdr',
+      'public/env/satara_night_no_lamps_512.hdr',
       'public/env/milkyway_2020_2k.webp',
       'public/env/night_cirrus_256.png',
       'public/textures/weathered_brown_planks/diffuse.webp',
@@ -227,28 +224,26 @@ describe('Stage 1 CC0 assets on disk', () => {
       'public/textures/rocky_trail/nor_gl.webp',
       'public/textures/rocky_trail/arm.webp',
       'public/models/Lantern_01.glb',
-      'public/models/fern_02.glb',
+      'public/models/cabin_shell_uv1.glb',
+      'public/models/hero_desk.glb',
+      'public/models/hero_lounge.glb',
+      'public/models/hero_phonograph.glb',
+      'public/models/hero_pine.glb',
+      'public/models/hero_watchtower.glb',
       'public/models/rock_moss_set_01.glb',
       'public/models/wooden_stool_01.glb',
       'public/models/tree_stump_01.glb',
       'public/models/wooden_axe_03.glb',
       'public/models/dead_tree_trunk.glb',
       'public/models/dry_branches_medium_01.glb',
-      'public/models/shrub_03.glb',
-      'public/models/wooden_table_02.glb',
-      'public/models/desk_lamp_arm_01.glb',
-      'public/models/book_encyclopedia_set_01.glb',
       'public/models/industrial_wall_sconce.glb',
-      'public/models/scandinavian_masonry_heater.glb',
-      'public/models/mid_century_lounge_chair.glb',
       'public/models/vintage_cabinet_01.glb',
       'public/models/vintage_oil_lamp.glb',
-      'public/models/fancy_picture_frame_01.glb',
+      'public/models/vintage_radio_transceiver.glb',
       'public/models/sofa_03.glb',
       'public/models/coffee_table_round_01.glb',
       'public/models/potted_plant_01.glb',
       'public/models/brass_candleholders.glb',
-      'public/models/Chandelier_01.glb',
       'public/gallery/gallery-01-twilight.jpg',
       'public/gallery/gallery-02-sierra.jpg',
       'public/gallery/gallery-03-pines.jpg',

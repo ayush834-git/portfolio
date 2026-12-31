@@ -203,7 +203,7 @@ export class Hud {
     }
 
     if (moodDock) {
-      moodDock.classList.add('liquid-glass-pill');
+      moodDock.classList.add('hud-scene-popover-wrap');
       const moodHtml = MOOD_PRESET_ORDER.map((id) => {
         const p = MOOD_PRESETS[id];
         const isDefault = id === DEFAULT_MOOD_PRESET_ID;
@@ -227,10 +227,32 @@ export class Hud {
         .join('');
 
       moodDock.innerHTML = `
-        <div class="dock-group dock-mood-group">${moodHtml}</div>
-        <span class="dock-divider" aria-hidden="true"></span>
-        <div class="dock-group dock-quality-group" role="group" aria-label="Render quality">${qualHtml}</div>
+        <div class="scene-popover-panel liquid-glass-pill" id="scene-popover-panel" hidden>
+          <div class="dock-group dock-mood-group">${moodHtml}</div>
+          <span class="dock-divider" aria-hidden="true"></span>
+          <div class="dock-group dock-quality-group" role="group" aria-label="Render quality">${qualHtml}</div>
+        </div>
+        <button type="button" class="scene-popover-trigger liquid-glass-pill" id="scene-popover-toggle" aria-expanded="false" aria-controls="scene-popover-panel">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Scene</span>
+        </button>
       `;
+
+      const sceneToggle = moodDock.querySelector<HTMLButtonElement>('#scene-popover-toggle');
+      const scenePanel = moodDock.querySelector<HTMLElement>('#scene-popover-panel');
+      sceneToggle?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!scenePanel) return;
+        const open = scenePanel.hidden;
+        scenePanel.hidden = !open;
+        sceneToggle.setAttribute('aria-expanded', String(open));
+      });
+      document.addEventListener('click', (e) => {
+        if (scenePanel && !scenePanel.hidden && !moodDock.contains(e.target as Node)) {
+          scenePanel.hidden = true;
+          sceneToggle?.setAttribute('aria-expanded', 'false');
+        }
+      });
 
       this.registerMoodButtons(moodDock);
       this.registerQualityButtons(moodDock);

@@ -727,12 +727,12 @@ export function buildForest(
     slabGeo.computeVertexNormals();
     ensureAoUv(slabGeo);
   }
-  // Wet slate stepping stones (Lagarde wet-stone physics: glistening top face, matte vertical rims, rich dark slate)
+  // Wet slate stepping stones (Lagarde wet-stone physics: patchy fractured slate wet sheen + matte vertical rims)
   const wetStoneMat = new MeshStandardMaterial({
-    color: '#232b36',
-    roughness: 0.34,
-    metalness: 0.04,
-    envMapIntensity: 0.95,
+    color: '#202731',
+    roughness: 0.36,
+    metalness: 0.05,
+    envMapIntensity: 1.05,
   });
   wetStoneMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -747,24 +747,30 @@ export function buildForest(
         '#include <map_fragment>',
         /* glsl */ `
         #include <map_fragment>
-        float topMask = smoothstep(0.35, 0.85, vStoneNormal.y);
-        float micro = sin(vStoneWorld.x * 7.2 + vStoneWorld.z * 5.9) * 0.5 + 0.5;
-        // Lagarde non-linear porous darkening across damp top pools
-        vec3 wetTop = pow(max(diffuseColor.rgb, vec3(0.0001)), vec3(1.22)) * mix(0.62, 0.44, micro);
+        float topMask = smoothstep(0.32, 0.85, vStoneNormal.y);
+        float broad = sin(vStoneWorld.x * 5.8 + vStoneWorld.z * 4.9) * cos(vStoneWorld.x * 3.1 - vStoneWorld.z * 6.4) * 0.5 + 0.5;
+        float grain = sin(vStoneWorld.x * 29.0 + vStoneWorld.z * 23.0) * sin(vStoneWorld.z * 37.0 - vStoneWorld.x * 19.0) * 0.5 + 0.5;
+        float patchWet = smoothstep(0.28, 0.78, broad * 0.72 + grain * 0.28);
+        // Lagarde non-linear porous darkening across patchy standing-water pockets on slate tops
+        vec3 wetTop = pow(max(diffuseColor.rgb, vec3(0.0001)), vec3(1.24)) * mix(0.76, 0.40, patchWet);
         diffuseColor.rgb = mix(diffuseColor.rgb, wetTop, topMask);
+        // Subtle blue-silver moonlight glint sparkle on wet fractured ridges facing the sky
+        diffuseColor.rgb += vec3(0.055, 0.075, 0.105) * patchWet * smoothstep(0.55, 0.92, grain) * topMask * 0.75;
         `
       )
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        float rTop = smoothstep(0.35, 0.85, vStoneNormal.y);
-        float rVar = sin(vStoneWorld.x * 7.2 + vStoneWorld.z * 5.9) * 0.5 + 0.5;
-        roughnessFactor = mix(0.72, mix(0.28, 0.14, rVar), rTop);
+        float rTop = smoothstep(0.32, 0.85, vStoneNormal.y);
+        float rBroad = sin(vStoneWorld.x * 5.8 + vStoneWorld.z * 4.9) * cos(vStoneWorld.x * 3.1 - vStoneWorld.z * 6.4) * 0.5 + 0.5;
+        float rGrain = sin(vStoneWorld.x * 29.0 + vStoneWorld.z * 23.0) * sin(vStoneWorld.z * 37.0 - vStoneWorld.x * 19.0) * 0.5 + 0.5;
+        float rPatch = smoothstep(0.28, 0.78, rBroad * 0.72 + rGrain * 0.28);
+        roughnessFactor = mix(0.74, mix(0.46, 0.09, rPatch), rTop);
         `
       );
   };
-  wetStoneMat.customProgramCacheKey = () => 'wet-slate-stones-v2-lagarde';
+  wetStoneMat.customProgramCacheKey = () => 'wet-slate-stones-v3-lagarde-patchy';
   applyHeightFog(wetStoneMat, 8.2);
   const stepStoneMesh = new InstancedMesh(slabGeo, wetStoneMat, stepStones.length);
   stepStoneMesh.castShadow = false;
