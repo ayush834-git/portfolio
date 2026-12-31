@@ -355,6 +355,13 @@ export function buildMeadowGrassField(
     }
     return best;
   };
+  const distToSeg2D = (px: number, pz: number, ax: number, az: number, bx: number, bz: number): number => {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz || 1;
+    const u = Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq));
+    return Math.hypot(px - (ax + abx * u), pz - (az + abz * u));
+  };
   const isExcluded = (x: number, z: number): boolean => {
     // Cabin body + porch footprint + steps
     if (x > -5.65 && x < 4.45 && z > -3.85 && z < 3.55) return true;
@@ -363,6 +370,9 @@ export function buildMeadowGrassField(
     if (Math.hypot(x - 4.0, z - 6.7) < 1.30) return true;
     if (Math.hypot(x - 5.35, z - 5.55) < 0.62) return true;
     if (Math.hypot(x - 13.48, z - 11.51) < 1.05) return true;
+    // Carve worn woodland trail corridor connecting campfire clearing -> watchtower stair base
+    if (distToSeg2D(x, z, 4.2, 6.9, 9.2, 9.2) < 0.72) return true;
+    if (distToSeg2D(x, z, 9.2, 9.2, 13.47, 11.51) < 0.72) return true;
     // Tight 0.37m radius around each slate stepping stone so turf hugs the stone edges
     if (nearStoneDist(x, z) < 0.37) return true;
     // Tight inner mirror puddle core + 0.08m rim

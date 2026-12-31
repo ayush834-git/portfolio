@@ -1648,7 +1648,7 @@ export function buildInterior(
     envMapIntensity: 1.35,
   });
   const pictureLightBulbMat = new MeshBasicMaterial({
-    color: new Color(2.55, 1.82, 1.08),
+    color: new Color(2.85, 2.05, 1.22),
   });
   disposableMaterials.push(galleryMatBoardMat, pictureLightBarMat, pictureLightBulbMat);
 
@@ -1906,12 +1906,12 @@ export function buildInterior(
   const credW = 4.2;
   const credH = 0.62;
   const credD = 0.44;
-  // Thick plank top + lower open shelf + dark iron apron + 4 pairs of sturdy legs
-  addBox(credW, 0.055, credD, 0, credH - 0.0275, 0, credWalnutMat, credenza);
-  addBox(credW - 0.24, 0.036, credD - 0.08, 0, 0.18, 0, credWalnutMat, credenza);
+  // Thick plank top + lower open shelf + dark iron apron + 4 pairs of sturdy legs (real oiled walnut wood grain!)
+  addBox(credW, 0.055, credD, 0, credH - 0.0275, 0, frameWoodMat, credenza);
+  addBox(credW - 0.24, 0.036, credD - 0.08, 0, 0.18, 0, frameWoodMat, credenza);
   for (const lx of [-1.96, -0.68, 0.68, 1.96]) {
     for (const lz of [-0.16, 0.16]) {
-      addBox(0.062, credH - 0.04, 0.062, lx, (credH - 0.04) * 0.5, lz, credWalnutMat, credenza);
+      addBox(0.062, credH - 0.04, 0.062, lx, (credH - 0.04) * 0.5, lz, frameWoodMat, credenza);
     }
     addBox(0.05, 0.045, credD - 0.1, lx, 0.18, 0, ironMat, credenza);
   }
@@ -1946,25 +1946,7 @@ export function buildInterior(
   addCredBookStack(-1.42, 0.02, 0.14, 3);
   addCredBookStack(0.88, -0.01, -0.22, 2);
 
-  // Small warm amber architectural table lamp on left-center of credenza (+ subtle warm bounce up dark wainscot)
-  const credLamp = new Group();
-  credLamp.position.set(1.62, credH, 0.02);
-  const cLampBase = new Mesh(new CylinderGeometry(0.085, 0.095, 0.04, 16), brassMat);
-  cLampBase.position.y = 0.02;
-  const cLampStem = new Mesh(new CylinderGeometry(0.014, 0.018, 0.24, 10), brassMat);
-  cLampStem.position.y = 0.15;
-  const cShadeMat = new MeshStandardMaterial({
-    color: '#e6c08a',
-    emissive: new Color('#ff9f45'),
-    emissiveIntensity: 0.56,
-    roughness: 0.78,
-    side: DoubleSide,
-  });
-  disposableMaterials.push(cShadeMat);
-  const cLampShade = new Mesh(new CylinderGeometry(0.09, 0.15, 0.16, 18, 1, true), cShadeMat);
-  cLampShade.position.y = 0.29;
-  credLamp.add(cLampBase, cLampStem, cLampShade);
-  credenza.add(credLamp);
+  // Primitive plastic cone lamp removed — real antique brass/glass vintage_oil_lamp.glb mounts here in Stage 2!
 
   // Credenza bounce PointLight removed (baked into 2K Cycles GI lightmap)
 
@@ -2939,7 +2921,7 @@ export function buildInterior(
         // Clear aoMap so arm.webp never samples BakeUV (uv1) instead of tiled uv0; Cycles GI carries occlusion!
         m.aoMap = null;
         m.lightMap = roomLightMap;
-        m.lightMapIntensity = 1.06;
+        m.lightMapIntensity = 1.14;
         m.needsUpdate = true;
         disposableMaterials.push(m);
         return m;
@@ -3490,6 +3472,24 @@ export function buildInterior(
       wrap.add(oilLampGlb);
       wrap.position.set(-3.66, mantelTopY - 0.004, 0.14);
       group.add(wrap);
+
+      // Reuse scanned antique brass & glass oil lamp tucked neatly between 03 Velora & 04 AgriFlow plaques (0 extra bytes!)
+      const credOilLamp = oilLampGlb.clone(true);
+      const credOilWrap = new Group();
+      credOilWrap.name = 'craft-credenza-antique-lamp';
+      fitToHeight(credOilLamp, 0.29, false);
+      credOilWrap.add(credOilLamp);
+      credOilWrap.position.set(1.44, credH - 0.002, -3.50);
+      credOilWrap.rotation.y = 0.42;
+      group.add(credOilWrap);
+      // Warm 3D teardrop flame seated cleanly at the wick inside the oil lamp's glass chimney
+      const cFlameGeo = new SphereGeometry(0.011, 12, 10);
+      cFlameGeo.scale(0.66, 1.85, 0.66);
+      const cFlameMat = new MeshBasicMaterial({ color: new Color(2.8, 1.65, 0.55) });
+      disposableMaterials.push(cFlameMat);
+      const cFlame = new Mesh(cFlameGeo, cFlameMat);
+      cFlame.position.set(1.44, credH + 0.195, -3.50);
+      group.add(cFlame);
     }
 
     // ── Gallery Wall: Crisp Mitered Museum Frames + 4 Focused Picture Lights (South-West z = +3.78) ──
