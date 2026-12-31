@@ -172,99 +172,322 @@ function makeCanvasTexture(
   return tex;
 }
 
-/** Warm dark cork pinboard surface texture (#2a2018 base with fine natural grain) */
+/** Warm textured dark-charcoal linen/cork pinboard backing with overhead brass picture-lamp wash & soft card drop shadows */
 function createCorkboardTexture(): CanvasTexture {
-  return makeCanvasTexture(512, 320, (ctx, w, h) => {
-    ctx.fillStyle = '#2a2018';
+  return makeCanvasTexture(1024, 640, (ctx, w, h) => {
+    // Rich warm umber-charcoal linen/cork base (never crushed #000000 void!)
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#4c3828');
+    bg.addColorStop(0.55, '#3b2b1e');
+    bg.addColorStop(1, '#261b13');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
+
+    // Subtle woven linen / cork cross-grain
+    ctx.fillStyle = 'rgba(218, 174, 118, 0.042)';
+    for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 1.5);
+    ctx.fillStyle = 'rgba(18, 11, 6, 0.08)';
+    for (let x = 0; x < w; x += 6) ctx.fillRect(x, 0, 1.5, h);
+
     let s = 1337;
     const rng = () => {
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 4294967296;
     };
-    for (let i = 0; i < 4200; i++) {
+    for (let i = 0; i < 6500; i++) {
       const x = rng() * w;
       const y = rng() * h;
       const v = rng();
       ctx.fillStyle =
-        v > 0.65
-          ? 'rgba(116, 86, 58, 0.28)'
-          : v > 0.3
-            ? 'rgba(62, 44, 30, 0.35)'
-            : 'rgba(18, 13, 10, 0.32)';
-      ctx.fillRect(x, y, 2 + rng() * 2.5, 1 + rng() * 2);
+        v > 0.68
+          ? 'rgba(196, 146, 92, 0.17)'
+          : v > 0.34
+            ? 'rgba(84, 58, 38, 0.24)'
+            : 'rgba(18, 11, 7, 0.28)';
+      ctx.fillRect(x, y, 2 + rng() * 3, 1.5 + rng() * 2.2);
     }
+
+    // Subtle brass picture-lamp parabolic glow falling from top-center onto the linen board
+    const lampWash = ctx.createRadialGradient(w * 0.5, -h * 0.04, 40, w * 0.5, h * 0.26, w * 0.66);
+    lampWash.addColorStop(0, 'rgba(255, 206, 134, 0.34)');
+    lampWash.addColorStop(0.45, 'rgba(232, 162, 82, 0.14)');
+    lampWash.addColorStop(1, 'rgba(16, 10, 6, 0.26)');
+    ctx.fillStyle = lampWash;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle stitched perimeter border
+    ctx.strokeStyle = 'rgba(218, 174, 112, 0.18)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.setLineDash([]);
+
+    // Baked soft multi-pass drop shadows matching the exact 3 pinned sheets on 1.78m x 1.02m face
+    const paintShadow = (cx: number, cy: number, sw: number, sh: number, rot: number) => {
+      const px = ((cx + 0.89) / 1.78) * w;
+      const py = ((0.51 - cy) / 1.02) * h;
+      const pw = (sw / 1.78) * w;
+      const ph = (sh / 1.02) * h;
+      ctx.save();
+      ctx.translate(px + 9, py + 12);
+      ctx.rotate(-rot);
+      ctx.shadowColor = 'rgba(8, 4, 2, 0.72)';
+      ctx.shadowBlur = 22;
+      ctx.fillStyle = 'rgba(10, 5, 2, 0.56)';
+      ctx.fillRect(-pw * 0.5, -ph * 0.5, pw, ph);
+      ctx.restore();
+    };
+    paintShadow(-0.48, 0.255, 0.64, 0.41, 0.02);
+    paintShadow(0.38, 0.255, 0.62, 0.40, -0.02);
+    paintShadow(0.0, -0.255, 0.90, 0.43, 0.01);
+  });
+}
+
+/** Shared soft parabolic IES downward wall-wash scallop (strictly 0.0 at all 4 borders -> zero seams!) */
+function createWallScallopTexture(): CanvasTexture {
+  return makeCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    // Concentric soft parabolic downward cone peaking just below the brass lamp bar
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.22, 6, w * 0.5, h * 0.34, w * 0.46);
+    g.addColorStop(0.0, 'rgba(255, 214, 152, 0.95)');
+    g.addColorStop(0.24, 'rgba(255, 184, 102, 0.56)');
+    g.addColorStop(0.55, 'rgba(224, 134, 56, 0.18)');
+    g.addColorStop(0.84, 'rgba(180, 96, 36, 0.04)');
+    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // 4-edge fade mask guaranteeing alpha === 0 on every border pixel
+    const mask = ctx.createLinearGradient(0, 0, 0, h);
+    mask.addColorStop(0.0, 'rgba(0,0,0,1)');
+    mask.addColorStop(0.14, 'rgba(0,0,0,0)');
+    mask.addColorStop(0.80, 'rgba(0,0,0,0)');
+    mask.addColorStop(1.0, 'rgba(0,0,0,1)');
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = mask;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
   });
 }
 
 function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): CanvasTexture {
-  // 2× resolution (640×440) with crisp high-contrast ink legible from 05 Process
-  return makeCanvasTexture(640, 440, (ctx, w, h) => {
+  // High-res aged cotton graph-paper sheets (800×520) with fiber grain, foxing & drafted architectural ink
+  return makeCanvasTexture(800, 520, (ctx, w, h) => {
     ctx.scale(2, 2);
     const lw = w / 2;
     const lh = h / 2;
-    ctx.fillStyle = '#efe3cc';
+
+    // Aged cotton paper base (warmer cream at edges, slightly lifted near overhead lamp)
+    const paper = ctx.createLinearGradient(0, 0, 0, lh);
+    paper.addColorStop(0, '#f2e4c9');
+    paper.addColorStop(0.6, '#e8d6b4');
+    paper.addColorStop(1, '#d8c29a');
+    ctx.fillStyle = paper;
     ctx.fillRect(0, 0, lw, lh);
-    ctx.strokeStyle = 'rgba(42, 48, 56, 0.14)';
-    ctx.lineWidth = 0.75;
-    for (let x = 20; x < lw; x += 20) {
+
+    // Subtle organic cotton fiber speckles & warm foxing spots
+    let seed = variant === 'elevation' ? 101 : variant === 'notes' ? 202 : 303;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 650; i++) {
+      ctx.fillStyle = rng() > 0.5 ? 'rgba(96, 66, 36, 0.05)' : 'rgba(255, 246, 224, 0.09)';
+      ctx.fillRect(rng() * lw, rng() * lh, 1 + rng() * 2.5, 1);
+    }
+    for (let i = 0; i < 8; i++) {
+      const fx = rng() * lw;
+      const fy = rng() * lh;
+      const fg = ctx.createRadialGradient(fx, fy, 1, fx, fy, 14 + rng() * 18);
+      fg.addColorStop(0, 'rgba(138, 92, 46, 0.09)');
+      fg.addColorStop(1, 'rgba(138, 92, 46, 0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(fx - 32, fy - 32, 64, 64);
+    }
+
+    // Architectural drafting graph grid
+    ctx.strokeStyle = 'rgba(54, 72, 86, 0.13)';
+    ctx.lineWidth = 0.7;
+    for (let x = 16; x < lw; x += 16) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, lh);
       ctx.stroke();
     }
-    for (let y = 20; y < lh; y += 20) {
+    for (let y = 16; y < lh; y += 16) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(lw, y);
       ctx.stroke();
     }
-    ctx.strokeStyle = '#1b1815';
-    ctx.fillStyle = '#1b1815';
+    // Soft darkened curled-edge vignette
+    const ev = ctx.createRadialGradient(lw * 0.5, lh * 0.45, 90, lw * 0.5, lh * 0.5, 250);
+    ev.addColorStop(0, 'rgba(0,0,0,0)');
+    ev.addColorStop(1, 'rgba(64, 42, 22, 0.22)');
+    ctx.fillStyle = ev;
+    ctx.fillRect(0, 0, lw, lh);
+    ctx.strokeStyle = 'rgba(68, 46, 26, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(2, 2, lw - 4, lh - 4);
+
     if (variant === 'elevation') {
+      // Proper drafted timber cabin cross-section blueprint (rafters, notched logs, stone plinth, mullions, ticks!)
+      ctx.strokeStyle = 'rgba(42, 34, 28, 0.45)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(14, 14, lw - 28, lh - 28);
+
+      // Ground line & stone foundation hatching
+      ctx.strokeStyle = '#1f1914';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(30, 198);
+      ctx.lineTo(370, 198);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(72, 62, 52, 0.22)';
+      ctx.fillRect(92, 182, 212, 16);
+      ctx.strokeStyle = '#2d241d';
+      ctx.lineWidth = 1.1;
+      for (let hx = 96; hx < 300; hx += 12) {
+        ctx.beginPath();
+        ctx.moveTo(hx, 182);
+        ctx.lineTo(hx + 8, 198);
+        ctx.stroke();
+      }
+      // Stone chimney stack right-rear
+      ctx.strokeStyle = '#332920';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(262, 42, 24, 58);
+
+      // Porch overhang & deck (left side!)
+      ctx.strokeStyle = '#221a14';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(46, 174, 48, 8);
+      ctx.beginPath();
+      ctx.moveTo(48, 174);
+      ctx.lineTo(48, 118);
+      ctx.lineTo(94, 96);
+      ctx.stroke();
+      // Porch steps
+      for (let st = 0; st < 3; st++) {
+        ctx.strokeRect(32 + st * 4, 182 + st * 5.5, 16, 5.5);
+      }
+
+      // Main cabin log courses & roof truss triangle
+      ctx.fillStyle = 'rgba(128, 84, 44, 0.08)';
+      ctx.fillRect(94, 102, 208, 80);
+      ctx.strokeStyle = '#1b1612';
+      ctx.lineWidth = 2.0;
+      ctx.strokeRect(94, 102, 208, 80);
+      ctx.strokeStyle = 'rgba(42, 30, 20, 0.34)';
+      ctx.lineWidth = 0.85;
+      for (let ly = 112; ly < 180; ly += 9.5) {
+        ctx.beginPath();
+        ctx.moveTo(94, ly);
+        ctx.lineTo(302, ly);
+        ctx.stroke();
+      }
+      // Pitched roof rafters & ridge truss
+      ctx.strokeStyle = '#1b1612';
       ctx.lineWidth = 2.4;
-      ctx.strokeRect(44, 70, 232, 108);
       ctx.beginPath();
-      ctx.moveTo(34, 76);
-      ctx.lineTo(160, 24);
-      ctx.lineTo(286, 76);
+      ctx.moveTo(74, 108);
+      ctx.lineTo(198, 42);
+      ctx.lineTo(322, 108);
       ctx.stroke();
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(160, 24);
-      ctx.lineTo(160, 178);
+      ctx.moveTo(198, 42);
+      ctx.lineTo(198, 102);
+      ctx.moveTo(198, 72);
+      ctx.lineTo(142, 102);
+      ctx.moveTo(198, 72);
+      ctx.lineTo(254, 102);
       ctx.stroke();
-      ctx.strokeStyle = '#b45c2a';
-      ctx.lineWidth = 2.2;
-      ctx.strokeRect(98, 112, 50, 66);
-      ctx.strokeRect(184, 102, 56, 44);
-      ctx.font = '700 13px monospace';
-      ctx.fillText('CABIN SECTION · 9.2m x 7.8m', 42, 202);
+
+      // Recessed attic window + 3 front windows with mullions in warm rust architectural ink
+      const drawWin = (wx: number, wy: number, ww: number, wh: number) => {
+        ctx.fillStyle = 'rgba(196, 126, 56, 0.20)';
+        ctx.fillRect(wx, wy, ww, wh);
+        ctx.strokeStyle = '#9e4b22';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(wx, wy, ww, wh);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(wx + ww * 0.5, wy);
+        ctx.lineTo(wx + ww * 0.5, wy + wh * 0.68);
+        ctx.moveTo(wx, wy + wh * 0.68);
+        ctx.lineTo(wx + ww, wy + wh * 0.68);
+        ctx.stroke();
+      };
+      drawWin(186, 66, 24, 26);
+      drawWin(118, 124, 34, 42);
+      drawWin(181, 124, 34, 42);
+      drawWin(244, 124, 34, 42);
+
+      // Architectural dimension ticks & title block
+      ctx.strokeStyle = '#9e4b22';
+      ctx.fillStyle = '#6c3416';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(94, 212);
+      ctx.lineTo(302, 212);
+      ctx.moveTo(94, 207);
+      ctx.lineTo(94, 217);
+      ctx.moveTo(302, 207);
+      ctx.lineTo(302, 217);
+      ctx.stroke();
+      ctx.font = '700 10.5px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('9.2 m SPAN  ·  SECTION A–A', 198, 226);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#241c15';
+      ctx.font = '700 11.5px monospace';
+      ctx.fillText('FIG. 01 · TIMBER ELEVATION', 24, 32);
+      ctx.fillStyle = '#6c3416';
+      ctx.font = '600 9.5px monospace';
+      ctx.fillText('SCALE 1:50', 318, 32);
     } else if (variant === 'notes') {
-      ctx.font = '700 18px monospace';
-      ctx.fillText('05 / WORKFLOW', 24, 42);
-      ctx.strokeStyle = '#b45c2a';
-      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = 'rgba(42, 34, 28, 0.32)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(14, 14, lw - 28, lh - 28);
+      ctx.fillStyle = '#1c1510';
+      ctx.font = '700 22px Georgia, serif';
+      ctx.fillText('05 / Workflow', 28, 52);
+      ctx.strokeStyle = '#9e4b22';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(24, 54);
-      ctx.lineTo(294, 54);
+      ctx.moveTo(28, 64);
+      ctx.lineTo(368, 64);
       ctx.stroke();
-      ctx.font = '700 15px monospace';
-      ctx.fillStyle = '#1c1814';
-      ctx.fillText('I.   SCOPE & SCHEMA', 24, 92);
-      ctx.fillText('II.  BUILD THIN SLICE', 24, 128);
-      ctx.fillText('III. VERIFY & SHIP', 24, 164);
-      ctx.font = '600 11px monospace';
-      ctx.fillStyle = '#5c3c24';
-      ctx.fillText('No guessing · Inspect live output', 24, 198);
+
+      const steps = [
+        ['I.', 'SCOPE & SCHEMA', 'Define data flow & edge cases first'],
+        ['II.', 'BUILD THIN SLICE', 'Typed APIs, real assets, clean UI'],
+        ['III.', 'VERIFY & SHIP', 'Inspect live renders, tests & perf'],
+      ];
+      steps.forEach(([num, head, desc], i) => {
+        const sy = 104 + i * 48;
+        ctx.fillStyle = '#9e4b22';
+        ctx.font = '700 17px Georgia, serif';
+        ctx.fillText(num!, 28, sy);
+        ctx.fillStyle = '#1a140f';
+        ctx.font = '700 15.5px monospace';
+        ctx.fillText(head!, 64, sy);
+        ctx.fillStyle = '#5a3f28';
+        ctx.font = '600 11.5px "Geist", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(desc!, 64, sy + 18);
+      });
     } else {
-      ctx.font = '700 19px Georgia, serif';
-      ctx.fillStyle = '#171411';
-      ctx.fillText('Build Checklist', 20, 36);
-      ctx.strokeStyle = '#b45c2a';
+      ctx.strokeStyle = 'rgba(42, 34, 28, 0.32)';
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(14, 14, lw - 28, lh - 28);
+      ctx.font = '700 23px Georgia, serif';
+      ctx.fillStyle = '#17130f';
+      ctx.fillText('Build Checklist', 28, 48);
+      ctx.strokeStyle = '#9e4b22';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(20, 46);
-      ctx.lineTo(298, 46);
+      ctx.moveTo(28, 60);
+      ctx.lineTo(372, 60);
       ctx.stroke();
 
       const items = [
@@ -275,20 +498,19 @@ function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): C
         'Live Vercel deploy & iteration',
       ];
       items.forEach((label, idx) => {
-        const y = 76 + idx * 30;
-        // High-contrast checkbox with crisp green/ember check mark
-        ctx.fillStyle = '#1d4d32';
-        ctx.fillRect(20, y - 11, 14, 14);
-        ctx.strokeStyle = '#f3ead8';
-        ctx.lineWidth = 2.1;
+        const y = 94 + idx * 32;
+        ctx.fillStyle = '#1b4730';
+        ctx.fillRect(28, y - 12, 16, 16);
+        ctx.strokeStyle = '#f2e6cf';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(23, y - 4);
-        ctx.lineTo(26.5, y - 0.5);
-        ctx.lineTo(31.5, y - 8.5);
+        ctx.moveTo(31.5, y - 4);
+        ctx.lineTo(35.5, y);
+        ctx.lineTo(41, y - 8.5);
         ctx.stroke();
-        ctx.fillStyle = '#181512';
-        ctx.font = '700 12.2px "Geist", "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(label, 42, y + 0.5);
+        ctx.fillStyle = '#191410';
+        ctx.font = '700 13.8px "Geist", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(label, 54, y + 1);
       });
     }
   });
@@ -1308,13 +1530,31 @@ export function buildInterior(
     metalness: 0.0,
   });
   const pictureLightBarMat = new MeshStandardMaterial({
-    color: '#c9a15d',
-    roughness: 0.32,
-    metalness: 0.86,
+    color: '#a38047',
+    roughness: 0.3,
+    metalness: 0.88,
+    envMapIntensity: 1.25,
   });
   const pictureLightBulbMat = new MeshBasicMaterial({
-    color: new Color(1.55, 1.38, 1.12),
+    color: new Color(1.42, 1.16, 0.82),
   });
+  const wallScallopTex = createWallScallopTexture();
+  disposableTextures.push(wallScallopTex);
+  const makeScallopMat = (opacity: number, tint = '#ffbc6b') => {
+    const m = new MeshBasicMaterial({
+      map: wallScallopTex,
+      color: new Color(tint),
+      transparent: true,
+      opacity,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    disposableMaterials.push(m);
+    return m;
+  };
+  const craftScallopMat = makeScallopMat(0.24, '#ffba66');
+  const galScallopMat = makeScallopMat(0.21, '#ffc072');
+  const boardScallopMat = makeScallopMat(0.22, '#ffbc6c');
   disposableMaterials.push(galleryMatBoardMat, pictureLightBarMat, pictureLightBulbMat);
 
   for (let i = 0; i < Math.min(config.projects.length, 4); i++) {
@@ -1323,6 +1563,11 @@ export function buildInterior(
     const frameGroup = new Group();
     frameGroup.position.set(fx, 2.08, -3.84);
     frameGroup.name = `craft-frame-${project.id}`;
+
+    // Soft parabolic IES warm wall-wash scallop cast by brass picture lamp onto dark logs behind frame
+    const cScallop = new Mesh(new PlaneGeometry(1.66, 1.24), craftScallopMat);
+    cScallop.position.set(0, 0.16, 0.008);
+    frameGroup.add(cScallop);
 
     // Multi-step beveled walnut & gilded brass wall frame + dark charcoal museum mat border
     const craftFrame = createBeveledPictureFrame(
@@ -1342,13 +1587,14 @@ export function buildInterior(
     matBoard.position.set(0, 0, 0.056);
     frameGroup.add(matBoard);
 
-    // Neutral non-sepia emissive screenshot plane so live UI colors stay crisp & high-contrast under AgX
+    // Museum-calibrated backlit luminance: light-background UIs muted to stop fluorescent glare bleeding into 05 Hearth!
+    const targetEmissive = project.id === 'preroll' ? 0.78 : 0.56;
     const artMat = new MeshStandardMaterial({
       color: new Color(0x3a3a3a),
-      emissive: new Color(0xffffff),
-      emissiveIntensity: 0.94,
-      roughness: 0.32,
-      metalness: 0.05,
+      emissive: new Color(0xf7eee0),
+      emissiveIntensity: targetEmissive,
+      roughness: 0.36,
+      metalness: 0.04,
       toneMapped: true,
     });
     disposableMaterials.push(artMat);
@@ -1356,7 +1602,7 @@ export function buildInterior(
     artPlane.position.set(0, 0, 0.068);
     frameGroup.add(artPlane);
 
-    // Slim satin-brass gallery picture-light bar above frame (y = 2.58 world -> +0.50 local)
+    // Slim aged-brass gallery picture-light bar above frame (y = 2.58 world -> +0.50 local)
     const picLightGrp = new Group();
     picLightGrp.position.set(0, 0.50, 0.14);
     const armL = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
@@ -1399,8 +1645,8 @@ export function buildInterior(
             artMat.map = t;
             artMat.emissiveMap = t;
             artMat.color.setHex(0x3a3a3a);
-            artMat.emissive.setHex(0xffffff);
-            artMat.emissiveIntensity = 0.94;
+            artMat.emissive.setHex(0xf7eee0);
+            artMat.emissiveIntensity = targetEmissive;
             artMat.needsUpdate = true;
             resolve();
           },
@@ -1416,11 +1662,11 @@ export function buildInterior(
     disposableTextures.push(plaqueTex);
     const plaqueMat = new MeshStandardMaterial({
       map: plaqueTex,
-      emissive: new Color(0xfff4e6),
+      emissive: new Color(0xf4e3ca),
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.56,
-      roughness: 0.52,
-      metalness: 0.1,
+      emissiveIntensity: 0.34,
+      roughness: 0.56,
+      metalness: 0.08,
     });
     disposableMaterials.push(plaqueMat);
     const plaque = new Mesh(new PlaneGeometry(1.12, 0.245), plaqueMat);
@@ -1468,9 +1714,9 @@ export function buildInterior(
     tex.anisotropy = Math.min(maxAnisotropy, 16);
     disposableTextures.push(tex);
     const rimMat = new MeshStandardMaterial({
-      color: '#9c7844',
-      roughness: 0.44,
-      metalness: 0.72,
+      color: '#7d6036',
+      roughness: 0.36,
+      metalness: 0.80,
     });
     const faceMat = new MeshStandardMaterial({
       map: tex,
@@ -1496,6 +1742,16 @@ export function buildInterior(
   addWallHeaderPlaque('HACKATHONS & FIELD MOMENTS', -1.5, 2.55, 3.74, Math.PI, 2.02, 0.13);
 
   // Foreground Weathered Timber Studio Credenza / Bench centered beneath Craft Wall frames ([0, 0, -3.52])
+  // Uses waxed satin antique walnut bounce so lower third never crushes to pure black under the table lamp!
+  const credWalnutMat = new MeshStandardMaterial({
+    color: '#5a3d28',
+    emissive: new Color('#24140a'),
+    emissiveIntensity: 0.28,
+    roughness: 0.46,
+    metalness: 0.04,
+    envMapIntensity: 1.15,
+  });
+  disposableMaterials.push(credWalnutMat);
   const credenza = new Group();
   credenza.name = 'craft-wall-credenza';
   credenza.position.set(0, 0, -3.52);
@@ -1503,14 +1759,26 @@ export function buildInterior(
   const credH = 0.62;
   const credD = 0.44;
   // Thick plank top + lower open shelf + dark iron apron + 4 pairs of sturdy legs
-  addBox(credW, 0.055, credD, 0, credH - 0.0275, 0, walnutMat, credenza);
-  addBox(credW - 0.24, 0.036, credD - 0.08, 0, 0.18, 0, walnutMat, credenza);
+  addBox(credW, 0.055, credD, 0, credH - 0.0275, 0, credWalnutMat, credenza);
+  addBox(credW - 0.24, 0.036, credD - 0.08, 0, 0.18, 0, credWalnutMat, credenza);
   for (const lx of [-1.96, -0.68, 0.68, 1.96]) {
     for (const lz of [-0.16, 0.16]) {
-      addBox(0.062, credH - 0.04, 0.062, lx, (credH - 0.04) * 0.5, lz, darkTrimMat, credenza);
+      addBox(0.062, credH - 0.04, 0.062, lx, (credH - 0.04) * 0.5, lz, credWalnutMat, credenza);
     }
     addBox(0.05, 0.045, credD - 0.1, lx, 0.18, 0, ironMat, credenza);
   }
+  // Soft warm bounce pool across credenza top beneath table lamp + wall-wash behind it (0 extra PointLights!)
+  const credPoolMat = makeScallopMat(0.32, '#ffae54');
+  const credTopPool = new Mesh(new PlaneGeometry(1.75, 0.44), credPoolMat);
+  credTopPool.rotation.x = -Math.PI / 2;
+  credTopPool.position.set(1.38, credH + 0.004, 0.0);
+  credenza.add(credTopPool);
+  const credWallWash = new Mesh(new PlaneGeometry(1.85, 1.15), makeScallopMat(0.28, '#ffa84a'));
+  credWallWash.position.set(1.56, credH + 0.34, -0.27);
+  credenza.add(credWallWash);
+  const credLowerGlow = new Mesh(new PlaneGeometry(4.1, 0.66), makeScallopMat(0.11, '#d88c48'));
+  credLowerGlow.position.set(0.0, 0.52, -0.29);
+  credenza.add(credLowerGlow);
   // Grounded stacked architectural books on left & center-right of credenza top
   const bookClothColors = ['#3c221b', '#23352f', '#3d3024', '#4a3520', '#242b36'];
   const bookPaperMat = new MeshStandardMaterial({
@@ -1627,9 +1895,17 @@ export function buildInterior(
             : 'rgba(130, 82, 42, 0.22)';
       ctx.fillRect(rx, ry, 2 + (i % 4), 1.5 + (i % 3));
     }
+    // Warm overhead brass picture-lamp falloff right across cork grain (matching ref_08s!)
+    const lampGrad = ctx.createRadialGradient(512, -20, 40, 512, 160, 620);
+    lampGrad.addColorStop(0, 'rgba(255, 212, 142, 0.30)');
+    lampGrad.addColorStop(0.5, 'rgba(218, 148, 72, 0.10)');
+    lampGrad.addColorStop(1, 'rgba(14, 8, 4, 0.38)');
+    ctx.fillStyle = lampGrad;
+    ctx.fillRect(0, 0, 1024, 680);
+
     const vig = ctx.createRadialGradient(512, 340, 150, 512, 340, 610);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(14, 8, 4, 0.48)');
+    vig.addColorStop(1, 'rgba(14, 8, 4, 0.44)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, 1024, 680);
 
@@ -1715,18 +1991,18 @@ export function buildInterior(
   const skillsCorkTex = createSkillsCorkboardTexture();
   disposableTextures.push(skillsCorkTex);
   const skillsRimMat = new MeshStandardMaterial({
-    color: '#342216',
+    color: '#281910',
     emissive: new Color('#ff9f43'),
-    emissiveIntensity: 0.06,
-    roughness: 0.72,
-    metalness: 0.08,
+    emissiveIntensity: 0.02,
+    roughness: 0.48,
+    metalness: 0.06,
   });
   const skillsFaceMat = new MeshStandardMaterial({
     map: skillsCorkTex,
-    emissive: new Color('#fff3de'),
+    emissive: new Color('#ffecd2'),
     emissiveMap: skillsCorkTex,
-    emissiveIntensity: 0.28,
-    roughness: 0.9,
+    emissiveIntensity: 0.32,
+    roughness: 0.88,
     metalness: 0.0,
   });
   disposableMaterials.push(skillsRimMat, skillsFaceMat);
@@ -1735,6 +2011,9 @@ export function buildInterior(
   skillsBoard.name = 'skills-corkboard';
   skillsBoard.position.set(4.505, 1.38, -1.52);
   skillsBoard.rotation.y = -Math.PI / 2;
+  const skScallop = new Mesh(new PlaneGeometry(1.62, 1.08), boardScallopMat);
+  skScallop.position.set(0, 0.12, -0.015);
+  skillsBoard.add(skScallop);
   addBox(1.16, 0.78, 0.045, 0, 0, 0, skillsRimMat, skillsBoard);
   const skillsFace = new Mesh(new PlaneGeometry(1.06, 0.68), skillsFaceMat);
   skillsFace.name = 'skills-corkboard-face';
@@ -2134,7 +2413,14 @@ export function buildInterior(
   sheetListTex.anisotropy = maxCardAniso;
   disposableTextures.push(corkTex, sheetElevTex, sheetNotesTex, sheetListTex);
 
-  const corkMat = new MeshStandardMaterial({ map: corkTex, roughness: 0.95, metalness: 0.0 });
+  const corkMat = new MeshStandardMaterial({
+    map: corkTex,
+    emissive: new Color('#ffe4bd'),
+    emissiveMap: corkTex,
+    emissiveIntensity: 0.42,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
   const sheetElevMat = new MeshStandardMaterial({
     map: sheetElevTex,
     emissive: new Color('#fff3df'),
@@ -2161,6 +2447,24 @@ export function buildInterior(
   const pinboard = new Group();
   pinboard.position.set(-4.51, 1.88, 1.68);
   pinboard.rotation.y = Math.PI / 2;
+  // Warm overhead IES wall scallop + aged-brass gallery picture-light bar above 05 Process board
+  const pbScallop = new Mesh(new PlaneGeometry(2.38, 1.48), boardScallopMat);
+  pbScallop.position.set(0, 0.16, -0.018);
+  pinboard.add(pbScallop);
+  const pbPicLight = new Group();
+  pbPicLight.position.set(0, 0.69, 0.14);
+  const pbArmL = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
+  pbArmL.position.set(-0.24, 0, -0.06);
+  const pbArmR = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
+  pbArmR.position.set(0.24, 0, -0.06);
+  const pbTube = new Mesh(new CylinderGeometry(0.015, 0.015, 0.72, 12), pictureLightBarMat);
+  pbTube.rotation.z = Math.PI / 2;
+  pbTube.position.set(0, 0, 0.01);
+  const pbBulb = new Mesh(new PlaneGeometry(0.62, 0.014), pictureLightBulbMat);
+  pbBulb.rotation.x = Math.PI / 2;
+  pbBulb.position.set(0, -0.016, 0.01);
+  pbPicLight.add(pbArmL, pbArmR, pbTube, pbBulb);
+  pinboard.add(pbPicLight);
   // Dark walnut outer molding frame (Z-offsets >= 0.012 to prevent paper/cork Z-fighting)
   addBox(1.94, 1.18, 0.06, 0, 0, 0, walnutMat, pinboard);
   const corkFace = new Mesh(new PlaneGeometry(1.78, 1.02), corkMat);
@@ -2628,8 +2932,8 @@ export function buildInterior(
           group.add(fl);
         }
       }
-      // Position cleanly just below the left green shade rim (clear of glass chimney wall & metal collar)
-      const rolltopLampLight = new PointLight(0xffb868, 0.55, 2.8, 1.6);
+      // Position cleanly just below the left green shade rim (warm golden bounce onto aged journal & resume paper)
+      const rolltopLampLight = new PointLight(0xffae56, 0.92, 3.1, 1.55);
       rolltopLampLight.position.set(deskCenterX - 0.16, 1.00, deskCenterZ + 0.25);
       rolltopLampLight.castShadow = false;
       group.add(rolltopLampLight);
@@ -2882,6 +3186,16 @@ export function buildInterior(
     let coffeeTopY = 0.45;
     let coffeeCenter = new Vector3(-2.18, 0, -0.55);
     if (coffeeTableGlb) {
+      // Restyle bright white modern marble top -> dark honed travertine / oiled antique walnut
+      coffeeTableGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          m.material.color.multiply(new Color('#5a4838'));
+          m.material.roughness = 0.44;
+          m.material.envMapIntensity = 0.85;
+          m.material.needsUpdate = true;
+        }
+      });
       const wrap = new Group();
       fitToHeight(coffeeTableGlb, 0.45, false);
       wrap.add(coffeeTableGlb);
@@ -3036,14 +3350,14 @@ export function buildInterior(
     const galWalnutMat = new MeshStandardMaterial({
       color: '#3c291d',
       emissive: new Color('#24150c'),
-      emissiveIntensity: 0.16,
-      roughness: 0.72,
+      emissiveIntensity: 0.14,
+      roughness: 0.5,
       metalness: 0.08,
     });
     const galPasseMat = new MeshStandardMaterial({
-      color: '#e8dfd1',
-      emissive: new Color('#dfd1ba'),
-      emissiveIntensity: 0.24,
+      color: '#e6d8c0',
+      emissive: new Color('#d9c5a2'),
+      emissiveIntensity: 0.2,
       roughness: 0.92,
       metalness: 0.0,
     });
@@ -3127,11 +3441,11 @@ export function buildInterior(
       frameWrap.add(backing);
 
       // Unfiltered photo plane recessed cleanly behind passe-partout matte (z = 0.021)
-      // Subtle faithful self-lit response matches overhead 2850K picture light (zero sepia/wash!)
+      // Balanced gallery self-lit response matches warm overhead 2850K picture lamp
       const picMat = new MeshStandardMaterial({
         color: '#383838',
-        emissive: new Color(0xffffff),
-        emissiveIntensity: 0.62,
+        emissive: new Color(0xf7eee0),
+        emissiveIntensity: 0.54,
         roughness: 0.46,
       });
       disposableMaterials.push(picMat);
@@ -3165,6 +3479,14 @@ export function buildInterior(
 
       // Matte dark walnut outer museum molding (4 true 45° mitered bars, depth 0.045 m)
       addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.045, 0.002, galWalnutMat, 0.002);
+
+      // Soft parabolic IES warm wall-wash scallop behind each museum frame (matches ref_16s/ref_18s!)
+      const gScallop = new Mesh(
+        new PlaneGeometry(item.portrait ? 1.24 : 1.54, item.portrait ? 1.28 : 1.12),
+        galScallopMat
+      );
+      gScallop.position.set(0, 0.14, 0.001);
+      frameWrap.add(gScallop);
 
       // Slim aged-brass gallery picture-light bar mounted directly above each frame
       const galPicLight = new Group();
@@ -3206,8 +3528,8 @@ export function buildInterior(
               picMat.map = t;
               picMat.emissiveMap = t;
               picMat.color.setHex(0x383838);
-              picMat.emissive.setHex(0xffffff);
-              picMat.emissiveIntensity = 0.62;
+              picMat.emissive.setHex(0xf7eee0);
+              picMat.emissiveIntensity = 0.54;
               picMat.needsUpdate = true;
               resolve();
             },
@@ -3343,15 +3665,15 @@ export function buildInterior(
       }
     }
 
-    // Lightweight non-shadow-casting warm fire flicker on leather sofa/armchair & brass phonograph
+    // Richer deep-amber firelight casting warm antique sheen across leather, brass horn & stone bevels
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
-    hearthLight.intensity = (2.05 + mood.lanternIntensity * 0.22) * flicker * stokeBoost;
-    const hShift = (flicker - 0.72) * 0.08;
+    hearthLight.intensity = (2.48 + mood.lanternIntensity * 0.24) * flicker * stokeBoost;
+    const hShift = (flicker - 0.72) * 0.07;
     hearthLight.color.setRGB(
       1.0,
-      Math.max(0.54, Math.min(0.64, 0.56 + hShift)),
-      Math.max(0.22, Math.min(0.32, 0.24 + hShift * 0.4))
+      Math.max(0.45, Math.min(0.56, 0.48 + hShift)),
+      Math.max(0.14, Math.min(0.24, 0.17 + hShift * 0.35))
     );
     charLogMat.emissiveIntensity = (0.012 + flicker * 0.022) * (1.0 + stokeEnergy * 1.4);
     fireboxEmberMat.uniforms.uTime!.value = time;
