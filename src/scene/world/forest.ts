@@ -277,7 +277,7 @@ export function buildForest(
   const heroTrunks: Array<[number, number, number]> = [
     [-8.9, 17.8, 1.18],   // Act I far-left framing trunk (leaves open sky behind serif headline)
     [7.2, 20.6, 1.24],    // Act I right foreground trunk (shifted clear of watchtower overlook left half!)
-    [-11.6, 11.4, 1.14],  // Act II left wing
+    [-13.4, 10.6, 1.14],  // Act II left wing (pulled wider clear of hero headline)
     [23.2, 4.2, 1.12],    // Act III outer-right framing trunk (shifted right clear of watchtower overlook!)
     [6.4, -10.2, 1.28],   // Behind chimney right anchor (clear of Act IV crane ray)
     [-8.8, -4.8, 1.16],   // Behind cabin left silhouette
@@ -502,7 +502,7 @@ export function buildForest(
     overhangGeo.computeVertexNormals();
   }
   const overhangSpots: Array<{ pos: [number, number, number]; rot: [number, number, number]; s: number }> = [
-    { pos: [-4.55, 3.12, 11.7], rot: [0.58, -0.35, -0.34], s: 1.05 },
+    { pos: [-7.2, 4.45, 11.2], rot: [0.56, -0.32, -0.30], s: 0.85 },
     { pos: [1.85, 3.32, 10.6], rot: [0.54, Math.PI + 0.34, -0.28], s: 1.14 },
     { pos: [2.42, 3.55, 11.1], rot: [0.46, Math.PI + 0.25, -0.22], s: 0.94 },
   ];

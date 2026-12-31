@@ -134,18 +134,17 @@ export function createBlackbodyFireRig(opts: BlackbodyFireOptions): BlackbodyFir
 
           if (alpha < 0.025) discard;
 
-          // Physically inspired blackbody color ramp:
-          // #fff4c8 incandescent white-yellow base -> #ff9e2c golden-amber -> #d9380a crimson-orange tips
-          float heat = clamp((1.0 - y * 0.95) * (1.0 - sdf * 0.55) + uCoreBias + (n2 - 0.5) * 0.28, 0.0, 1.25);
-          vec3 tipCol = vec3(0.851, 0.220, 0.039);   // #d9380a
-          vec3 midCol = vec3(1.000, 0.620, 0.173);   // #ff9e2c
-          vec3 coreCol = vec3(1.000, 0.957, 0.784);  // #fff4c8
+          // Physically calibrated LINEAR HDR blackbody ramp (additive across 4+2 crossed blades without white blowout!)
+          float heat = clamp((1.0 - y * 0.98) * (1.0 - sdf * 0.55) + uCoreBias + (n2 - 0.5) * 0.30, 0.0, 1.25);
+          vec3 tipCol = vec3(0.68, 0.038, 0.002);    // deep molten crimson-ember tips
+          vec3 midCol = vec3(1.00, 0.255, 0.016);    // saturated amber-orange mid tongues
+          vec3 coreCol = vec3(1.00, 0.78, 0.28);     // warm incandescent gold core
 
-          vec3 col = mix(tipCol, midCol, smoothstep(0.14, 0.52, heat));
-          col = mix(col, coreCol, smoothstep(0.56, 0.98, heat));
+          vec3 col = mix(tipCol, midCol, smoothstep(0.16, 0.56, heat));
+          col = mix(col, coreCol, smoothstep(0.60, 1.02, heat));
 
-          // Modest HDR boost on incandescent core only (keeps ACES rolloff crisp, avoids white blowout)
-          float energy = mix(0.62, 1.48, smoothstep(0.32, 0.95, heat)) * uIntensity;
+          // Balanced energy across overlapping additive blades keeps flames crisp & glowing without white clipping
+          float energy = mix(0.42, 0.94, smoothstep(0.28, 0.96, heat)) * uIntensity;
           gl_FragColor = vec4(col * energy * alpha, alpha * min(1.0, uIntensity));
         }
       `,

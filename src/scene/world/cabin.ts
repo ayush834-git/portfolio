@@ -7,6 +7,7 @@ import {
   CanvasTexture,
   Color,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
   FrontSide,
   Group,
@@ -1232,11 +1233,11 @@ export function buildCabin(
     maxAnisotropy
   );
   const plaqueRimMat = new MeshStandardMaterial({
-    color: '#c8954e',
+    color: '#c29150',
     emissive: new Color('#ff9f43'),
-    emissiveIntensity: 0.08,
-    roughness: 0.34,
-    metalness: 0.85,
+    emissiveIntensity: 0.04,
+    roughness: 0.62,
+    metalness: 0.52,
   });
   const plaqueFaceMat = new MeshStandardMaterial({
     map: plaqueTex,
@@ -1258,7 +1259,7 @@ export function buildCabin(
   const nameplate: PorchNameplateHook = {
     mesh: plaqueFace,
     setHover: (hovered: boolean) => {
-      plaqueRimMat.emissiveIntensity = hovered ? 1.1 : 0.08;
+      plaqueRimMat.emissiveIntensity = hovered ? 0.95 : 0.04;
     },
   };
 
@@ -1400,9 +1401,9 @@ export function buildCabin(
   baseCap.receiveShadow = false;
   lanternPivot.add(baseCap);
 
-  // Offset slightly below/forward of Lantern_01_brass so point-light falloff never blows out the brass cage!
-  const lanternLight = new PointLight(0xffb454, 1.35, 9.5, 1.75);
-  lanternLight.position.set(0.14, -0.58, 0.34);
+  // Offset slightly below/forward of Lantern_01_brass & plaque so point-light falloff never blows out the bezel!
+  const lanternLight = new PointLight(0xffb454, 1.32, 9.5, 1.75);
+  lanternLight.position.set(0.24, -0.54, 0.46);
   lanternLight.castShadow = false;
   lanternPivot.add(lanternLight);
 
@@ -2969,19 +2970,129 @@ export function buildCabin(
       st.receiveShadow = true;
       benchGrp.add(st);
     }
-    // Beveled half-log seat (bark rounded belly underneath + warm flat split seat top!)
-    const halfLogGeo = new CylinderGeometry(0.19, 0.19, 1.56, 12, 1, false, 0, Math.PI);
+    // Beveled half-log seat (bark rounded belly underneath + weathered cedar split seat top!)
+    const halfLogGeo = new CylinderGeometry(0.19, 0.19, 1.56, 14, 1, false, 0, Math.PI);
     halfLogGeo.rotateZ(Math.PI / 2);
     halfLogGeo.rotateX(Math.PI); // rounded bark belly down, flat split face up
     const seatCurve = new Mesh(halfLogGeo, [logMat, logEndMat, logEndMat]);
     seatCurve.position.set(0, 0.42, 0);
     seatCurve.castShadow = true;
     seatCurve.receiveShadow = true;
-    const seatTop = new Mesh(new BoxGeometry(1.56, 0.025, 0.38), logEndMat);
+    const seatTop = new Mesh(new BoxGeometry(1.54, 0.022, 0.34), logMat);
     seatTop.position.set(0, 0.422, 0);
     seatTop.receiveShadow = true;
     benchGrp.add(seatCurve, seatTop);
     anchorGroup.add(benchGrp);
+  }
+
+  // Sculpted mossy river-stone foundation cobbles & wet drip-line stones (1 InstancedMesh draw call, ref_00s/02s/24s!)
+  {
+    const cobbleGeo = new DodecahedronGeometry(0.16, 1);
+    const cp = cobbleGeo.attributes.position as BufferAttribute;
+    for (let i = 0; i < cp.count; i++) {
+      const x = cp.getX(i);
+      const y = cp.getY(i);
+      const z = cp.getZ(i);
+      // Flatten slightly like natural river cobbles & subtly break silhouette regularity
+      const n = 0.88 + 0.20 * Math.sin(x * 19.3 + z * 13.7) * Math.cos(y * 17.1 - x * 9.4);
+      cp.setXYZ(i, x * n * 1.18, y * n * 0.68, z * n * 0.96);
+    }
+    cobbleGeo.computeVertexNormals();
+
+    const cobbleMat = new MeshStandardMaterial({
+      color: '#525852',
+      roughness: 0.48,
+      metalness: 0.06,
+      envMapIntensity: 0.95,
+    });
+    void stonePbr.ready.then(() => {
+      if (stonePbr.material.normalMap) cobbleMat.normalMap = stonePbr.material.normalMap;
+      if (stonePbr.material.roughnessMap) {
+        cobbleMat.roughnessMap = stonePbr.material.roughnessMap;
+        cobbleMat.roughness = 0.62;
+      }
+      cobbleMat.needsUpdate = true;
+    });
+    applyHeightFog(cobbleMat, 9.5);
+    extShellMaterials.push(cobbleMat);
+
+    const rngC = (seed: number) => {
+      const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+    const cobbles: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; rx: number; tint: string }> = [];
+    let ci = 1;
+    const addCobble = (x: number, z: number, sc: number, yBoost = 0.0, tint?: string) => {
+      const gy = getGroundHeight(x, z) - groundY;
+      const r1 = rngC(ci++);
+      const r2 = rngC(ci++);
+      const r3 = rngC(ci++);
+      cobbles.push({
+        x,
+        y: gy + yBoost + sc * 0.045,
+        z,
+        sx: sc * (0.85 + r1 * 0.55),
+        sy: sc * (0.68 + r2 * 0.48),
+        sz: sc * (0.78 + r3 * 0.48),
+        ry: r1 * Math.PI * 2,
+        rx: (r2 - 0.5) * 0.24,
+        tint: tint ?? (r3 > 0.66 ? '#5c6b58' : r3 > 0.32 ? '#606466' : '#4a4e4c'),
+      });
+    };
+
+    // 1) Front wall dry-stone foundation skirt (two staggered mossy courses, clear of porch steps!)
+    for (let x = -2.28; x <= 4.76; x += 0.33) {
+      addCobble(x + (rngC(ci++) - 0.5) * 0.06, 3.24 + (rngC(ci++) - 0.5) * 0.06, 1.18 + rngC(ci++) * 0.34, 0.04);
+      if (rngC(ci++) > 0.22) {
+        addCobble(x + 0.14 + (rngC(ci++) - 0.5) * 0.05, 3.20 + (rngC(ci++) - 0.5) * 0.04, 0.96 + rngC(ci++) * 0.28, 0.22);
+      }
+    }
+    // 2) Porch left skirt & front-left edge (clear of porch stairs x in [-4.5, -2.5])
+    for (let z = -3.12; z <= 3.12; z += 0.38) {
+      addCobble(-5.38 + (rngC(ci++) - 0.5) * 0.06, z + (rngC(ci++) - 0.5) * 0.06, 1.08 + rngC(ci++) * 0.32, 0.04);
+    }
+    for (let x = -5.28; x <= -4.58; x += 0.32) {
+      addCobble(x, 3.24 + (rngC(ci++) - 0.5) * 0.05, 1.02 + rngC(ci++) * 0.28, 0.04);
+    }
+    // 3) East side foundation & wet mossy eave drip-line scatter (matches ref_24s!)
+    for (let z = -3.12; z <= 3.12; z += 0.36) {
+      addCobble(4.84 + (rngC(ci++) - 0.5) * 0.05, z, 1.05 + rngC(ci++) * 0.30, 0.03);
+      if (rngC(ci++) > 0.38) {
+        addCobble(5.26 + rngC(ci++) * 0.45, z + (rngC(ci++) - 0.5) * 0.22, 0.46 + rngC(ci++) * 0.34, -0.02, '#4c5458');
+      }
+    }
+    // 4) Rear wall foundation skirt (complete 360° explore realism)
+    for (let x = -5.18; x <= 4.68; x += 0.44) {
+      addCobble(x + (rngC(ci++) - 0.5) * 0.06, -3.22 + (rngC(ci++) - 0.5) * 0.05, 1.08 + rngC(ci++) * 0.32, 0.04);
+    }
+    // 5) Wet small river cobbles edging both sides of stepping-stone approach path (ref_00s/02s!)
+    for (let i = 0; i < 36; i++) {
+      const t = i / 35;
+      const z = 4.5 + t * 6.8;
+      const side = i % 2 === 0 ? -1 : 1;
+      const pathCenterX = -2.35 + t * 1.15;
+      const x = pathCenterX + side * (0.76 + rngC(ci++) * 0.52);
+      addCobble(x, z + (rngC(ci++) - 0.5) * 0.28, 0.34 + rngC(ci++) * 0.30, -0.025, '#545b60');
+    }
+
+    const cobbleInst = new InstancedMesh(cobbleGeo, cobbleMat, cobbles.length);
+    cobbleInst.name = 'foundation-river-cobbles';
+    const cd = new Object3D();
+    const cc = new Color();
+    for (let i = 0; i < cobbles.length; i++) {
+      const cb = cobbles[i]!;
+      cd.position.set(cb.x, cb.y, cb.z);
+      cd.rotation.set(cb.rx, cb.ry, 0);
+      cd.scale.set(cb.sx, cb.sy, cb.sz);
+      cd.updateMatrix();
+      cobbleInst.setMatrixAt(i, cd.matrix);
+      cobbleInst.setColorAt(i, cc.set(cb.tint));
+    }
+    cobbleInst.instanceMatrix.needsUpdate = true;
+    if (cobbleInst.instanceColor) cobbleInst.instanceColor.needsUpdate = true;
+    cobbleInst.castShadow = false;
+    cobbleInst.receiveShadow = true;
+    anchorGroup.add(cobbleInst);
   }
 
   // Removed freestanding yard signpost ("AYUSH") — flush lit brass porch-nameplate handles identity cleanly!

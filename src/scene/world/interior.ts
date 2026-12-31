@@ -1801,10 +1801,10 @@ export function buildInterior(
   const cLampStem = new Mesh(new CylinderGeometry(0.014, 0.018, 0.24, 10), brassMat);
   cLampStem.position.y = 0.15;
   const cShadeMat = new MeshStandardMaterial({
-    color: '#ffe4bc',
-    emissive: new Color('#ffab56'),
-    emissiveIntensity: 1.05,
-    roughness: 0.72,
+    color: '#e6c08a',
+    emissive: new Color('#ff9f45'),
+    emissiveIntensity: 0.56,
+    roughness: 0.78,
     side: DoubleSide,
   });
   disposableMaterials.push(cShadeMat);
@@ -2792,28 +2792,36 @@ export function buildInterior(
         return m;
       };
 
+      const applySouthMoonCutout = (mat: MeshStandardMaterial) => {
+        mat.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
+            .replace(
+              '#include <begin_vertex>',
+              '#include <begin_vertex>\nvWinCutPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+            );
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
+            .replace(
+              '#include <clipping_planes_fragment>',
+              /* glsl */ `
+              #include <clipping_planes_fragment>
+              if (vWinCutPos.z > 3.70 && vWinCutPos.x > -2.82 && vWinCutPos.x < -0.18 && vWinCutPos.y > 2.75 && vWinCutPos.y < 3.37) discard;
+              `
+            );
+        };
+        mat.customProgramCacheKey = () => 'south-moon-win-cutout-v47';
+      };
+
       const shellWallMat = makeShellMat(wallPbr.material, true);
       // Desaturate bright orange wall wood into unified smoky-espresso cabin timber (ref_16s / ref_20s)
       shellWallMat.color.multiply(new Color('#b8afa4'));
       // Carve a genuine open 3D portal hole cleanly through the South wall behind the recessed moon window!
-      shellWallMat.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
-          .replace(
-            '#include <begin_vertex>',
-            '#include <begin_vertex>\nvWinCutPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-          );
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vWinCutPos;')
-          .replace(
-            '#include <clipping_planes_fragment>',
-            /* glsl */ `
-            #include <clipping_planes_fragment>
-            if (vWinCutPos.z > 3.70 && vWinCutPos.x > -2.82 && vWinCutPos.x < -0.18 && vWinCutPos.y > 2.75 && vWinCutPos.y < 3.37) discard;
-            `
-          );
-      };
-      shellWallMat.customProgramCacheKey = () => 'south-moon-win-cutout-v47';
+      applySouthMoonCutout(shellWallMat);
+
+      // Apply the exact same portal cutout to the dark chinking backing wall behind the South rounded half-logs!
+      const shellSootMat = makeShellMat(sootMat, false);
+      applySouthMoonCutout(shellSootMat);
 
       const shellMats: Record<string, MeshStandardMaterial> = {
         shell_floor_planks: makeShellMat(floorPbr.material, true),
@@ -2824,7 +2832,7 @@ export function buildInterior(
         shell_walnut: makeShellMat(walnutMat, false),
         shell_dark_trim: makeShellMat(darkTrimMat, false),
         shell_wainscot: makeShellMat(wainscotMat, false),
-        shell_soot: makeShellMat(sootMat, false),
+        shell_soot: shellSootMat,
       };
 
       roomShellGlb.name = 'room-shell-cycles-lightmap';
@@ -3150,6 +3158,14 @@ export function buildInterior(
 
     // Cozy sofa_03 facing the open stone fireplace (-X)
     if (sofaGlb) {
+      sofaGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && m.material instanceof MeshStandardMaterial) {
+          m.material.envMapIntensity = 1.25;
+          m.material.roughness = Math.min(m.material.roughness, 0.68);
+          m.material.needsUpdate = true;
+        }
+      });
       const wrap = new Group();
       fitToHeight(sofaGlb, 0.88, false);
       wrap.add(sofaGlb);
@@ -3636,7 +3652,7 @@ export function buildInterior(
     // Richer deep-amber firelight casting warm antique sheen across leather, brass horn & stone bevels
     const flicker = computeBonfireFlicker(time, 1.0);
     const stokeBoost = 1.0 + stokeEnergy * 1.15 + (logsHovered ? 0.18 : 0);
-    hearthLight.intensity = (2.48 + mood.lanternIntensity * 0.24) * flicker * stokeBoost;
+    hearthLight.intensity = (3.25 + mood.lanternIntensity * 0.28) * flicker * stokeBoost;
     const hShift = (flicker - 0.72) * 0.07;
     hearthLight.color.setRGB(
       1.0,
