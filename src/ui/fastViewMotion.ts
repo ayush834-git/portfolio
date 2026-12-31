@@ -344,14 +344,6 @@ export class FastViewMotion {
       bar.style.transform = `scaleX(${Math.max(0, Math.min(1, y / maxScroll)).toFixed(4)})`;
     }
 
-    // Scroll-linked hero parallax depth inside clipped frame
-    const stage = this.root.querySelector<HTMLElement>('#fv-hero-stage');
-    if (stage && y < window.innerHeight * 1.3 && !prefersReducedMotion()) {
-      const p = Math.max(0, Math.min(1, y / Math.max(1, window.innerHeight)));
-      stage.style.setProperty('--fv-hero-zoom', p.toFixed(4));
-      stage.style.setProperty('--fv-hero-shift', p.toFixed(4));
-    }
-
     // Word-by-word scroll-lit manifesto headline (zero layout reflow!)
     const manifesto = this.root.querySelector<HTMLElement>('#fv-manifesto');
     if (manifesto && !prefersReducedMotion()) {

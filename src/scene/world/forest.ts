@@ -471,54 +471,7 @@ export function buildForest(
   fillTreeMesh(farTrees, farTrunkMesh, farFoliageMesh);
   group.add(trunkMesh, foliageMesh, farTrunkMesh, farFoliageMesh);
 
-  // Overhanging foreground pine bough clusters framing upper-left & upper-right corners of 01 Approach
-  const overhangGeo = new BufferGeometry();
-  {
-    const oPos: number[] = [];
-    const oUv: number[] = [];
-    const oIdx: number[] = [];
-    let vo = 0;
-    const sprays: Array<[number, number, number, number, number, number]> = [
-      [0, 0, 0, 1.9, 0.9, -0.18],
-      [-0.55, -0.12, 0.25, 1.55, 0.75, -0.36],
-      [0.45, -0.08, -0.22, 1.45, 0.72, 0.14],
-    ];
-    for (const [ox, oy, oz, len, w, droop] of sprays) {
-      oPos.push(
-        ox, oy, oz - w * 0.45,
-        ox, oy, oz + w * 0.45,
-        ox + len * 0.55, oy + droop * 0.45, oz - w * 0.55,
-        ox + len * 0.55, oy + droop * 0.45, oz + w * 0.55,
-        ox + len, oy + droop, oz - w * 0.35,
-        ox + len, oy + droop, oz + w * 0.35
-      );
-      oUv.push(0, 0, 1, 0, 0, 0.52, 1, 0.52, 0, 1, 1, 1);
-      oIdx.push(vo, vo + 1, vo + 2, vo + 1, vo + 3, vo + 2, vo + 2, vo + 3, vo + 4, vo + 3, vo + 5, vo + 4);
-      vo += 6;
-    }
-    overhangGeo.setAttribute('position', new Float32BufferAttribute(oPos, 3));
-    overhangGeo.setAttribute('uv', new Float32BufferAttribute(oUv, 2));
-    overhangGeo.setIndex(oIdx);
-    overhangGeo.computeVertexNormals();
-  }
-  const overhangSpots: Array<{ pos: [number, number, number]; rot: [number, number, number]; s: number }> = [
-    { pos: [-7.2, 4.45, 11.2], rot: [0.56, -0.32, -0.30], s: 0.85 },
-    { pos: [1.85, 3.32, 10.6], rot: [0.54, Math.PI + 0.34, -0.28], s: 1.14 },
-    { pos: [2.42, 3.55, 11.1], rot: [0.46, Math.PI + 0.25, -0.22], s: 0.94 },
-  ];
-  const overhangMesh = new InstancedMesh(overhangGeo, foliageMat, overhangSpots.length);
-  for (let i = 0; i < overhangSpots.length; i++) {
-    const sp = overhangSpots[i]!;
-    dummy.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
-    dummy.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
-    dummy.scale.setScalar(sp.s);
-    dummy.updateMatrix();
-    overhangMesh.setMatrixAt(i, dummy.matrix);
-    overhangMesh.setColorAt(i, new Color(0.55, 0.68, 0.62));
-  }
-  overhangMesh.instanceMatrix.needsUpdate = true;
-  if (overhangMesh.instanceColor) overhangMesh.instanceColor.needsUpdate = true;
-  group.add(overhangMesh);
+  // Floating unattached overhang pine-bough clusters removed so zero mid-air branches appear above the campfire.
 
   // Removed redundant 200 procedural sword-fern alpha cards (hero fern_02.glb + shrub_03.glb own undergrowth cleanly!)
   const fernGeo = buildFernClumpGeometry();
@@ -900,7 +853,6 @@ export function buildForest(
     slabGeo.dispose();
     rockPbr.dispose();
     wetStoneMat.dispose();
-    overhangGeo.dispose();
     for (const d of fpDisposables) d.dispose();
   };
 

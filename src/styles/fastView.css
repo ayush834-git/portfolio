@@ -646,24 +646,57 @@ body.fv-modal-open .fv-stage-wrap {
   margin-left: 0.35rem;
 }
 
-/* ── Screen 1: Full-Viewport Editorial Hero ───────────────────────── */
+/* ── Screen 1: Free-Flowing Open Hero + Interactive 3D Centerpiece ── */
 
-.fv-hero {
+.fv-hero--open {
+  position: relative;
   min-height: 100dvh;
-  padding-top: clamp(4.75rem, 7.6vh, 6rem);
-  padding-bottom: clamp(1.35rem, 2.8vh, 2.1rem);
+  padding: 0;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  overflow: hidden;
   border-bottom: 1px solid var(--fv-line);
+  background: radial-gradient(ellipse 78% 68% at 50% 42%, #111926 0%, #07090e 58%, #050608 100%);
+  cursor: grab;
 }
 
-.fv-hero-shell {
+.fv-hero--open:active {
+  cursor: grabbing;
+}
+
+.fv-hero-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+}
+
+.fv-hero-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(5, 6, 8, 0.55) 0%, rgba(5, 6, 8, 0) 24%, rgba(5, 6, 8, 0) 64%, rgba(5, 6, 8, 0.86) 100%);
+}
+
+.fv-hero-overlay {
+  position: relative;
+  z-index: 3;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  flex: 1;
   justify-content: space-between;
-  gap: clamp(0.95rem, 2vh, 1.65rem);
+  padding-top: clamp(4.8rem, 8.2vh, 6.4rem);
+  padding-bottom: clamp(1.85rem, 4.2vh, 3.2rem);
+  pointer-events: none;
+}
+
+.fv-hero-overlay a,
+.fv-hero-overlay button {
+  pointer-events: auto;
 }
 
 .fv-hero-toprule {
@@ -671,14 +704,11 @@ body.fv-modal-open .fv-stage-wrap {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem 1.25rem;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--fv-line);
   font-family: var(--font-mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.12em;
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--fv-ink-3);
-  transform-origin: 0 50%;
 }
 
 .fv-hero-toprule strong {
@@ -686,12 +716,29 @@ body.fv-modal-open .fv-stage-wrap {
   font-weight: 500;
 }
 
-.fv-hero-headline {
+.fv-hero-whisper {
+  color: rgba(242, 239, 233, 0.42);
+}
+
+.fv-hero-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 2.5rem;
+  margin-top: auto;
+}
+
+.fv-hero-copy {
+  max-width: 820px;
+}
+
+.fv-hero-headline--calm {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.85rem, 7.9vw, 7.3rem);
-  line-height: 0.89;
-  letter-spacing: -0.042em;
+  font-size: clamp(2.4rem, 5.4vw, 4.75rem);
+  line-height: 0.92;
+  letter-spacing: -0.04em;
   color: var(--fv-ink);
 }
 
@@ -703,114 +750,40 @@ body.fv-modal-open .fv-stage-wrap {
 
 .fv-clip-line > span {
   display: inline-block;
-  animation: fvClipMaskIn 0.82s var(--fv-ease-out) var(--fv-d, 0ms) both;
+  animation: fvClipMaskIn 0.85s var(--fv-ease-out) var(--fv-d, 0ms) both;
 }
 
 .fv-accent-word {
   color: var(--fv-accent);
 }
 
-.fv-hero-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) auto;
-  gap: 1.25rem 2.5rem;
-  align-items: end;
+.fv-hero-lead--calm {
+  margin-top: 0.95rem;
+  max-width: 48ch;
+  font-size: clamp(0.92rem, 1.15vw, 1.04rem);
+  line-height: 1.58;
+  color: rgba(242, 239, 233, 0.72);
   animation: fvRiseSoft 0.72s var(--fv-ease-out) 220ms both;
 }
 
-.fv-hero-lead {
-  max-width: 58ch;
-  font-size: clamp(0.95rem, 1.2vw, 1.12rem);
-  line-height: 1.54;
-  color: var(--fv-ink-2);
-}
-
-.fv-hero-actions {
+.fv-hero-actions--calm {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
   gap: 0.65rem;
+  animation: fvRiseSoft 0.72s var(--fv-ease-out) 280ms both;
 }
 
-.fv-hero-stage {
-  position: relative;
-  width: 100%;
-  flex: 1 1 auto;
-  min-height: clamp(220px, 38dvh, 430px);
-  max-height: 50dvh;
-  border-radius: var(--fv-radius-media);
-  overflow: hidden;
-  background: #090d14;
-  border: 1px solid var(--fv-line);
-  animation: fvLensSettle 0.92s var(--fv-ease-out) 280ms both;
-}
-
-.fv-hero-stage img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 44%;
-  display: block;
-  will-change: transform;
-  transform: scale(calc(1.01 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 40px), 0);
-  transition: transform 0.65s var(--fv-ease-out);
-}
-
-.fv-hero-stage:hover img {
-  transform: scale(calc(1.038 + var(--fv-hero-zoom, 0) * 0.08)) translate3d(0, calc(var(--fv-hero-shift, 0) * 40px), 0);
-}
-
-.fv-hero-stage-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(6, 7, 9, 0.04) 0%, rgba(6, 7, 9, 0) 48%, rgba(6, 7, 9, 0.72) 100%);
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: clamp(0.85rem, 2vw, 1.5rem);
-}
-
-.fv-stage-title {
-  display: block;
-  font-family: var(--font-display);
-  font-size: clamp(1rem, 1.6vw, 1.35rem);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: #f6f3ee;
-}
-
-.fv-stage-sub {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: 0.61rem;
-  letter-spacing: 0.11em;
-  text-transform: uppercase;
-  color: rgba(246, 243, 238, 0.72);
-  margin-top: 0.15rem;
+.fv-facts-band {
+  border-bottom: 1px solid var(--fv-line);
+  background: var(--fv-bg);
+  padding-block: 1.65rem;
 }
 
 .fv-hero-facts {
-  position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding-top: 0.85rem;
-  gap: 0.75rem 1.25rem;
-  animation: fvRiseSoft 0.7s var(--fv-ease-out) 360ms both;
-}
-
-.fv-hero-facts::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--fv-line);
-  transform-origin: 0 50%;
-  animation: fvDrawX 0.75s var(--fv-ease-out) 340ms both;
+  gap: 1rem 1.75rem;
 }
 
 .fv-fact-k {
@@ -824,10 +797,10 @@ body.fv-modal-open .fv-stage-wrap {
 
 .fv-fact-v {
   display: block;
-  margin-top: 0.2rem;
-  font-size: 0.84rem;
+  margin-top: 0.22rem;
+  font-size: 0.85rem;
   color: var(--fv-ink);
-  line-height: 1.35;
+  line-height: 1.38;
 }
 
 /* ── Velocity-Skewed Reversible Ticker ────────────────────────────── */
@@ -2080,11 +2053,19 @@ body.fv-modal-open .fv-stage-wrap {
   .fv-mode-btn {
     min-height: 44px;
   }
-  .fv-hero {
-    min-height: auto;
-    padding-top: 5.2rem;
+  .fv-hero--open {
+    min-height: 100dvh;
   }
-  .fv-hero-bar,
+  .fv-hero-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .fv-hero-actions--calm {
+    width: 100%;
+  }
+  .fv-hero-actions--calm .fv-btn {
+    width: 100%;
+  }
   .fv-two-col-copy,
   .fv-kv-grid,
   .fv-lab-grid,
@@ -2093,19 +2074,8 @@ body.fv-modal-open .fv-stage-wrap {
   .fv-proof-grid {
     grid-template-columns: 1fr;
   }
-  .fv-hero-actions {
-    justify-content: flex-start;
-  }
-  .fv-hero-actions .fv-btn {
-    width: 100%;
-  }
   .fv-hero-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .fv-hero-stage {
-    min-height: 220px;
-    aspect-ratio: 16 / 10;
-    max-height: none;
   }
   .fv-kv-cell:nth-child(even) {
     padding-left: 0;

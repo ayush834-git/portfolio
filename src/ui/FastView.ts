@@ -4,6 +4,7 @@ import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { PORTFOLIO, type ProjectItem } from '../config/portfolio.ts';
 import { FastViewMotion, runViewTransition, splitWordsMarkup } from './fastViewMotion.ts';
 import { FastViewOverlays } from './fastViewOverlays.ts';
+import { HeroCenterpiece } from './fastViewCenterpiece.ts';
 
 function esc(value: string): string {
   return value
@@ -75,6 +76,7 @@ export class FastView {
   private clockTimer: number | null = null;
   private motion: FastViewMotion | null = null;
   private overlays: FastViewOverlays | null = null;
+  private centerpiece: HeroCenterpiece | null = null;
   private readonly onKeyDownBound = (e: KeyboardEvent) => this.handleKeyDown(e);
 
   constructor(private readonly cb: FastViewCallbacks) {
@@ -95,6 +97,7 @@ export class FastView {
     window.addEventListener('keydown', this.onKeyDownBound);
     this.motion?.attach();
     this.motion?.syncModePill(this.workMode);
+    this.centerpiece?.start();
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
       if (clock) clock.textContent = `HYD · ${getHyderabadTime()} IST`;
@@ -108,6 +111,7 @@ export class FastView {
     this.setMobileMenu(false);
     window.removeEventListener('keydown', this.onKeyDownBound);
     this.motion?.detach();
+    this.centerpiece?.destroy();
     if (this.clockTimer !== null) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
@@ -191,44 +195,35 @@ export class FastView {
 
         <div class="fv-stage-wrap">
           <main id="fv-top">
-            <section class="fv-hero" aria-label="Introduction">
-              <div class="fv-shell fv-hero-shell">
+            <section class="fv-hero fv-hero--open" id="fv-hero-stage" aria-label="Introduction">
+              <canvas class="fv-hero-canvas" id="fv-hero-canvas" aria-hidden="true"></canvas>
+              <div class="fv-hero-ambient" aria-hidden="true"></div>
+
+              <div class="fv-shell fv-hero-overlay">
                 <div class="fv-hero-toprule">
-                  <span><strong>Flagship 2D Edition</strong> · Instant Load, Zero 3D Assets</span>
-                  <span>${esc(owner.location)}</span>
+                  <span><strong>Timber &amp; Code</strong> · ${esc(owner.location)}</span>
+                  <span class="fv-hero-whisper">Drag to orbit · Click to pulse</span>
                 </div>
 
-                <h1 class="fv-hero-headline">
-                  <span class="fv-clip-line"><span style="--fv-d:0ms;">${esc(hero.headlinePrefix)}</span></span>
-                  <span class="fv-clip-line"><span style="--fv-d:90ms;" class="fv-accent-word">${esc(hero.headlineItalic)}</span></span>
-                </h1>
+                <div class="fv-hero-bottom">
+                  <div class="fv-hero-copy">
+                    <h1 class="fv-hero-headline fv-hero-headline--calm">
+                      <span class="fv-clip-line"><span style="--fv-d:0ms;">${esc(hero.headlinePrefix)}</span></span>
+                      <span class="fv-clip-line"><span style="--fv-d:90ms;" class="fv-accent-word">${esc(hero.headlineItalic)}</span></span>
+                    </h1>
+                    <p class="fv-hero-lead fv-hero-lead--calm">${esc(hero.subline)}</p>
+                  </div>
 
-                <div class="fv-hero-bar">
-                  <p class="fv-hero-lead">${esc(hero.subline)}</p>
-                  <div class="fv-hero-actions">
+                  <div class="fv-hero-actions fv-hero-actions--calm">
                     <a class="fv-btn fv-btn--solid fv-magnetic" href="#fv-work">${rollBtnLabel('Explore Work ↓')}</a>
-                    <button type="button" class="fv-btn fv-magnetic" data-fv-enter3d data-fv-cursor="ENTER 3D ↗">${rollBtnLabel('Launch 3D Cabin ↗')}</button>
+                    <button type="button" class="fv-btn fv-magnetic" data-fv-enter3d data-fv-cursor="ENTER 3D ↗">${rollBtnLabel('Enter 3D Cabin ↗')}</button>
                   </div>
                 </div>
+              </div>
+            </section>
 
-                <figure class="fv-hero-stage" id="fv-hero-stage" data-fv-cursor="ENTER 3D ↗">
-                  <img
-                    src="/poster-approach.webp"
-                    alt="Moonlit cedar log cabin clearing with warm amber windows and campfire"
-                    fetchpriority="high"
-                    decoding="async"
-                  />
-                  <figcaption class="fv-hero-stage-scrim">
-                    <div>
-                      <span class="fv-stage-title">Interactive 3D Timber Cabin</span>
-                      <span class="fv-stage-sub">WebGL2 · Blender Cycles GI · Spatial Audio</span>
-                    </div>
-                    <button type="button" class="fv-btn fv-btn--amber fv-btn--sm fv-magnetic" data-fv-enter3d>
-                      ${rollBtnLabel('Enter 3D ↗')}
-                    </button>
-                  </figcaption>
-                </figure>
-
+            <div class="fv-facts-band">
+              <div class="fv-shell">
                 <div class="fv-hero-facts">
                   <div>
                     <span class="fv-fact-k">Role</span>
@@ -248,7 +243,7 @@ export class FastView {
                   </div>
                 </div>
               </div>
-            </section>
+            </div>
 
             <div class="fv-marquee" id="fv-marquee" aria-label="Technical stack marquee">
               <div class="fv-marquee-rail" id="fv-marquee-rail">
@@ -519,6 +514,11 @@ export class FastView {
     `;
 
     this.motion = new FastViewMotion(this.root);
+    const heroCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-hero-canvas');
+    const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
+    if (heroCanvas && heroHost) {
+      this.centerpiece = new HeroCenterpiece(heroCanvas, heroHost);
+    }
     this.overlays = new FastViewOverlays(this.root, (open) => {
       if (open) this.motion?.setFloatPreview(false, 0);
       const lock = open || this.mobileMenuOpen;
