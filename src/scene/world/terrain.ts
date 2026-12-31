@@ -418,11 +418,19 @@ export function buildTerrain(
         #include <map_fragment>
         vec3 wetSample = texture2D(uWetMask, vWetUv).rgb;
         float puddleMask = wetSample.r;
+        float trailBlend = 0.0;
         if (uTrailReady > 0.5 && vTrailMask > 0.005) {
           vec4 trailCol = texture2D(uTrailMap, vTrailUv);
-          float blend = smoothstep(0.08, 0.78, vTrailMask);
-          diffuseColor.rgb = mix(diffuseColor.rgb, trailCol.rgb * vColor.rgb, blend);
+          trailBlend = smoothstep(0.08, 0.78, vTrailMask);
+          vec3 dampTrail = trailCol.rgb * vColor.rgb * vec3(0.54, 0.50, 0.43);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dampTrail, trailBlend);
         }
+        // Blend pale sandy soil seamlessly into rich dark mossy meadow turf outside the worn path & puddle cores
+        float meadowMask = (1.0 - smoothstep(0.10, 0.74, vTrailMask)) * (1.0 - puddleMask * 0.55);
+        float turfPatch = sin(vWetWorldPos.x * 0.42 + vWetWorldPos.z * 0.31) * cos(vWetWorldPos.x * 0.23 - vWetWorldPos.z * 0.39) * 0.5 + 0.5;
+        vec3 mossyTurf = mix(vec3(0.032, 0.056, 0.022), vec3(0.064, 0.100, 0.038), turfPatch);
+        float soilLuma = clamp(dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11)) * 4.2 + 0.58, 0.52, 1.38);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mossyTurf * soilLuma, meadowMask * 0.92);
         diffuseColor.rgb *= mix(1.0, 0.48, puddleMask);
         `
       )
@@ -456,7 +464,7 @@ export function buildTerrain(
         `
       );
   };
-  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v4';
+  floorPbr.material.customProgramCacheKey = () => 'terrain-forest-wet-puddles-v6';
   applyHeightFog(floorPbr.material, 8.2);
 
   const ready = Promise.all([floorPbr.ready, trailPbr.ready]).then(() => {

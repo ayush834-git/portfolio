@@ -16,7 +16,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  NoColorSpace,
   Object3D,
   PlaneGeometry,
   PointLight,
@@ -39,6 +38,7 @@ import type { QualityTier, QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 import { applyHeightFog } from './heightFog.ts';
+import { buildMeadowGrassField, type MeadowGrassField } from './meadowGrass.ts';
 
 export interface PorchNameplateHook {
   mesh: Mesh;
@@ -1542,23 +1542,9 @@ export function buildCabin(
   group.add(chopLogGroup);
 
   const windTimeUniform = { value: 0 };
-  const grassMeshes: InstancedMesh[] = [];
-  const grassMatsToDispose: Material[] = [];
   let activeGrassTier: QualityTier = 'high';
-  const grassCountForTier = (tier: QualityTier): number =>
-    tier === 'low' ? 350 : tier === 'medium' ? 750 : 1400;
-  const applyGrassTierCount = (tier: QualityTier) => {
-    const total = grassCountForTier(tier);
-    const n = Math.max(1, grassMeshes.length);
-    const base = Math.floor(total / n);
-    let rem = total - base * n;
-    for (let i = 0; i < grassMeshes.length; i++) {
-      const target = base + (rem > 0 ? 1 : 0);
-      if (rem > 0) rem--;
-      grassMeshes[i]!.count = Math.min(grassMeshes[i]!.instanceMatrix.count, target);
-      grassMeshes[i]!.instanceMatrix.needsUpdate = true;
-    }
-  };
+  const meadowGrass: MeadowGrassField = buildMeadowGrassField(groundY, maxAnisotropy, activeGrassTier);
+  group.add(meadowGrass.mesh);
 
   const propsGroup = new Group();
   propsGroup.name = 'cc0-stage1-props';
@@ -1581,7 +1567,6 @@ export function buildCabin(
       extLightMap,
       lanternGlb,
       stoolGlb,
-      grassGlb,
       rocksGlb,
       stumpGlb,
       axeGlb,
@@ -1592,7 +1577,6 @@ export function buildCabin(
       loadExtLightMap(),
       loadMeshoptProp('./models/Lantern_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_stool_01.glb', gltfLoader),
-      loadMeshoptProp('./models/grass_clump.glb', gltfLoader),
       loadMeshoptProp('./models/rock_moss_set_01.glb', gltfLoader),
       loadMeshoptProp('./models/tree_stump_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_axe_03.glb', gltfLoader),
@@ -2140,199 +2124,7 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Continuous jittered-grid short meadow grass (3 decimated Poly Haven clumps, <= 3 draw calls, rolling GPU wind wave)
-    if (grassGlb) {
-      const grassSources: Mesh[] = [];
-      grassGlb.traverse((c) => {
-        const m = c as Mesh;
-        if (m.isMesh && grassSources.length < 3) grassSources.push(m);
-      });
-      if (grassSources.length > 0) {
-        let seed = 42071;
-        const gRng = () => {
-          seed = (seed * 1664525 + 1013904223) >>> 0;
-          return seed / 4294967296;
-        };
-
-        // Exact puddle ellipses from terrain.ts (water core ~0.58 + 0.12m clearance keeps mirror puddles crisp without giant bald rings)
-        const puddleEllipses: Array<[number, number, number, number, number]> = [
-          [-3.15, 13.4, 1.35, 1.9, 0.25],
-          [-2.35, 11.4, 1.5, 1.65, -0.35],
-          [-1.05, 10.2, 1.4, 1.3, 0.4],
-          [-3.05, 8.9, 1.45, 1.75, 0.18],
-          [-1.4, 8.1, 1.6, 1.4, -0.22],
-          [-3.55, 6.7, 1.35, 1.45, 0.1],
-          [0.4, 8.4, 1.8, 1.35, -0.2],
-          [1.8, 7.6, 1.55, 1.25, 0.35],
-          [-0.2, 6.2, 1.75, 1.5, 0.12],
-          [1.9, 5.4, 1.5, 1.35, -0.18],
-          [5.85, 4.1, 1.65, 2.2, 0.15],
-          [6.15, 1.4, 1.45, 2.4, -0.12],
-          [5.75, -1.2, 1.5, 1.9, 0.22],
-          [7.15, 2.8, 1.6, 1.85, 0.3],
-          [6.85, 5.6, 1.35, 1.5, -0.25],
-          [-5.95, 4.9, 1.25, 1.55, 0.2],
-        ];
-        // Exact 10 slate stepping stones from forest.ts (0.55m tight walking-path radius)
-        const stones: Array<[number, number]> = [];
-        for (let i = 0; i < 10; i++) {
-          const u = i / 9;
-          const sz = 4.65 + u * 9.65;
-          const sx = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32 + (i % 2 === 0 ? -0.1 : 0.1);
-          stones.push([sx, sz]);
-        }
-        const isExcluded = (x: number, z: number): boolean => {
-          // Cabin body + porch footprint + steps
-          if (x > -5.65 && x < 4.45 && z > -3.85 && z < 3.55) return true;
-          if (x > -4.45 && x < -2.75 && z > 3.35 && z < 5.05) return true;
-          // Campfire pit + chopping stump + watchtower stair entry
-          if (Math.hypot(x - 4.0, z - 6.7) < 1.28) return true;
-          if (Math.hypot(x - 5.35, z - 5.55) < 0.62) return true;
-          if (Math.hypot(x - 13.48, z - 11.51) < 1.0) return true;
-          // Tight 0.55m radius around each stepping stone
-          for (const [sx, sz] of stones) {
-            if (Math.hypot(x - sx, z - sz) < 0.55) return true;
-          }
-          // Tight inner water-core + 0.12m rim (keeps mirror puddles visible while eliminating giant bald clearing patches)
-          for (const [cx, cz, rx, rz, rot] of puddleEllipses) {
-            const dx = x - cx;
-            const dz = z - cz;
-            const cr = Math.cos(rot);
-            const sr = Math.sin(rot);
-            const radX = rx * 0.36 + 0.12;
-            const radZ = rz * 0.36 + 0.12;
-            const lx = (dx * cr + dz * sr) / radX;
-            const lz = (-dx * sr + dz * cr) / radZ;
-            if (lx * lx + lz * lz < 1.0) return true;
-          }
-          return false;
-        };
-
-        const spots: Array<{ x: number; z: number; sxz: number; sy: number; rotY: number }> = [];
-        const addGrid = (xMin: number, xMax: number, zMin: number, zMax: number, step: number) => {
-          for (let gz = zMin; gz <= zMax; gz += step) {
-            for (let gx = xMin; gx <= xMax; gx += step) {
-              const x = gx + (gRng() - 0.5) * step * 0.84;
-              const z = gz + (gRng() - 0.5) * step * 0.84;
-              if (isExcluded(x, z)) continue;
-              spots.push({
-                x,
-                z,
-                sxz: 1.32 + gRng() * 0.33,
-                sy: 0.58 + gRng() * 0.17,
-                rotY: gRng() * Math.PI * 2,
-              });
-            }
-          }
-        };
-
-        // Focus dense jittered grid right across the visible clearing, approach meadow, campfire & watchtower hillside
-        addGrid(-10.5, 14.5, -2.5, 15.8, 0.56);
-        // Shuffle deterministically so every tier (350 / 750 / 1400) spans the whole clearing uniformly
-        for (let i = spots.length - 1; i > 0; i--) {
-          const j = Math.floor(gRng() * (i + 1));
-          const tmp = spots[i]!;
-          spots[i] = spots[j]!;
-          spots[j] = tmp;
-        }
-        // If carve-outs left slightly under 1400 cells, fill foreground/clearing density cleanly
-        if (spots.length < 1400) {
-          addGrid(-9.0, 12.5, 3.6, 16.0, 0.52);
-          for (let i = spots.length - 1; i > 0; i--) {
-            const j = Math.floor(gRng() * (i + 1));
-            const tmp = spots[i]!;
-            spots[i] = spots[j]!;
-            spots[j] = tmp;
-          }
-        }
-
-        // Patch each unique material (grass_medium_01 & grass_medium_02) once with shared rolling wind wave shader
-        const patchedMatMap = new Map<Material, MeshStandardMaterial>();
-        const getPatchedGrassMat = (raw: Material): MeshStandardMaterial => {
-          const cached = patchedMatMap.get(raw);
-          if (cached) return cached;
-          const m = (raw as MeshStandardMaterial).clone();
-          m.color.setHex(0xd8e4c8);
-          m.alphaTest = 0.28;
-          m.alphaToCoverage = true;
-          m.transparent = false;
-          m.depthWrite = true;
-          m.side = DoubleSide;
-          m.roughness = m.roughnessMap ? 1.0 : 0.9;
-          m.metalness = 0.0;
-          m.envMapIntensity = 0.85;
-          if (m.map) m.map.anisotropy = Math.min(maxAnisotropy, 8);
-          if (m.normalMap) {
-            m.normalMap.colorSpace = NoColorSpace;
-            m.normalMap.needsUpdate = true;
-          }
-          if (m.roughnessMap) {
-            m.roughnessMap.colorSpace = NoColorSpace;
-            m.roughnessMap.needsUpdate = true;
-          }
-          m.onBeforeCompile = (shader) => {
-            shader.uniforms.uTime = windTimeUniform;
-            shader.vertexShader = shader.vertexShader
-              .replace('#include <common>', '#include <common>\nuniform float uTime;')
-              .replace(
-                '#include <begin_vertex>',
-                /* glsl */ `
-                #include <begin_vertex>
-                float bend = max(transformed.y, 0.0);
-                bend = bend * bend;
-                #ifdef USE_INSTANCING
-                  vec2 wPosXZ = instanceMatrix[3].xz;
-                #else
-                  vec2 wPosXZ = vec2(0.0);
-                #endif
-                float wave = pow(sin(dot(wPosXZ, vec2(0.28, 0.16)) - uTime * 1.45) * 0.5 + 0.5, 1.8) * 0.11;
-                float flutter = sin(uTime * 3.8 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9) * 0.018;
-                transformed.xz += vec2(0.85, 0.52) * (wave + flutter) * bend;
-                `
-              );
-          };
-          m.customProgramCacheKey = () => 'grass-meadow-wave-v2';
-          m.needsUpdate = true;
-          patchedMatMap.set(raw, m);
-          grassMatsToDispose.push(m);
-          return m;
-        };
-
-        const maxTotal = Math.min(1400, spots.length);
-        const nSrc = grassSources.length;
-        const baseCnt = Math.floor(maxTotal / nSrc);
-        let remCnt = maxTotal - baseCnt * nSrc;
-        const grassDummy = new Object3D();
-        let cursor = 0;
-
-        for (let gi = 0; gi < nSrc; gi++) {
-          const src = grassSources[gi]!;
-          const cnt = baseCnt + (remCnt > 0 ? 1 : 0);
-          if (remCnt > 0) remCnt--;
-          if (cnt <= 0) continue;
-          const rawMat = Array.isArray(src.material) ? src.material[0]! : src.material;
-          const grassMat = getPatchedGrassMat(rawMat);
-          const inst = new InstancedMesh(src.geometry, grassMat, cnt);
-          inst.name = `grass-clump-inst-${gi}`;
-          inst.castShadow = false;
-          inst.receiveShadow = true;
-          inst.frustumCulled = false;
-
-          for (let k = 0; k < cnt; k++) {
-            const sp = spots[cursor++]!;
-            grassDummy.position.set(sp.x, getGroundHeight(sp.x, sp.z) - groundY - 0.03, sp.z);
-            grassDummy.rotation.set(0, sp.rotY, 0);
-            grassDummy.scale.set(sp.sxz, sp.sy, sp.sxz);
-            grassDummy.updateMatrix();
-            inst.setMatrixAt(k, grassDummy.matrix);
-          }
-          inst.instanceMatrix.needsUpdate = true;
-          grassMeshes.push(inst);
-          propsGroup.add(inst);
-        }
-        applyGrassTierCount(activeGrassTier);
-      }
-    }
+    // 3. Meadow grass field is mounted synchronously via buildMeadowGrassField (1 draw call, 5k soft curved cards)
 
     // 4. Perimeter mossy boulders only (leaves wet stepping-stone path & porch steps 100% clear!)
     if (rocksGlb) {
@@ -2406,12 +2198,13 @@ export function buildCabin(
 
     // 8. Instanced dry_branches_medium_01 scattered flat around clearing & dead trunks
     if (branchesGlb) {
+      // Kept clear of all 10 slate stepping stones
       const branchCoords: Array<[number, number, number, number]> = [
-        [-4.4, 6.8, 0.16, 0.5],
+        [-5.35, 6.4, 0.16, 0.5],
         [-5.9, 8.2, 0.19, 2.1],
         [4.8, 7.9, 0.15, 1.3],
         [5.8, 6.9, 0.18, 3.8],
-        [-2.8, 10.2, 0.17, 0.9],
+        [-1.15, 10.7, 0.17, 0.9],
         [3.1, 10.4, 0.16, 4.7],
         [-6.6, 3.6, 0.18, 2.9],
         [6.4, 2.4, 0.16, 1.7],
@@ -2673,7 +2466,7 @@ export function buildCabin(
 
   const setQuality = (cfg: QualityTierConfig) => {
     activeGrassTier = cfg.tier;
-    if (grassMeshes.length > 0) applyGrassTierCount(cfg.tier);
+    meadowGrass.setTier(cfg.tier);
     contactShadowGroup.visible = cfg.useContactShadows && !cabinShellLoaded;
     const isLow = cfg.tier === 'low';
     for (const w of exteriorWindows) {
@@ -2708,6 +2501,7 @@ export function buildCabin(
 
   const update = (time: number, mood: MoodState, moodId: MoodPresetId = 'night', glassFade = 1.0) => {
     windTimeUniform.value = time;
+    meadowGrass.update(time);
     // Organic wind pendulum on porch lantern
     lanternPivot.rotation.z = Math.sin(time * 1.15) * 0.032 + Math.sin(time * 2.3) * 0.008;
     lanternPivot.rotation.x = Math.cos(time * 0.92) * 0.018;
@@ -2784,7 +2578,6 @@ export function buildCabin(
       lanternFlameMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
-      ...grassMatsToDispose,
       ...heroWindowMats,
       ...extGlowMats,
       ...vestibuleMats,
@@ -2795,6 +2588,7 @@ export function buildCabin(
     disposeTextureSafe(liteWinTexR);
     disposeTextureSafe(plaqueTex);
     disposeTextureSafe(contactTex);
+    meadowGrass.dispose();
     contactMat.dispose();
     contactGeo.dispose();
     lanternHitMat.dispose();
