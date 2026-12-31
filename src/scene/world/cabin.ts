@@ -839,8 +839,23 @@ export function buildCabin(
   legacyExtShellGroup.name = 'legacy-ext-shell';
   anchorGroup.add(legacyExtShellGroup);
   const extShellMaterials: MeshStandardMaterial[] = [];
-  const heroWindowMats: MeshStandardMaterial[] = [];
-  const extGlowMats: MeshBasicMaterial[] = [];
+  const heroWindowMats: Material[] = [];
+  let heroRoomMat: ShaderMaterial | null = null;
+  let heroGlassMat: ShaderMaterial | null = null;
+  let heroGroundSpillMat: ShaderMaterial | null = null;
+  const heroSpillUniforms: {
+    uWinPos: { value: Vector3[] };
+    uWinNorm: { value: Vector3[] };
+    uWinPower: { value: number[] };
+    uWinSpillScale: { value: number };
+    uTime: { value: number };
+  } = {
+    uWinPos: { value: Array.from({ length: 7 }, () => new Vector3(0, -100, 0)) },
+    uWinNorm: { value: Array.from({ length: 7 }, () => new Vector3(0, 0, 1)) },
+    uWinPower: { value: Array.from({ length: 7 }, () => 0) },
+    uWinSpillScale: { value: 0 },
+    uTime: { value: 0 },
+  };
   let cabinShellLoaded = false;
 
   // Dimensions (meters) matching ArchDaily PNW micro-cabin proportions
@@ -1679,14 +1694,38 @@ export function buildCabin(
             if (raw.map) raw.map.anisotropy = Math.min(maxAnisotropy, 16);
             if (mn === 'izba_opaque_wood_and_stone') {
               raw.onBeforeCompile = (shader) => {
+                shader.uniforms.uWinPos = heroSpillUniforms.uWinPos;
+                shader.uniforms.uWinNorm = heroSpillUniforms.uWinNorm;
+                shader.uniforms.uWinPower = heroSpillUniforms.uWinPower;
+                shader.uniforms.uWinSpillScale = heroSpillUniforms.uWinSpillScale;
+                shader.uniforms.uWinTime = heroSpillUniforms.uTime;
                 shader.vertexShader = shader.vertexShader
-                  .replace('#include <common>', '#include <common>\nvarying vec3 vCabWorld;')
+                  .replace(
+                    '#include <common>',
+                    '#include <common>\nvarying vec3 vCabWorld;\nvarying vec3 vCabNormal;'
+                  )
                   .replace(
                     '#include <begin_vertex>',
-                    '#include <begin_vertex>\nvCabWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+                    /* glsl */ `
+                    #include <begin_vertex>
+                    vCabWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                    vCabNormal = normalize(mat3(modelMatrix) * objectNormal);
+                    `
                   );
                 shader.fragmentShader = shader.fragmentShader
-                  .replace('#include <common>', '#include <common>\nvarying vec3 vCabWorld;')
+                  .replace(
+                    '#include <common>',
+                    /* glsl */ `
+                    #include <common>
+                    varying vec3 vCabWorld;
+                    varying vec3 vCabNormal;
+                    uniform vec3 uWinPos[7];
+                    uniform vec3 uWinNorm[7];
+                    uniform float uWinPower[7];
+                    uniform float uWinSpillScale;
+                    uniform float uWinTime;
+                    `
+                  )
                   .replace(
                     '#include <map_fragment>',
                     /* glsl */ `
@@ -1708,9 +1747,49 @@ export function buildCabin(
                     // Subtle grass-line contact AO darkening right where cabin meets soil
                     diffuseColor.rgb *= mix(0.48, 1.0, smoothstep(0.02, 0.65, vCabWorld.y));
                     `
+                  )
+                  .replace(
+                    '#include <lights_fragment_end>',
+                    /* glsl */ `
+                    #include <lights_fragment_end>
+                    // Analytical warm 2400K spill from all 7 window openings directly onto real 3D logs, sills & frames!
+                    if (uWinSpillScale > 0.001) {
+                      vec3 winN = normalize(vCabNormal);
+                      vec3 winV = normalize(cameraPosition - vCabWorld);
+                      vec3 winDiff = vec3(0.0);
+                      vec3 winSpec = vec3(0.0);
+                      vec3 winWarm = vec3(1.0, 0.50, 0.16);
+                      for (int wi = 0; wi < 7; wi++) {
+                        vec3 wn = uWinNorm[wi];
+                        vec3 emitPos = uWinPos[wi] + wn * 0.26;
+                        vec3 toSurf = vCabWorld - emitPos;
+                        float d = length(toSurf);
+                        // Keep spill strictly on exterior side of the wall opening (never bleeding inside backfaces)
+                        float frontPlane = dot(vCabWorld - uWinPos[wi], wn);
+                        if (d < 2.25 && frontPlane > -0.22) {
+                          vec3 dir = toSurf / max(d, 0.001);
+                          // Wrap generously on upward-facing sills & round log crowns flanking/beneath the window
+                          float ndl = clamp(dot(winN, -dir) * 0.72 + 0.28, 0.0, 1.0);
+                          float underSill = smoothstep(0.48, -0.35, vCabWorld.y - uWinPos[wi].y);
+                          float wallWrap = smoothstep(-0.22, 0.05, frontPlane);
+                          float flicker = 0.96 + 0.04 * sin(uWinTime * 3.1 + float(wi) * 2.13);
+                          float atten = 1.0 / (1.0 + d * d * 2.8);
+                          float cutoff = smoothstep(2.65, 0.45, d);
+                          float w = uWinPower[wi] * wallWrap * ndl * atten * cutoff * flicker * (0.76 + 0.62 * underSill);
+                          winDiff += winWarm * w;
+                          vec3 H = normalize(-dir + winV);
+                          float specPow = mix(24.0, 6.0, clamp(roughnessFactor, 0.0, 1.0));
+                          float spec = pow(max(dot(winN, H), 0.0), specPow);
+                          winSpec += winWarm * spec * w * 0.24;
+                        }
+                      }
+                      reflectedLight.directDiffuse += diffuseColor.rgb * winDiff * uWinSpillScale * 1.12;
+                      reflectedLight.directSpecular += winSpec * uWinSpillScale;
+                    }
+                    `
                   );
               };
-              raw.customProgramCacheKey = () => 'izba-night-moss-plinth-v2';
+              raw.customProgramCacheKey = () => 'izba-night-moss-plinth-v4';
             }
             raw.needsUpdate = true;
             extShellMaterials.push(raw);
@@ -1742,227 +1821,650 @@ export function buildCabin(
         w.glassMesh.visible = false;
       }
 
-      // ── 3-Layer Realistic Recessed Cabin Windows: 3-Panel UNIQUE Interior Vignette Atlas (zero repeating hotspots!) ──
-      const heroWinCanvas = document.createElement('canvas');
-      const panelW = 384;
-      const panelH = 480;
-      heroWinCanvas.width = panelW * 3;
-      heroWinCanvas.height = panelH;
-      const hwCtx = heroWinCanvas.getContext('2d')!;
+      // ── 3-Layer AAA Recessed Cabin Windows: Ray-Box 3D Parallax Rooms + Real Log Spill + Wavy Fresnel Glass ──
+      interface HeroWindowDef {
+        cx: number;
+        cy: number;
+        cz: number;
+        w: number;
+        h: number;
+        rotY: number;
+        depth: number;
+        roomId: number;
+        power: number;
+      }
+      const heroWinDefs: readonly HeroWindowDef[] = [
+        { cx: -1.326, cy: 1.749, cz: 3.195, w: 0.78, h: 0.96, rotY: 0, depth: 2.05, roomId: 0, power: 0.96 },
+        { cx: 0.90, cy: 1.749, cz: 3.195, w: 0.78, h: 0.96, rotY: 0, depth: 2.45, roomId: 1, power: 1.18 },
+        { cx: 3.126, cy: 1.749, cz: 3.195, w: 0.78, h: 0.96, rotY: 0, depth: 1.95, roomId: 2, power: 1.04 },
+        { cx: 0.90, cy: 4.053, cz: 3.19, w: 0.56, h: 0.68, rotY: 0, depth: 1.65, roomId: 3, power: 0.64 },
+        { cx: 4.79, cy: 1.791, cz: -0.308, w: 0.64, h: 0.78, rotY: Math.PI / 2, depth: 1.9, roomId: 2, power: 0.88 },
+        { cx: 0.90, cy: 1.769, cz: -3.19, w: 0.60, h: 0.74, rotY: Math.PI, depth: 2.2, roomId: 1, power: 0.80 },
+        { cx: -5.36, cy: 1.45, cz: -0.598, w: 0.54, h: 0.66, rotY: -Math.PI / 2, depth: 1.8, roomId: 0, power: 0.78 },
+      ];
 
-      const paintWindowPanel = (idx: number, variant: { lampX: number; lampY: number; warm: number; shelfLeft: boolean; curtainLeftW: number; curtainRightW: number }) => {
-        const ox = idx * panelW;
-        hwCtx.save();
-        hwCtx.beginPath();
-        hwCtx.rect(ox, 0, panelW, panelH);
-        hwCtx.clip();
-
-        // Deep shadowed upper room ceiling -> warm lower interior timber (matches ref_00s!)
-        const bg = hwCtx.createLinearGradient(ox, 0, ox, panelH);
-        bg.addColorStop(0.0, '#120905');
-        bg.addColorStop(0.32, '#241108');
-        bg.addColorStop(0.68, idx === 1 ? '#5e2e11' : idx === 2 ? '#6e3614' : '#4a240e');
-        bg.addColorStop(0.92, idx === 1 ? '#8a4417' : idx === 2 ? '#9a4d1b' : '#6c3413');
-        bg.addColorStop(1.0, '#2a1207');
-        hwCtx.fillStyle = bg;
-        hwCtx.fillRect(ox, 0, panelW, panelH);
-
-        // Soft interior log beams & bookshelf / table silhouette (unique per window!)
-        for (let py = 24; py < panelH; py += 44) {
-          hwCtx.fillStyle = 'rgba(10, 5, 3, 0.28)';
-          hwCtx.fillRect(ox, py, panelW, 4);
-        }
-        hwCtx.save();
-        hwCtx.filter = 'blur(7px)';
-        hwCtx.fillStyle = 'rgba(18, 9, 4, 0.52)';
-        if (variant.shelfLeft) {
-          hwCtx.fillRect(ox + 34, 130, 86, 260);
-        } else {
-          hwCtx.fillRect(ox + panelW - 122, 148, 86, 240);
-        }
-        if (idx === 1) {
-          // Subtle diagonal framed painting / hanging lamp cord silhouette in center room
-          hwCtx.fillRect(ox + 128, 135, 118, 92);
-        }
-        hwCtx.restore();
-
-        // Asymmetric soft 2300K practical pool (never identical bright center bullseye!)
-        const lx = ox + variant.lampX * panelW;
-        const ly = variant.lampY * panelH;
-        const core = hwCtx.createRadialGradient(lx, ly, 12, lx, ly - 16, 178);
-        core.addColorStop(0.0, `rgba(255, 224, 164, ${(0.88 * variant.warm).toFixed(2)})`);
-        core.addColorStop(0.24, `rgba(248, 170, 84, ${(0.72 * variant.warm).toFixed(2)})`);
-        core.addColorStop(0.55, `rgba(176, 86, 26, ${(0.38 * variant.warm).toFixed(2)})`);
-        core.addColorStop(1.0, 'rgba(18, 8, 4, 0.0)');
-        hwCtx.fillStyle = core;
-        hwCtx.fillRect(ox, 0, panelW, panelH);
-
-        // Pleated linen curtains hugging edges with varied tie-back widths per window
-        const drawCurtain = (isLeft: boolean, cw: number) => {
-          hwCtx.save();
-          hwCtx.beginPath();
-          if (isLeft) {
-            hwCtx.moveTo(ox, 0);
-            hwCtx.lineTo(ox + cw, 0);
-            hwCtx.bezierCurveTo(ox + cw - 10, 140, ox + cw - 28, 260, ox + cw - 14, 360);
-            hwCtx.bezierCurveTo(ox + cw - 4, 420, ox + cw + 4, 455, ox + cw + 6, panelH);
-            hwCtx.lineTo(ox, panelH);
-          } else {
-            hwCtx.moveTo(ox + panelW, 0);
-            hwCtx.lineTo(ox + panelW - cw, 0);
-            hwCtx.bezierCurveTo(ox + panelW - cw + 10, 140, ox + panelW - cw + 28, 260, ox + panelW - cw + 14, 360);
-            hwCtx.bezierCurveTo(ox + panelW - cw + 4, 420, ox + panelW - cw - 4, 455, ox + panelW - cw - 6, panelH);
-            hwCtx.lineTo(ox + panelW, panelH);
-          }
-          hwCtx.closePath();
-          hwCtx.clip();
-          for (let i = 0; i < cw + 8; i++) {
-            const px = isLeft ? ox + i : ox + panelW - 1 - i;
-            const u = i / cw;
-            const pleat = 0.5 + 0.5 * Math.sin(u * Math.PI * 5.0 + (isLeft ? idx * 0.7 : 1.3));
-            const edgeGlow = Math.pow(Math.max(0, u), 2.6);
-            const alpha = 0.90 - pleat * 0.20 - edgeGlow * 0.36;
-            const r = Math.round(30 + edgeGlow * 110 * variant.warm + pleat * 20);
-            const g = Math.round(16 + edgeGlow * 58 * variant.warm + pleat * 11);
-            const b = Math.round(10 + edgeGlow * 22 * variant.warm + pleat * 6);
-            hwCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.max(0.32, Math.min(0.94, alpha)).toFixed(3)})`;
-            hwCtx.fillRect(px, 0, 1, panelH);
-          }
-          hwCtx.restore();
-        };
-        drawCurtain(true, variant.curtainLeftW);
-        drawCurtain(false, variant.curtainRightW);
-
-        // Deep perimeter recessed sash AO vignette (top dark, lower sill catching warm spill)
-        const vig = hwCtx.createRadialGradient(ox + panelW * 0.5, panelH * 0.62, 65, ox + panelW * 0.5, panelH * 0.5, 290);
-        vig.addColorStop(0.0, 'rgba(255, 232, 190, 0.04)');
-        vig.addColorStop(0.65, 'rgba(18, 8, 4, 0.34)');
-        vig.addColorStop(1.0, 'rgba(8, 4, 2, 0.84)');
-        hwCtx.fillStyle = vig;
-        hwCtx.fillRect(ox, 0, panelW, panelH);
-
-        hwCtx.restore();
-      };
-
-      // Panel 0: dim amber study corner (lamp left-low), Panel 1: warm hearth glow, Panel 2: cozy reading lamp right
-      paintWindowPanel(0, { lampX: 0.34, lampY: 0.72, warm: 0.82, shelfLeft: false, curtainLeftW: 86, curtainRightW: 112 });
-      paintWindowPanel(1, { lampX: 0.54, lampY: 0.78, warm: 0.96, shelfLeft: true, curtainLeftW: 108, curtainRightW: 94 });
-      paintWindowPanel(2, { lampX: 0.68, lampY: 0.68, warm: 0.90, shelfLeft: true, curtainLeftW: 98, curtainRightW: 78 });
-
-      const heroGlowTex = new CanvasTexture(heroWinCanvas);
-      heroGlowTex.colorSpace = SRGBColorSpace;
-      heroGlowTex.anisotropy = Math.min(maxAnisotropy, 16);
-      clonedTextures.push(heroGlowTex);
-
-      const glowMatHero = new MeshBasicMaterial({
-        map: heroGlowTex,
-        color: new Color(0.95, 0.88, 0.78),
-        transparent: true,
-        opacity: 0.92,
+      // Feed exact world-space window emitters to izba_opaque_wood_and_stone log/sill spill patch
+      heroWinDefs.forEach((wd, idx) => {
+        heroSpillUniforms.uWinPos.value[idx]!.set(wd.cx, groundY + wd.cy, wd.cz);
+        heroSpillUniforms.uWinNorm.value[idx]!.set(Math.sin(wd.rotY), 0, Math.cos(wd.rotY));
+        heroSpillUniforms.uWinPower.value[idx] = wd.power;
       });
-      extGlowMats.push(glowMatHero);
+      heroSpillUniforms.uWinSpillScale.value = 1.0;
+
+      // Layer 1 Material: True 2-stage ray-box Interior Mapping (17cm thick log-wall jamb reveal + spacious 3D room + gathered backlit sheer curtains)
+      heroRoomMat = new ShaderMaterial({
+        precision: 'highp',
+        side: FrontSide,
+        uniforms: {
+          uTime: { value: 0.0 },
+          uIntensity: { value: 1.0 },
+          uTint: { value: new Color('#ffba73') },
+          uFogColor: { value: new Color('#111b27') },
+          uFogDensity: { value: 0.0195 },
+          uFogHeight: { value: 9.5 },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec3 aWinCenter;
+          attribute vec3 aWinRight;
+          attribute vec3 aWinUp;
+          attribute vec3 aWinNormal;
+          attribute vec2 aWinSize;
+          attribute vec2 aWinMeta;
+
+          varying vec2 vUv;
+          varying vec2 vWinSize;
+          varying vec2 vWinMeta;
+          varying vec3 vCamLocal;
+          varying vec3 vP;
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+
+          void main() {
+            vUv = uv;
+            vWinSize = aWinSize;
+            vWinMeta = aWinMeta;
+
+            vec3 winWorldCenter = (modelMatrix * vec4(aWinCenter, 1.0)).xyz;
+            vec3 R = normalize(mat3(modelMatrix) * aWinRight);
+            vec3 U = normalize(mat3(modelMatrix) * aWinUp);
+            vec3 N = normalize(mat3(modelMatrix) * aWinNormal);
+            vec3 relCam = cameraPosition - winWorldCenter;
+
+            vCamLocal = vec3(dot(relCam, R), dot(relCam, U), dot(relCam, N));
+            vP = vec3((uv - 0.5) * aWinSize, 0.0);
+
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vec4 mv = viewMatrix * wp;
+            vFogDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+
+          uniform float uTime;
+          uniform float uIntensity;
+          uniform vec3 uTint;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          uniform float uFogHeight;
+
+          varying vec2 vUv;
+          varying vec2 vWinSize;
+          varying vec2 vWinMeta;
+          varying vec3 vCamLocal;
+          varying vec3 vP;
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+
+          float hash21(vec2 p) {
+            p = fract(p * vec2(123.34, 456.21));
+            p += dot(p, p + 45.32);
+            return fract(p.x * p.y);
+          }
+
+          float vnoise(vec2 p) {
+            vec2 i = floor(p);
+            vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            float a = hash21(i);
+            float b = hash21(i + vec2(1.0, 0.0));
+            float c = hash21(i + vec2(0.0, 1.0));
+            float d = hash21(i + vec2(1.0, 1.0));
+            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          }
+
+          vec3 timberPlanks(vec2 uv, float freq, float grainScale) {
+            float row = floor(uv.y * freq);
+            float rowF = fract(uv.y * freq);
+            float seam = smoothstep(0.0, 0.075, rowF) * smoothstep(1.0, 0.925, rowF);
+            float grain = vnoise(vec2(uv.x * grainScale + row * 3.17, uv.y * freq * 3.4));
+            float plankVar = 0.72 + 0.36 * hash21(vec2(row, 1.7));
+            return vec3(0.145, 0.064, 0.026) * plankVar * (0.68 + 0.40 * grain) * (0.18 + 0.82 * seam);
+          }
+
+          void main() {
+            float roomDepth = vWinMeta.x;
+            float roomId = vWinMeta.y;
+            float isStudy = step(abs(roomId - 0.0), 0.25);
+            float isHearth = step(abs(roomId - 1.0), 0.25);
+            float isNook = step(abs(roomId - 2.0), 0.25);
+            float isAttic = step(abs(roomId - 3.0), 0.25);
+
+            vec3 rd = normalize(vP - vCamLocal);
+            vec3 safeRd = vec3(
+              abs(rd.x) < 1e-4 ? (rd.x < 0.0 ? -1e-4 : 1e-4) : rd.x,
+              abs(rd.y) < 1e-4 ? (rd.y < 0.0 ? -1e-4 : 1e-4) : rd.y,
+              min(rd.z, -1e-4)
+            );
+            vec3 invRd = 1.0 / safeRd;
+
+            // Gentle unique per-room tungsten/hearth flicker
+            float flick = 0.96 + 0.032 * sin(uTime * 2.8 + roomId * 3.7)
+                        + 0.016 * sin(uTime * 6.9 + roomId * 1.9);
+            float hearthFlick = 0.90 + 0.08 * sin(uTime * 5.2 + roomId)
+                              + 0.045 * sin(uTime * 11.4 + roomId * 2.7);
+            float roomFlick = mix(flick, hearthFlick, isHearth * 0.85);
+
+            // Stage 1: Solid 17cm deep log-wall window reveal / jamb box
+            float jambDepth = 0.17;
+            vec2 hs = vWinSize * 0.5;
+            float tBackJamb = -jambDepth * invRd.z;
+            vec2 jSign = vec2(safeRd.x > 0.0 ? 1.0 : -1.0, safeRd.y > 0.0 ? 1.0 : -1.0);
+            vec2 tWallJ = (jSign * hs - vP.xy) * invRd.xy;
+            float tJamb = min(min(tWallJ.x, tWallJ.y), tBackJamb);
+
+            vec3 roomCol = vec3(0.0);
+            float isJambHit = step(tJamb, tBackJamb - 0.0005);
+
+            if (isJambHit > 0.5) {
+              vec3 hp = vP + rd * tJamb;
+              float hitBottom = step(tWallJ.y, tWallJ.x) * step(safeRd.y, 0.0);
+              float hitTop = step(tWallJ.y, tWallJ.x) * step(0.0, safeRd.y);
+              float woodGrain = 0.72 + 0.38 * vnoise(vec2(hp.x * 16.0 + hp.y * 16.0, hp.z * 32.0));
+              // Inner edge nearest the lit room catches bright golden bounce; outer sash stays dark walnut!
+              float depthBounce = smoothstep(-0.005, -jambDepth, hp.z);
+              float cornerAO = smoothstep(0.0, 0.08, min(hs.x - abs(hp.x), hs.y - abs(hp.y)) + 0.02);
+              vec3 jambAlbedo = vec3(0.075, 0.042, 0.024) * woodGrain;
+              vec3 sillBoost = mix(vec3(0.62, 0.36, 0.17), vec3(1.18, 0.68, 0.30), hitBottom);
+              sillBoost *= mix(1.0, 0.38, hitTop);
+              float roomAmp = mix(1.0, 0.62, isAttic);
+              roomCol = jambAlbedo * (0.14 + 2.6 * depthBounce * roomAmp) * sillBoost * uTint * (0.58 + 0.42 * cornerAO);
+              // Faint golden rim catch right along the beveled wooden sill edge
+              roomCol += hitBottom * uTint * vec3(0.32, 0.16, 0.05) * pow(depthBounce, 1.8) * roomAmp;
+            } else {
+              // Stage 2: Spacious interior cabin room behind the 17cm wall thickness
+              vec3 p0 = vP + rd * tBackJamb;
+              float rx0 = -hs.x - 0.58;
+              float rx1 = hs.x + 0.58;
+              float ry0 = -hs.y - 0.44;
+              float ry1 = hs.y + (isAttic > 0.5 ? 0.30 : 0.54);
+              float zBack = -roomDepth;
+
+              float tZ = (zBack - p0.z) * invRd.z;
+              float tX = ((safeRd.x > 0.0 ? rx1 : rx0) - p0.x) * invRd.x;
+              float tY = ((safeRd.y > 0.0 ? ry1 : ry0) - p0.y) * invRd.y;
+              float tRoom = min(tZ, min(tX, tY));
+              vec3 hp = p0 + rd * tRoom;
+
+              // Practical 3D light anchor per unique room (world-coherent position inside the box!)
+              vec3 lampPos = vec3(-0.34, -0.06, -roomDepth * 0.62); // Room 0: desk lamp back-left
+              vec3 lampCol = vec3(1.0, 0.68, 0.32);
+              if (isHearth > 0.5) {
+                lampPos = vec3(0.18, -0.18, -roomDepth * 0.72); // Room 1: hearth + warm low table glow
+                lampCol = vec3(1.0, 0.52, 0.20);
+              } else if (isNook > 0.5) {
+                lampPos = vec3(0.32, 0.02, -roomDepth * 0.58); // Room 2: reading lamp back-right
+                lampCol = vec3(1.0, 0.72, 0.38);
+              } else if (isAttic > 0.5) {
+                lampPos = vec3(-0.14, -0.08, -roomDepth * 0.54); // Room 3: dim attic lantern
+                lampCol = vec3(1.0, 0.58, 0.24);
+              }
+
+              float distLamp = length(hp - lampPos);
+              float lampFalloff = 1.0 / (0.26 + distLamp * distLamp * 2.55);
+              float ambFill = isAttic > 0.5 ? 0.11 : 0.10;
+
+              // Determine hit face normal for real 3D lighting & wood planks
+              vec3 hitN = vec3(0.0, 0.0, 1.0);
+              vec3 albedo = vec3(0.14, 0.062, 0.026);
+              if (tZ <= tX && tZ <= tY) {
+                hitN = vec3(0.0, 0.0, 1.0);
+                vec2 wallUv = vec2((hp.x - rx0) / (rx1 - rx0), (hp.y - ry0) / (ry1 - ry0));
+                albedo = timberPlanks(wallUv, 7.5, 9.0);
+                // Architectural back-wall details unique to each room!
+                if (isStudy > 0.5) {
+                  // Dark walnut framed wall sketch near center-right
+                  float pic = step(abs(hp.x - 0.14), 0.24) * step(abs(hp.y - 0.16), 0.20);
+                  float picIn = step(abs(hp.x - 0.14), 0.19) * step(abs(hp.y - 0.16), 0.15);
+                  albedo = mix(albedo, vec3(0.032, 0.016, 0.008), pic);
+                  albedo = mix(albedo, vec3(0.22, 0.16, 0.10), picIn * 0.72);
+                } else if (isHearth > 0.5) {
+                  // Crisp dark fieldstone chimney breast on right + rich hearth fire bounce low down
+                  float hearthCol = step(0.12, hp.x) * step(hp.x, 0.74);
+                  float stNoise = vnoise(hp.xy * 13.0) * 0.65 + vnoise(hp.xy * 28.0) * 0.35;
+                  albedo = mix(albedo, vec3(0.075, 0.058, 0.048) * (0.58 + 0.52 * stNoise), hearthCol * 0.90);
+                  // Crisp recessed arched firebox ember glow (never a blurry flat peach orb!)
+                  vec2 fbp = vec2(hp.x - 0.40, hp.y - ry0 - 0.20);
+                  float arch = smoothstep(0.19, 0.14, abs(fbp.x)) * smoothstep(0.26, 0.16, fbp.y + fbp.x * fbp.x * 2.2) * smoothstep(-0.08, -0.02, fbp.y);
+                  float fireTongue = exp(-dot(fbp * vec2(3.6, 2.2), fbp * vec2(3.6, 2.2)) * 2.6);
+                  roomCol += mix(vec3(0.85, 0.22, 0.03), vec3(1.65, 0.82, 0.24), fireTongue) * arch * roomFlick * 0.95;
+                } else if (isNook > 0.5) {
+                  // Tall dark bookcase edge hugging far left back wall
+                  float caseM = step(hp.x, -0.18) * step(hp.y, 0.46);
+                  float shelves = smoothstep(0.04, 0.10, abs(fract(hp.y * 5.2) - 0.5));
+                  albedo = mix(albedo, vec3(0.032, 0.015, 0.008) * (0.35 + 0.65 * shelves), caseM * 0.88);
+                } else {
+                  // Dim pitched attic rafters across back gable
+                  float roofL = smoothstep(0.02, -0.06, hp.y - (0.38 - abs(hp.x) * 0.68));
+                  albedo *= mix(0.12, 1.0, roofL);
+                }
+              } else if (tX <= tY) {
+                hitN = vec3(safeRd.x > 0.0 ? -1.0 : 1.0, 0.0, 0.0);
+                vec2 sideUv = vec2((-hp.z) / roomDepth, (hp.y - ry0) / (ry1 - ry0));
+                albedo = timberPlanks(sideUv, 7.5, 6.0) * 0.86;
+                // Bookshelf / cabinet recess on right wall of Room 0
+                if (isStudy > 0.5 && safeRd.x > 0.0) {
+                  float sh = smoothstep(0.05, 0.12, abs(fract(hp.y * 5.5) - 0.5));
+                  albedo *= (0.35 + 0.45 * sh);
+                }
+              } else if (safeRd.y > 0.0) {
+                // Ceiling beams (deep moody overhead timber rafters)
+                hitN = vec3(0.0, -1.0, 0.0);
+                vec2 ceilUv = vec2((hp.x - rx0) / (rx1 - rx0), (-hp.z) / roomDepth);
+                float joist = smoothstep(0.14, 0.24, abs(fract(ceilUv.y * 4.0) - 0.5));
+                albedo = timberPlanks(ceilUv, 6.0, 8.0) * (0.28 + 0.35 * joist) * 0.48;
+              } else {
+                // Wide oak plank floor catching warm specular sheen from lamp/hearth
+                hitN = vec3(0.0, 1.0, 0.0);
+                vec2 floorUv = vec2((-hp.z) / roomDepth, (hp.x - rx0) / (rx1 - rx0));
+                albedo = timberPlanks(floorUv, 8.5, 10.0) * 1.12;
+                float rug = step(abs(hp.x), 0.52) * step(abs(hp.z + roomDepth * 0.55), 0.55);
+                albedo = mix(albedo, vec3(0.20, 0.072, 0.042), rug * 0.68);
+              }
+
+              // Real corner AO inside the 3D room box so depth reads crisply!
+              float aoX = smoothstep(0.0, 0.30, min(hp.x - rx0, rx1 - hp.x));
+              float aoY = smoothstep(0.0, 0.28, min(hp.y - ry0, ry1 - hp.y));
+              float aoZ = smoothstep(0.0, 0.32, hp.z - zBack);
+              float boxAO = 0.24 + 0.76 * clamp(aoX * 0.48 + aoY * 0.42 + aoZ * 0.52, 0.0, 1.0);
+              // Deep subtle shadow corners (warm/cool chiaroscuro without washing out blacks!)
+              vec3 coolBounce = vec3(0.014, 0.022, 0.036) * (1.0 - clamp(lampFalloff * 0.75, 0.0, 1.0));
+              vec3 toLamp = normalize(lampPos - hp);
+              float ndl = max(dot(hitN, toLamp), 0.0) * 0.80 + 0.20;
+              vec3 richTint = vec3(1.0, 0.68, 0.36);
+              roomCol += albedo * (lampCol * richTint * uTint * lampFalloff * ndl * 3.15 + vec3(ambFill, ambFill * 0.55, ambFill * 0.28) * uTint + coolBounce) * boxAO * roomFlick;
+
+              // Ray-billboard crisp glowing practical lamp shade & filament bulb INSIDE the 3D room!
+              if (isAttic < 0.5 && isHearth < 0.5) {
+                float tLamp = (lampPos.z - p0.z) * invRd.z;
+                if (tLamp > 0.0 && tLamp < tRoom) {
+                  vec3 lp = p0 + rd * tLamp - lampPos;
+                  float shadeW = mix(0.145, 0.095, clamp((lp.y + 0.08) / 0.19, 0.0, 1.0));
+                  float shade = smoothstep(shadeW + 0.012, shadeW - 0.006, abs(lp.x))
+                              * smoothstep(-0.085, -0.070, lp.y)
+                              * smoothstep(0.115, 0.100, lp.y);
+                  float shadeGrad = 0.72 + 0.48 * exp(-lp.y * lp.y * 260.0);
+                  float halo = exp(-dot(lp.xy, lp.xy) * 18.0) * 0.34;
+                  float stem = step(abs(lp.x), 0.018) * step(lp.y, -0.075) * step(-0.36, lp.y);
+                  float base = step(abs(lp.x), 0.085) * step(lp.y, -0.32) * step(-0.38, lp.y);
+                  roomCol = mix(roomCol, vec3(0.04, 0.02, 0.01), max(stem, base) * 0.92);
+                  // Crisp warm linen lamp shade + subtle tight bloom halo (never a foggy white ball!)
+                  roomCol = mix(roomCol, lampCol * vec3(1.12, 0.88, 0.52) * shadeGrad * 1.48 * roomFlick, shade);
+                  roomCol += lampCol * halo * roomFlick;
+                }
+              } else if (isHearth > 0.5) {
+                // Crisp forged-iron hanging oil lantern with small glowing glass globe & warm filament
+                vec3 lanternP = vec3(-0.18, 0.16, -roomDepth * 0.48);
+                float tL = (lanternP.z - p0.z) * invRd.z;
+                if (tL > 0.0 && tL < tRoom) {
+                  vec3 lp = p0 + rd * tL - lanternP;
+                  float cord = step(abs(lp.x), 0.007) * step(0.09, lp.y);
+                  float cap = smoothstep(0.095, 0.075, abs(lp.x)) * smoothstep(0.06, 0.09, lp.y) * smoothstep(0.11, 0.09, lp.y);
+                  float cage = smoothstep(0.062, 0.052, abs(lp.x)) * smoothstep(-0.07, -0.055, lp.y) * smoothstep(0.065, 0.05, lp.y);
+                  float glassCore = exp(-dot(lp.xy * vec2(1.15, 0.9), lp.xy * vec2(1.15, 0.9)) * 220.0);
+                  float halo = exp(-dot(lp.xy, lp.xy) * 18.0) * 0.28;
+                  roomCol = mix(roomCol, vec3(0.032, 0.018, 0.01), max(cord, cap) * 0.92);
+                  roomCol += vec3(1.0, 0.62, 0.22) * (cage * 0.52 + glassCore * 1.75 + halo) * flick;
+                }
+              } else {
+                // Warm poetic attic lantern glow (visible clearly once straight-on haze is removed!)
+                vec3 atticP = vec3(-0.06, -0.06, -roomDepth * 0.48);
+                float tA = (atticP.z - p0.z) * invRd.z;
+                if (tA > 0.0 && tA < tRoom) {
+                  vec3 lp = p0 + rd * tA - atticP;
+                  float flame = exp(-dot(lp.xy, lp.xy) * 110.0);
+                  float halo = exp(-dot(lp.xy, lp.xy) * 14.0) * 0.55;
+                  roomCol += vec3(1.0, 0.60, 0.22) * (flame * 1.55 + halo) * flick;
+                }
+              }
+
+              // Mid-depth foreground furniture edge (tabletop / chair wingback / potted silhouette) for crisp walk-past parallax!
+              float zMid = -jambDepth - 0.36;
+              float tMid = (zMid - vP.z) * invRd.z;
+              if (tMid > tBackJamb && tMid < tBackJamb + tRoom) {
+                vec3 mp = vP + rd * tMid;
+                float furn = 0.0;
+                if (isStudy > 0.5) {
+                  // Slight corner edge of desk & stacked books lower-right
+                  furn = smoothstep(-0.22, -0.28, mp.y) * smoothstep(-0.02, 0.06, mp.x);
+                } else if (isHearth > 0.5) {
+                  // Dark chair back silhouette lower-left
+                  furn = smoothstep(-0.14, -0.20, mp.y) * smoothstep(0.02, -0.06, mp.x);
+                } else if (isNook > 0.5) {
+                  // Cozy low tabletop / mug edge lower-left
+                  furn = smoothstep(-0.26, -0.32, mp.y) * smoothstep(0.08, 0.0, mp.x);
+                }
+                roomCol = mix(roomCol, vec3(0.032, 0.016, 0.009) * (0.6 + 0.4 * lampFalloff), furn * 0.72);
+              }
+            }
+
+            // Stage 3: Translucent gathered linen sheer curtains recessed at z = -0.075 (true parallax behind outer glass!)
+            float tCurt = -0.075 * invRd.z;
+            if (tCurt > 0.0 && tCurt < tJamb && isAttic < 0.5) {
+              vec3 cp = vP + rd * tCurt;
+              vec2 cuv = cp.xy / vWinSize + 0.5;
+              if (cuv.x > 0.0 && cuv.x < 1.0 && cuv.y > 0.0 && cuv.y < 1.0) {
+                float cwL = isStudy > 0.5 ? 0.22 : isHearth > 0.5 ? 0.26 : 0.24;
+                float cwR = isStudy > 0.5 ? 0.27 : isHearth > 0.5 ? 0.23 : 0.20;
+                float gather = 0.052 * pow(abs(cuv.y - 0.34), 1.35) - 0.028 * (1.0 - cuv.y);
+                float edgeL = smoothstep(cwL + gather + 0.035, cwL + gather - 0.055, cuv.x);
+                float edgeR = smoothstep(1.0 - cwR - gather - 0.035, 1.0 - cwR - gather + 0.055, cuv.x);
+                float curtMask = clamp(max(edgeL, edgeR), 0.0, 1.0);
+                float pleat = 0.42 + 0.58 * sin(cuv.x * 78.0 + sin(cuv.y * 5.2) * 1.2 + roomId * 2.1);
+                // Bright warm translucent backlit edge where room lamp shines through thin gathered linen!
+                float backlitEdge = pow(clamp(1.0 - abs(cuv.x - (cuv.x < 0.5 ? cwL : 1.0 - cwR)) * 6.5, 0.0, 1.0), 1.7);
+                vec3 curtDark = vec3(0.065, 0.030, 0.014) * pleat;
+                vec3 curtLit = uTint * vec3(0.68, 0.36, 0.14) * (0.42 + 0.58 * pleat);
+                vec3 curtCol = mix(curtDark, curtLit, 0.28 + 0.72 * backlitEdge) * roomFlick;
+                roomCol = mix(roomCol, curtCol, curtMask * (0.62 + 0.26 * (1.0 - backlitEdge)));
+              }
+            }
+
+            // Perimeter sash AO darkening so window panes sit deeply embedded inside the timber crossbars
+            float sashAO = smoothstep(0.0, 0.13, vUv.x) * smoothstep(1.0, 0.87, vUv.x)
+                         * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+            vec3 finalCol = roomCol * (0.46 + 0.54 * sashAO) * uIntensity;
+            finalCol *= mix(1.0, 0.92, isAttic);
+
+            // Height-based exponential valley fog matching scene atmosphere
+            float distFog = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+            float hFog = 1.0 - smoothstep(0.0, uFogHeight, vWorldPos.y);
+            float combinedFog = clamp(distFog * mix(0.72, 1.0, hFog), 0.0, 1.0);
+            finalCol = mix(finalCol, uFogColor, combinedFog);
+
+            gl_FragColor = vec4(clamp(finalCol, 0.0, 1.9), 1.0);
+          }
+        `,
+      });
 
       const mullionMatHero = new MeshStandardMaterial({
-        color: '#1e130c',
-        roughness: 0.76,
-        metalness: 0.04,
+        color: '#1b110b',
+        roughness: 0.64,
+        metalness: 0.06,
+        envMapIntensity: 0.65,
       });
-      const outerGlassMatHero = new MeshStandardMaterial({
-        color: '#8ab2de',
-        roughness: 0.09,
-        metalness: 0.18,
-        opacity: 0.24,
+
+      // Layer 3 Material: Antique hand-blown wavy crown glass with Schlick Fresnel (F0=0.04),
+      // reflected night sky + pine treeline + soft moon/campfire glints & sash-corner patina!
+      heroGlassMat = new ShaderMaterial({
+        precision: 'highp',
         transparent: true,
         depthWrite: false,
-        envMapIntensity: 1.65,
+        side: FrontSide,
+        uniforms: {
+          uSkyZenith: { value: new Color('#09101d') },
+          uSkyMid: { value: new Color('#142032') },
+          uSkyHorizon: { value: new Color('#223448') },
+          uMoonDir: { value: new Vector3(-0.08, 0.34, -0.935).normalize() },
+          uBonfireWorld: { value: new Vector3(7.6, 1.05, 4.6) },
+          uReflectStrength: { value: 1.0 },
+          uFogColor: { value: new Color('#111b27') },
+          uFogDensity: { value: 0.0195 },
+          uFogHeight: { value: 9.5 },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec2 aWinMeta;
+          varying vec2 vUv;
+          varying vec2 vWinMeta;
+          varying vec3 vWorldNormal;
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+
+          void main() {
+            vUv = uv;
+            vWinMeta = aWinMeta;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            vWorldNormal = normalize(mat3(modelMatrix) * normal);
+            vec4 mv = viewMatrix * wp;
+            vFogDepth = -mv.z;
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+
+          uniform vec3 uSkyZenith;
+          uniform vec3 uSkyMid;
+          uniform vec3 uSkyHorizon;
+          uniform vec3 uMoonDir;
+          uniform vec3 uBonfireWorld;
+          uniform float uReflectStrength;
+          uniform vec3 uFogColor;
+          uniform float uFogDensity;
+          uniform float uFogHeight;
+
+          varying vec2 vUv;
+          varying vec2 vWinMeta;
+          varying vec3 vWorldNormal;
+          varying vec3 vWorldPos;
+          varying float vFogDepth;
+
+          void main() {
+            vec3 N = normalize(vWorldNormal);
+            vec3 V = normalize(cameraPosition - vWorldPos);
+
+            // Subtle antique hand-blown crown-glass wave normal perturbation (per-window seed)
+            float seed = vWinMeta.y * 2.31;
+            float w1 = sin(vUv.x * 11.0 + vUv.y * 4.5 + seed) * cos(vUv.y * 9.0 - seed);
+            float w2 = sin(vUv.x * 19.0 - vUv.y * 13.0 + seed * 1.7) * 0.45;
+            vec3 tangent = normalize(abs(N.y) < 0.9 ? cross(vec3(0.0, 1.0, 0.0), N) : vec3(1.0, 0.0, 0.0));
+            vec3 bitan = normalize(cross(N, tangent));
+            vec3 nw = normalize(N + tangent * ((w1 + w2) * 0.036) + bitan * ((w1 - w2) * 0.028));
+
+            float NoV = clamp(dot(nw, V), 0.0, 1.0);
+            // Physical dielectric Schlick Fresnel (glass F0 = 0.04)
+            float fresnel = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+
+            // World-space sky + jagged distant pine treeline reflection
+            vec3 R = reflect(-V, nw);
+            float skyT = clamp(R.y * 1.85 + 0.14, 0.0, 1.0);
+            vec3 skyRefl = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.48, skyT));
+            skyRefl = mix(skyRefl, uSkyZenith, smoothstep(0.45, 1.0, skyT));
+
+            float az = atan(R.x, R.z);
+            float treeLine = 0.04 + 0.085 * abs(sin(az * 9.0 + 0.6)) + 0.045 * sin(az * 23.0 + 1.4);
+            float isTree = 1.0 - smoothstep(treeLine - 0.015, treeLine + 0.03, R.y);
+            vec3 envRefl = mix(skyRefl * 1.38, vec3(0.018, 0.028, 0.042), isTree * 0.85);
+
+            // Crisp moon/sky specular glint across wavy glass
+            vec3 moonR = normalize(vec3(uMoonDir.x * 0.85, max(0.15, uMoonDir.y), abs(uMoonDir.z)));
+            float moonSpec = pow(max(dot(R, moonR), 0.0), 42.0) * 0.55;
+            envRefl += vec3(0.72, 0.84, 1.0) * moonSpec;
+
+            // Subtle warm campfire grazing glint on outer glass facing the clearing fire
+            vec3 toFire = normalize(uBonfireWorld - vWorldPos);
+            float fireGlint = pow(max(dot(R, toFire), 0.0), 16.0) * smoothstep(-0.1, 0.6, dot(N, toFire));
+            envRefl += vec3(1.0, 0.52, 0.18) * fireGlint * 0.48;
+
+            // Subtle antique sash-corner dust patina (kept crystal-clear straight-on, visible only in outer corners!)
+            float edgeD = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+            float dust = smoothstep(0.14, 0.0, edgeD) * 0.065;
+            vec3 dustCol = mix(vec3(0.28, 0.19, 0.12), uSkyHorizon * 1.1, 0.45);
+
+            // Crystal-clear straight-on (~3.5%), strong grazing Fresnel sky/pine reflection (~45–60% at 45–75 deg)!
+            float grazing = pow(1.0 - NoV, 4.0);
+            float alpha = clamp((fresnel * 0.55 + grazing * 0.48 + dust * 0.55) * uReflectStrength, 0.0, 0.62);
+            vec3 col = mix(envRefl, dustCol, dust);
+
+            float distFog = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+            float hFog = 1.0 - smoothstep(0.0, uFogHeight, vWorldPos.y);
+            float combinedFog = clamp(distFog * mix(0.72, 1.0, hFog), 0.0, 1.0);
+            col = mix(col, uFogColor, combinedFog);
+
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
       });
-      heroWindowMats.push(mullionMatHero, outerGlassMatHero);
+
+      // Soft terrain-hugging warm ground light-pool spilled onto grass/soil directly below the 3 front windows
+      heroGroundSpillMat = new ShaderMaterial({
+        precision: 'highp',
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        uniforms: {
+          uColor: { value: new Color(1.0, 0.58, 0.22) },
+          uOpacity: { value: 0.13 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying vec2 vUv;
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            // Four-edge smooth mask guaranteeing zero visible border seams!
+            float e = smoothstep(0.0, 0.30, vUv.x) * smoothstep(1.0, 0.70, vUv.x)
+                    * smoothstep(0.0, 0.30, vUv.y) * smoothstep(1.0, 0.70, vUv.y);
+            float g = exp(-dot(p * vec2(1.0, 1.15), p * vec2(1.0, 1.15)) * 3.8) * e;
+            gl_FragColor = vec4(uColor * g * uOpacity, 1.0);
+          }
+        `,
+      });
+
+      heroWindowMats.push(heroRoomMat, mullionMatHero, heroGlassMat, heroGroundSpillMat);
       applyHeightFog(mullionMatHero, 9.5);
-      applyHeightFog(outerGlassMatHero, 9.5);
       const heroWinGroup = new Group();
       heroWinGroup.name = 'hero-recessed-windows';
 
       const innerGeos: BufferGeometry[] = [];
       const mullionGeos: BufferGeometry[] = [];
       const glassGeos: BufferGeometry[] = [];
+      const spillGeos: BufferGeometry[] = [];
       const winXform = new Matrix4();
 
-      const addHeroWindowGlow = (
-        cx: number,
-        cy: number,
-        cz: number,
-        w: number,
-        h: number,
-        rotY: number,
-        panelIdx = 0
-      ) => {
+      const pushConstVecAttr = (geo: BufferGeometry, name: string, count: number, values: number[]) => {
+        const arr = new Float32Array(count * values.length);
+        for (let i = 0; i < count; i++) {
+          for (let k = 0; k < values.length; k++) arr[i * values.length + k] = values[k]!;
+        }
+        geo.setAttribute(name, new BufferAttribute(arr, values.length));
+      };
+
+      const addHeroWindowGlow = (wd: HeroWindowDef) => {
+        const { cx, cy, cz, w, h, rotY, depth, roomId } = wd;
         winXform.makeRotationY(rotY).setPosition(cx, cy, cz);
 
-        // Layer 1: Recessed unique curtained interior plane (UV mapped to panel 0, 1, or 2 in the 3-panel atlas)
-        const innerGeo = new PlaneGeometry(w, h);
-        const uvAttr = innerGeo.attributes.uv!;
-        for (let i = 0; i < uvAttr.count; i++) {
-          const u = uvAttr.getX(i);
-          uvAttr.setX(i, (panelIdx + u) / 3);
-        }
+        // Layer 1: Parallax room plane recessed flush inside carved casing (z = -0.008)
+        const innerGeo = new PlaneGeometry(w - 0.008, h - 0.008);
+        const vCount = innerGeo.attributes.position!.count;
+        pushConstVecAttr(innerGeo, 'aWinCenter', vCount, [cx, cy, cz]);
+        pushConstVecAttr(innerGeo, 'aWinRight', vCount, [Math.cos(rotY), 0, -Math.sin(rotY)]);
+        pushConstVecAttr(innerGeo, 'aWinUp', vCount, [0, 1, 0]);
+        pushConstVecAttr(innerGeo, 'aWinNormal', vCount, [Math.sin(rotY), 0, Math.cos(rotY)]);
+        pushConstVecAttr(innerGeo, 'aWinSize', vCount, [w - 0.008, h - 0.008]);
+        pushConstVecAttr(innerGeo, 'aWinMeta', vCount, [depth, roomId]);
+        innerGeo.translate(0, 0, -0.008);
         innerGeo.applyMatrix4(winXform);
         innerGeos.push(innerGeo);
 
-        // Layer 2: Crisp 3D weathered dark-walnut cross-mullions & slim perimeter sash (~0.025m deep)
-        const mDepth = 0.026;
-        const mZ = 0.02;
-        const lip = 0.024;
-        const barW = 0.026;
-        const transomY = -h * 0.18;
-        const upperH = h * 0.5 - transomY - lip * 0.5;
+        // Layer 2: True divided-light dark-walnut cross-mullions seated IN FRONT of the glass & flush inside casing
+        const mDepth = 0.024;
+        const mZ = 0.012;
+        const lip = 0.022;
+        const barW = 0.022;
+        const fw = w - 0.008;
+        const fh = h - 0.008;
+        const transomY = -fh * 0.18;
+        const upperH = fh * 0.5 - transomY - lip * 0.5;
         const pushMullion = (bw: number, bh: number, lx: number, ly: number) => {
           const g = new BoxGeometry(bw, bh, mDepth);
           g.translate(lx, ly, mZ);
           g.applyMatrix4(winXform);
           mullionGeos.push(g);
         };
-        pushMullion(w, lip, 0, h * 0.5 - lip * 0.5);
-        pushMullion(w, lip, 0, -h * 0.5 + lip * 0.5);
-        pushMullion(lip, h, -w * 0.5 + lip * 0.5, 0);
-        pushMullion(lip, h, w * 0.5 - lip * 0.5, 0);
-        pushMullion(w - lip * 1.4, barW, 0, transomY);
+        pushMullion(fw, lip, 0, fh * 0.5 - lip * 0.5);
+        pushMullion(fw, lip, 0, -fh * 0.5 + lip * 0.5);
+        pushMullion(lip, fh, -fw * 0.5 + lip * 0.5, 0);
+        pushMullion(lip, fh, fw * 0.5 - lip * 0.5, 0);
+        pushMullion(fw - lip * 1.4, barW, 0, transomY);
         pushMullion(barW, upperH, 0, transomY + upperH * 0.5);
 
-        // Layer 3: Thin reflective outer glass pane catching cool moonlight PMREM sheen
-        const glassGeo = new PlaneGeometry(w - 0.01, h - 0.01);
-        glassGeo.translate(0, 0, 0.036);
+        // Layer 3: Recessed antique wavy crown-glass pane BEHIND the outer walnut muntin faces (never washing bars blue!)
+        const glassGeo = new PlaneGeometry(fw - 0.016, fh - 0.016);
+        pushConstVecAttr(glassGeo, 'aWinMeta', glassGeo.attributes.position!.count, [depth, roomId]);
+        glassGeo.translate(0, 0, 0.006);
         glassGeo.applyMatrix4(winXform);
         glassGeos.push(glassGeo);
-      };
-      // Exact recessed Izba window frame openings with distinct panel vignettes per window
-      addHeroWindowGlow(-1.326, 1.749, 3.195, 0.78, 0.96, 0, 0);
-      addHeroWindowGlow(0.90, 1.749, 3.195, 0.78, 0.96, 0, 1);
-      addHeroWindowGlow(3.126, 1.749, 3.195, 0.78, 0.96, 0, 2);
-      addHeroWindowGlow(0.90, 4.053, 3.19, 0.56, 0.68, 0, 0);
-      addHeroWindowGlow(4.79, 1.791, -0.308, 0.64, 0.78, Math.PI / 2, 2);
-      addHeroWindowGlow(0.90, 1.769, -3.19, 0.60, 0.74, Math.PI, 1);
-      addHeroWindowGlow(-5.36, 1.45, -0.598, 0.54, 0.66, -Math.PI / 2, 0);
 
-      // Merge 56 per-piece window meshes into 3 draw calls total (glow, mullions, outer glass).
+        // Ground warm light pool under the 3 front ground-floor windows hugging terrain contour
+        if (rotY === 0 && cy < 2.5) {
+          const sg = new PlaneGeometry(2.6, 2.3, 6, 6);
+          sg.rotateX(-Math.PI / 2);
+          const posAttr = sg.attributes.position!;
+          for (let i = 0; i < posAttr.count; i++) {
+            const wx = cx + posAttr.getX(i);
+            const wz = cz + 1.12 + posAttr.getZ(i);
+            posAttr.setXYZ(i, wx, getGroundHeight(wx, wz) - groundY + 0.04, wz);
+          }
+          sg.computeVertexNormals();
+          spillGeos.push(sg);
+        }
+      };
+
+      for (const wd of heroWinDefs) addHeroWindowGlow(wd);
+
+      // Merge into 4 minimal draw calls total (parallax rooms, mullions, wavy glass, ground pools).
       const mergedInner = mergeGeometries(innerGeos, false);
       const mergedMullions = mergeGeometries(mullionGeos, false);
       const mergedGlass = mergeGeometries(glassGeos, false);
+      const mergedSpills = mergeGeometries(spillGeos, false);
       for (const g of innerGeos) g.dispose();
       for (const g of mullionGeos) g.dispose();
       for (const g of glassGeos) g.dispose();
+      for (const g of spillGeos) g.dispose();
       if (mergedInner) {
-        const m = new Mesh(mergedInner, glowMatHero);
+        const m = new Mesh(mergedInner, heroRoomMat);
         m.name = 'hero-windows-glow';
+        m.renderOrder = 0;
         heroWinGroup.add(m);
       }
       if (mergedMullions) {
         const m = new Mesh(mergedMullions, mullionMatHero);
         m.name = 'hero-windows-mullions';
+        m.renderOrder = 2;
         heroWinGroup.add(m);
       }
       if (mergedGlass) {
-        const m = new Mesh(mergedGlass, outerGlassMatHero);
+        const m = new Mesh(mergedGlass, heroGlassMat);
         m.name = 'hero-windows-glass';
+        m.renderOrder = 1;
+        heroWinGroup.add(m);
+      }
+      if (mergedSpills) {
+        const m = new Mesh(mergedSpills, heroGroundSpillMat);
+        m.name = 'hero-windows-ground-spill';
+        m.renderOrder = 1;
         heroWinGroup.add(m);
       }
       anchorGroup.add(heroWinGroup);
@@ -2580,13 +3082,33 @@ export function buildCabin(
     for (const m of extShellMaterials) {
       m.lightMapIntensity = m.metalness > 0.5 ? preset.extLm * 0.72 : preset.extLm;
     }
-    for (const gm of extGlowMats) {
-      gm.opacity = moodId === 'night' ? 0.96 : moodId === 'dusk' ? 0.72 : 0.42;
-      gm.color.setRGB(
-        moodId === 'night' ? 1.0 : moodId === 'dusk' ? 0.88 : 0.68,
-        moodId === 'night' ? 0.94 : moodId === 'dusk' ? 0.8 : 0.68,
-        moodId === 'night' ? 0.84 : moodId === 'dusk' ? 0.72 : 0.7
+    heroSpillUniforms.uTime.value = time;
+    heroSpillUniforms.uWinSpillScale.value =
+      moodId === 'night' ? 0.82 : moodId === 'dusk' ? 0.52 : 0.12;
+    if (heroRoomMat) {
+      heroRoomMat.uniforms.uTime!.value = time;
+      heroRoomMat.uniforms.uIntensity!.value =
+        moodId === 'night' ? 1.12 : moodId === 'dusk' ? 0.78 : 0.34;
+      heroRoomMat.uniforms.uTint!.value.setRGB(
+        moodId === 'night' ? 1.0 : moodId === 'dusk' ? 0.96 : 0.85,
+        moodId === 'night' ? 0.68 : moodId === 'dusk' ? 0.64 : 0.72,
+        moodId === 'night' ? 0.38 : moodId === 'dusk' ? 0.38 : 0.58
       );
+      heroRoomMat.uniforms.uFogColor!.value.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
+      heroRoomMat.uniforms.uFogDensity!.value = mood.fogDensity;
+    }
+    if (heroGlassMat) {
+      heroGlassMat.uniforms.uSkyZenith!.value.setRGB(mood.skyZenith.r, mood.skyZenith.g, mood.skyZenith.b);
+      heroGlassMat.uniforms.uSkyMid!.value.setRGB(mood.skyMid.r, mood.skyMid.g, mood.skyMid.b);
+      heroGlassMat.uniforms.uSkyHorizon!.value.setRGB(mood.skyHorizon.r, mood.skyHorizon.g, mood.skyHorizon.b);
+      heroGlassMat.uniforms.uReflectStrength!.value =
+        moodId === 'night' ? 1.0 : moodId === 'dusk' ? 0.95 : 0.85;
+      heroGlassMat.uniforms.uFogColor!.value.setRGB(mood.fogColor.r, mood.fogColor.g, mood.fogColor.b);
+      heroGlassMat.uniforms.uFogDensity!.value = mood.fogDensity;
+    }
+    if (heroGroundSpillMat) {
+      heroGroundSpillMat.uniforms.uOpacity!.value =
+        moodId === 'night' ? 0.14 : moodId === 'dusk' ? 0.08 : 0.0;
     }
     const safeFade = Math.max(0, Math.min(1, glassFade));
     for (const mat of [winMatLeft, winMatRight, winMatSide]) {
@@ -2631,7 +3153,6 @@ export function buildCabin(
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
       ...heroWindowMats,
-      ...extGlowMats,
       ...vestibuleMats,
     ]) {
       mat.dispose();
