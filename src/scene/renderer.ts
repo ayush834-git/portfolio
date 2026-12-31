@@ -1,5 +1,4 @@
 import {
-  ACESFilmicToneMapping,
   AgXToneMapping,
   BackSide,
   Color,
@@ -102,9 +101,8 @@ export function createSceneRenderer(
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.maxDpr));
   renderer.setSize(width, height, false);
-  renderer.toneMapping = activeQuality.tier === 'low' ? AgXToneMapping : ACESFilmicToneMapping;
-  renderer.toneMappingExposure =
-    (activeQuality.tier === 'low' ? 1.04 : 1.12) * activeQuality.exposureBoost;
+  renderer.toneMapping = AgXToneMapping;
+  renderer.toneMappingExposure = 1.06 * activeQuality.exposureBoost;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = activeQuality.shadowMapEnabled;
   renderer.shadowMap.type = PCFSoftShadowMap;
@@ -360,7 +358,7 @@ export function createSceneRenderer(
     const dpr = Math.min(window.devicePixelRatio || 1, cfg.maxDpr);
     renderer.setPixelRatio(dpr);
     renderer.setSize(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), false);
-    renderer.toneMapping = cfg.tier === 'low' ? AgXToneMapping : ACESFilmicToneMapping;
+    renderer.toneMapping = AgXToneMapping;
 
     if (cfg.useComposer) {
       const ch = ensureComposer();
@@ -419,9 +417,7 @@ export function createSceneRenderer(
         scene.environmentIntensity = Math.min(0.32, MOOD_PRESETS[activeEnvId].envIntensity * 0.4) * envIntensityScale;
       }
       renderer.toneMappingExposure =
-        (activeQuality.tier !== 'low'
-          ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
-          : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
+        Math.max(1.04, Math.min(1.08, mood.exposure * 1.04)) *
         exposureScale *
         activeQuality.exposureBoost;
       if (enableBloom && composerHandle && activeQuality.useBloom) {
@@ -450,9 +446,7 @@ export function createSceneRenderer(
     }
 
     renderer.toneMappingExposure =
-      (activeQuality.tier !== 'low'
-        ? Math.max(1.08, Math.min(1.15, mood.exposure * 1.06))
-        : Math.max(1.0, Math.min(1.12, mood.exposure * 1.02))) *
+      Math.max(1.04, Math.min(1.08, mood.exposure * 1.04)) *
       exposureScale *
       activeQuality.exposureBoost;
     if (enableBloom && composerHandle && activeQuality.useBloom) {

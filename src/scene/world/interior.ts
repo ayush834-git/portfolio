@@ -18,7 +18,9 @@ import {
   FrontSide,
   Group,
   HalfFloatType,
+  HemisphereLight,
   InstancedMesh,
+  LightProbe,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix4,
@@ -46,6 +48,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GALLERY_ITEMS, type GalleryItem } from '../../config/gallery.ts';
@@ -86,7 +89,7 @@ export interface InteriorRig {
   startBackgroundLoad: () => Promise<void>;
   setQuality: (cfg: QualityTierConfig) => void;
   stokeFireplace: () => void;
-  captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => void;
+  captureReflectionProbe: (renderer: WebGLRenderer, scene: Scene) => Promise<void>;
   update: (
     time: number,
     dt: number,
@@ -195,88 +198,122 @@ function createCorkboardTexture(): CanvasTexture {
 }
 
 function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): CanvasTexture {
-  return makeCanvasTexture(320, 220, (ctx, w, h) => {
-    ctx.fillStyle = '#e5d8c0';
-    ctx.fillRect(0, 0, w, h);
+  // 2× resolution (640×440) with crisp high-contrast ink legible from 05 Process
+  return makeCanvasTexture(640, 440, (ctx, w, h) => {
+    ctx.scale(2, 2);
+    const lw = w / 2;
+    const lh = h / 2;
+    ctx.fillStyle = '#efe3cc';
+    ctx.fillRect(0, 0, lw, lh);
     ctx.strokeStyle = 'rgba(42, 48, 56, 0.14)';
-    ctx.lineWidth = 1;
-    for (let x = 20; x < w; x += 20) {
+    ctx.lineWidth = 0.75;
+    for (let x = 20; x < lw; x += 20) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
+      ctx.lineTo(x, lh);
       ctx.stroke();
     }
-    for (let y = 20; y < h; y += 20) {
+    for (let y = 20; y < lh; y += 20) {
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
+      ctx.lineTo(lw, y);
       ctx.stroke();
     }
-    ctx.strokeStyle = '#252220';
-    ctx.fillStyle = '#252220';
+    ctx.strokeStyle = '#1b1815';
+    ctx.fillStyle = '#1b1815';
     if (variant === 'elevation') {
       ctx.lineWidth = 2.4;
-      ctx.strokeRect(48, 72, 224, 108);
+      ctx.strokeRect(44, 70, 232, 108);
       ctx.beginPath();
-      ctx.moveTo(38, 78);
-      ctx.lineTo(160, 28);
-      ctx.lineTo(282, 78);
+      ctx.moveTo(34, 76);
+      ctx.lineTo(160, 24);
+      ctx.lineTo(286, 76);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(160, 28);
-      ctx.lineTo(160, 180);
+      ctx.moveTo(160, 24);
+      ctx.lineTo(160, 178);
       ctx.stroke();
       ctx.strokeStyle = '#b45c2a';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(102, 114, 48, 66);
-      ctx.strokeRect(184, 104, 54, 44);
-      ctx.font = '600 13px monospace';
-      ctx.fillText('CABIN SECTION · 9.2m x 7.8m', 48, 202);
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(98, 112, 50, 66);
+      ctx.strokeRect(184, 102, 56, 44);
+      ctx.font = '700 13px monospace';
+      ctx.fillText('CABIN SECTION · 9.2m x 7.8m', 42, 202);
     } else if (variant === 'notes') {
-      ctx.font = '600 16px monospace';
-      ctx.fillText('05 / WORKFLOW', 28, 42);
+      ctx.font = '700 18px monospace';
+      ctx.fillText('05 / WORKFLOW', 24, 42);
       ctx.strokeStyle = '#b45c2a';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(28, 54);
-      ctx.lineTo(240, 54);
+      ctx.moveTo(24, 54);
+      ctx.lineTo(294, 54);
       ctx.stroke();
-      ctx.font = '14px monospace';
-      ctx.fillText('I.   MODEL CONSTRAINT', 28, 92);
-      ctx.fillText('II.  BUILD THIN SLICE', 28, 124);
-      ctx.fillText('III. MEASURE & POLISH', 28, 156);
+      ctx.font = '700 15px monospace';
+      ctx.fillStyle = '#1c1814';
+      ctx.fillText('I.   SCOPE & SCHEMA', 24, 92);
+      ctx.fillText('II.  BUILD THIN SLICE', 24, 128);
+      ctx.fillText('III. VERIFY & SHIP', 24, 164);
+      ctx.font = '600 11px monospace';
+      ctx.fillStyle = '#5c3c24';
+      ctx.fillText('No guessing · Inspect live output', 24, 198);
     } else {
-      ctx.font = 'italic 18px Georgia, serif';
-      ctx.fillText('Build Checklist', 28, 42);
-      ctx.fillStyle = 'rgba(37, 34, 32, 0.34)';
-      for (let y = 72; y < 190; y += 22) {
-        ctx.strokeRect(28, y - 9, 10, 10);
-        ctx.fillRect(48, y - 5, y % 44 === 0 ? 185 : 225, 3);
-      }
+      ctx.font = '700 19px Georgia, serif';
+      ctx.fillStyle = '#171411';
+      ctx.fillText('Build Checklist', 20, 36);
+      ctx.strokeStyle = '#b45c2a';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(20, 46);
+      ctx.lineTo(298, 46);
+      ctx.stroke();
+
+      const items = [
+        'Scope problem & clean schema',
+        'Typed API + structured LLM pipeline',
+        'Fast UI, edge cases & mobile pass',
+        'Typecheck, unit tests & perf audit',
+        'Live Vercel deploy & iteration',
+      ];
+      items.forEach((label, idx) => {
+        const y = 76 + idx * 30;
+        // High-contrast checkbox with crisp green/ember check mark
+        ctx.fillStyle = '#1d4d32';
+        ctx.fillRect(20, y - 11, 14, 14);
+        ctx.strokeStyle = '#f3ead8';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(23, y - 4);
+        ctx.lineTo(26.5, y - 0.5);
+        ctx.lineTo(31.5, y - 8.5);
+        ctx.stroke();
+        ctx.fillStyle = '#181512';
+        ctx.font = '700 12.2px "Geist", "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(label, 42, y + 0.5);
+      });
     }
   });
 }
 
 function createCaptionPlateTexture(index: string, title: string, caption: string): CanvasTexture {
-  return makeCanvasTexture(1024, 208, (ctx, w, h) => {
-    ctx.fillStyle = '#141210';
+  return makeCanvasTexture(1024, 224, (ctx, w, h) => {
+    ctx.fillStyle = '#12100e';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#c99354';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#d49d5a';
+    ctx.lineWidth = 4.5;
     ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.strokeStyle = 'rgba(201, 147, 84, 0.28)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(212, 157, 90, 0.34)';
+    ctx.lineWidth = 1.6;
     ctx.strokeRect(14, 14, w - 28, h - 28);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f5eee3';
-    ctx.font = '700 40px "Geist", "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5, 76, w - 64);
+    ctx.fillStyle = '#faf4ea';
+    ctx.font = '700 48px "Geist", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5, 78, w - 56);
 
-    ctx.fillStyle = '#d8b786';
-    ctx.font = '500 24px "Geist", "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(caption, w * 0.5, 140, w - 64);
+    ctx.fillStyle = '#e8c996';
+    ctx.font = '600 29px "Geist", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(caption, w * 0.5, 150, w - 56);
   });
 }
 
@@ -1122,9 +1159,10 @@ export function buildInterior(
   const liteGlassTex = createLiteGlassFallbackTexture();
   disposableTextures.push(frostSmudgeTex, liteGlassTex);
 
-  // Static 128x128 CubeCamera reflection probe (blurred interior reflection on frosted night glass; 0 per-frame cost!)
+  // Static 128x128 CubeCamera reflection probe (frosted glass reflection + interior LightProbe bounce; 0 per-frame cost!)
   const probeRT = new WebGLCubeRenderTarget(128, {
     type: HalfFloatType,
+    format: RGBAFormat,
     generateMipmaps: true,
     minFilter: LinearMipmapLinearFilter,
     magFilter: LinearFilter,
@@ -1132,6 +1170,15 @@ export function buildInterior(
   const cubeCamera = new CubeCamera(0.2, 24, probeRT);
   cubeCamera.position.set(3.45, 1.72, 0.3);
   let probeCaptured = false;
+
+  // Interior shadow-lifting bounce lights added upfront so layer-31 precompile() includes them (0 PointLights added!)
+  const interiorHemiLight = new HemisphereLight(0x3d4f6e, 0x5c381f, 0.28);
+  interiorHemiLight.castShadow = false;
+  group.add(interiorHemiLight);
+
+  const interiorLightProbe = new LightProbe();
+  interiorLightProbe.intensity = 0.75;
+  group.add(interiorLightProbe);
 
   // Single-pass highp Fresnel glass ShaderMaterial (HIGH & BAL) with static CubeCamera reflection,
   // per-bay cold-edge condensation frost vignette, and optional Heartfelt-style layered raindrop shader!
@@ -1295,11 +1342,11 @@ export function buildInterior(
     matBoard.position.set(0, 0, 0.056);
     frameGroup.add(matBoard);
 
-    // Neutral non-sepia emissive screenshot plane so live UI colors stay razor-sharp & faithful
+    // Neutral non-sepia emissive screenshot plane so live UI colors stay crisp & high-contrast under AgX
     const artMat = new MeshStandardMaterial({
-      color: new Color(0x2e2e2e),
+      color: new Color(0x3a3a3a),
       emissive: new Color(0xffffff),
-      emissiveIntensity: 0.74,
+      emissiveIntensity: 0.94,
       roughness: 0.32,
       metalness: 0.05,
       toneMapped: true,
@@ -1351,9 +1398,9 @@ export function buildInterior(
             disposableTextures.push(t);
             artMat.map = t;
             artMat.emissiveMap = t;
-            artMat.color.setHex(0x2e2e2e);
+            artMat.color.setHex(0x3a3a3a);
             artMat.emissive.setHex(0xffffff);
-            artMat.emissiveIntensity = 0.74;
+            artMat.emissiveIntensity = 0.94;
             artMat.needsUpdate = true;
             resolve();
           },
@@ -1371,13 +1418,13 @@ export function buildInterior(
       map: plaqueTex,
       emissive: new Color(0xfff4e6),
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.42,
-      roughness: 0.55,
-      metalness: 0.12,
+      emissiveIntensity: 0.56,
+      roughness: 0.52,
+      metalness: 0.1,
     });
     disposableMaterials.push(plaqueMat);
-    const plaque = new Mesh(new PlaneGeometry(1.08, 0.22), plaqueMat);
-    plaque.position.set(0, -0.64, 0.038);
+    const plaque = new Mesh(new PlaneGeometry(1.12, 0.245), plaqueMat);
+    plaque.position.set(0, -0.645, 0.038);
     frameGroup.add(plaque);
 
     group.add(frameGroup);
@@ -2081,12 +2128,34 @@ export function buildInterior(
   const sheetElevTex = createSchematicSheetTexture('elevation');
   const sheetNotesTex = createSchematicSheetTexture('notes');
   const sheetListTex = createSchematicSheetTexture('list');
+  const maxCardAniso = Math.min(maxAnisotropy, 16);
+  sheetElevTex.anisotropy = maxCardAniso;
+  sheetNotesTex.anisotropy = maxCardAniso;
+  sheetListTex.anisotropy = maxCardAniso;
   disposableTextures.push(corkTex, sheetElevTex, sheetNotesTex, sheetListTex);
 
   const corkMat = new MeshStandardMaterial({ map: corkTex, roughness: 0.95, metalness: 0.0 });
-  const sheetElevMat = new MeshStandardMaterial({ map: sheetElevTex, roughness: 0.88 });
-  const sheetNotesMat = new MeshStandardMaterial({ map: sheetNotesTex, roughness: 0.88 });
-  const sheetListMat = new MeshStandardMaterial({ map: sheetListTex, roughness: 0.88 });
+  const sheetElevMat = new MeshStandardMaterial({
+    map: sheetElevTex,
+    emissive: new Color('#fff3df'),
+    emissiveMap: sheetElevTex,
+    emissiveIntensity: 0.18,
+    roughness: 0.88,
+  });
+  const sheetNotesMat = new MeshStandardMaterial({
+    map: sheetNotesTex,
+    emissive: new Color('#fff3df'),
+    emissiveMap: sheetNotesTex,
+    emissiveIntensity: 0.22,
+    roughness: 0.88,
+  });
+  const sheetListMat = new MeshStandardMaterial({
+    map: sheetListTex,
+    emissive: new Color('#fff3df'),
+    emissiveMap: sheetListTex,
+    emissiveIntensity: 0.24,
+    roughness: 0.88,
+  });
   disposableMaterials.push(corkMat, sheetElevMat, sheetNotesMat, sheetListMat);
 
   const pinboard = new Group();
@@ -2110,15 +2179,15 @@ export function buildInterior(
     sh.position.set(x, y, 0.056);
     sh.rotation.z = rotZ;
     pinboard.add(sh);
-    // Tiny brass thumbtack
-    const tack = new Mesh(new SphereGeometry(0.014, 8, 8), brassMat);
-    tack.position.set(x, y + h * 0.42, 0.07);
+    // Tiny brass thumbtack tucked cleanly in top margin clear of card titles
+    const tack = new Mesh(new SphereGeometry(0.013, 8, 8), brassMat);
+    tack.position.set(x, y + h * 0.455, 0.07);
     pinboard.add(tack);
   };
-  pinSheet(sheetElevMat, 0.68, 0.46, -0.44, 0.16, 0.03);
-  pinSheet(sheetNotesMat, 0.56, 0.4, 0.24, 0.2, -0.04);
-  pinSheet(sheetListMat, 0.46, 0.34, 0.56, -0.22, 0.05);
-  pinSheet(sheetNotesMat, 0.44, 0.31, -0.22, -0.26, -0.025);
+  // Exactly ONE 05 / WORKFLOW card + large legible Build Checklist with clean gap (zero overlap!)
+  pinSheet(sheetElevMat, 0.64, 0.41, -0.48, 0.255, 0.02);
+  pinSheet(sheetNotesMat, 0.62, 0.40, 0.38, 0.255, -0.02);
+  pinSheet(sheetListMat, 0.90, 0.43, 0.0, -0.255, 0.01);
   group.add(pinboard);
 
   // Soft flame glow points for brass_candleholders on coffee table
@@ -3218,8 +3287,8 @@ export function buildInterior(
     }
   };
 
-  /** Captures one static 256x256 CubeCamera reflection probe of the interior cabin on desktop High tier only. */
-  const captureReflectionProbe = (renderer: WebGLRenderer, scene: Scene) => {
+  /** Captures one static 128x128 CubeCamera reflection probe + LightProbe SH bounce of the interior cabin. */
+  const captureReflectionProbe = async (renderer: WebGLRenderer, scene: Scene): Promise<void> => {
     if (probeCaptured || !isHighTier || isCoarseMobile) return;
     probeCaptured = true;
     const prevVis = windowGlassMeshes.map((m) => m.visible);
@@ -3229,6 +3298,13 @@ export function buildInterior(
       windowGlassMeshes[i]!.visible = prevVis[i]!;
     }
     glassPaneMat.uniforms.uHasProbe!.value = 1.0;
+    try {
+      const generated = await LightProbeGenerator.fromCubeRenderTarget(renderer, probeRT);
+      interiorLightProbe.sh.copy(generated.sh);
+      interiorLightProbe.intensity = 0.75;
+    } catch {
+      // Keep default zero-SH LightProbe if async GPU readback is unavailable
+    }
   };
 
   const phonograph = buildVintagePhonograph(walnutMat);

@@ -429,7 +429,7 @@ export function createCabinExperience(
           sceneRenderer.setZone('interior', false);
           sceneRenderer.applyMood(currentMood, config.sceneOptions.fogDensityScale);
           if (!isCoarseTouch && activeQualityConfig.tier === 'high') {
-            interior.captureReflectionProbe(renderer, scene);
+            await interior.captureReflectionProbe(renderer, scene);
           }
           freezeStaticMatrices(interiorGroup);
           warmUp(interiorGroup, () => sceneRenderer.renderOffscreen(64, 64));

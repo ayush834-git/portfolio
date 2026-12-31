@@ -757,9 +757,10 @@ export function buildCabin(
   });
 
   const ironMat = new MeshStandardMaterial({
-    color: new Color('#1b1d1e'),
+    color: new Color(0x1f1b18),
     roughness: 0.42,
     metalness: 0.82,
+    envMapIntensity: 0.9,
   });
 
   const shingleMat = new MeshStandardMaterial({
@@ -1271,8 +1272,13 @@ export function buildCabin(
     strap.position.set(0.3, hy, 0);
     doorPivot.add(strap);
   }
-  // Doorknob assembly: dark-bronze rosette backplate flush on door + stem neck + satin brass knob
-  const knobRosetteMat = new MeshStandardMaterial({ color: '#2b2017', roughness: 0.56, metalness: 0.65 });
+  // Doorknob assembly: dark forged-iron rosette backplate flush on door + stem neck + forged-iron/satin knob
+  const knobRosetteMat = new MeshStandardMaterial({
+    color: new Color(0x1f1b18),
+    roughness: 0.42,
+    metalness: 0.82,
+    envMapIntensity: 0.9,
+  });
   const knobBrassMat = new MeshStandardMaterial({ color: '#c79a52', roughness: 0.42, metalness: 0.82 });
   const knobRosette = new Mesh(new CylinderGeometry(0.052, 0.055, 0.012, 24), knobRosetteMat);
   knobRosette.rotation.x = Math.PI / 2;
@@ -1641,6 +1647,16 @@ export function buildCabin(
             mesh.material = doorMat;
             applyHeightFog(doorMat, 9.5);
             continue;
+          } else if (mn.includes('weathered_sheet_metal')) {
+            // Dark forged-iron door strap & latch hardware catching subtle moonlight (never flat tan!)
+            raw.color.setHex(0x1f1b18);
+            raw.metalness = 0.82;
+            raw.roughness = 0.42;
+            raw.envMapIntensity = 0.9;
+            raw.aoMap = null;
+            raw.lightMap = null;
+            raw.needsUpdate = true;
+            extShellMaterials.push(raw);
           } else if (opaqueNames.has(mn)) {
             raw.aoMap = null;
             raw.lightMap = extLightMap;
