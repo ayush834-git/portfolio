@@ -50,6 +50,7 @@ import {
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GALLERY_ITEMS, type GalleryItem } from '../../config/gallery.ts';
 import type { PortfolioConfig, ProjectItem } from '../../config/portfolio.ts';
@@ -735,7 +736,20 @@ function createJournalPageTexture(): CanvasTexture {
   });
 }
 
-/** Multi-step beveled walnut & brass wall frame that catches warm sconce specular highlights. */
+/** Normalizes & merges multiple static geometries into a single draw call (disposes source parts). */
+function mergePartGeometries(parts: BufferGeometry[]): BufferGeometry | null {
+  const norm = parts.map((g) => {
+    const out = g.index ? g.toNonIndexed() : g;
+    if (out !== g) g.dispose();
+    if (!out.getAttribute('normal')) out.computeVertexNormals();
+    return out;
+  });
+  const merged = mergeGeometries(norm, false);
+  for (const g of norm) g.dispose();
+  return merged;
+}
+
+/** Multi-step beveled walnut & brass wall frame that catches warm sconce specular highlights (2 draw calls total!). */
 function createBeveledPictureFrame(
   innerW: number,
   innerH: number,
@@ -753,47 +767,53 @@ function createBeveledPictureFrame(
   });
   disposableMaterials.push(brassMat);
 
-  // Back recessed shadow-box panel
-  const back = new Mesh(new BoxGeometry(innerW + 0.17, innerH + 0.17, 0.024), walnutMat);
-  back.position.z = 0.012;
-  frame.add(back);
+  const walnutParts: BufferGeometry[] = [];
+  const brassParts: BufferGeometry[] = [];
 
-  const addRailSet = (
+  const pushBox = (target: BufferGeometry[], bw: number, bh: number, bd: number, x: number, y: number, z: number) => {
+    const g = new BoxGeometry(bw, bh, bd);
+    g.translate(x, y, z);
+    target.push(g);
+  };
+
+  // Back recessed shadow-box panel
+  pushBox(walnutParts, innerW + 0.17, innerH + 0.17, 0.024, 0, 0, 0.012);
+
+  const pushRailSet = (
+    target: BufferGeometry[],
     w: number,
     h: number,
     railThick: number,
     depth: number,
-    zCenter: number,
-    mat: MeshStandardMaterial
+    zCenter: number
   ) => {
     const outerW = w + railThick * 2;
-    const top = new Mesh(new BoxGeometry(outerW, railThick, depth), mat);
-    top.position.set(0, h / 2 + railThick / 2, zCenter);
-    const bot = new Mesh(new BoxGeometry(outerW, railThick, depth), mat);
-    bot.position.set(0, -h / 2 - railThick / 2, zCenter);
-    const left = new Mesh(new BoxGeometry(railThick, h, depth), mat);
-    left.position.set(-w / 2 - railThick / 2, 0, zCenter);
-    const right = new Mesh(new BoxGeometry(railThick, h, depth), mat);
-    right.position.set(w / 2 + railThick / 2, 0, zCenter);
-    frame.add(top, bot, left, right);
+    pushBox(target, outerW, railThick, depth, 0, h / 2 + railThick / 2, zCenter);
+    pushBox(target, outerW, railThick, depth, 0, -h / 2 - railThick / 2, zCenter);
+    pushBox(target, railThick, h, depth, -w / 2 - railThick / 2, 0, zCenter);
+    pushBox(target, railThick, h, depth, w / 2 + railThick / 2, 0, zCenter);
   };
 
   // Outer deep beveled grained-walnut molding -> stepped mid cove -> antique gilded brass inner rabbet lip
-  addRailSet(innerW + 0.082, innerH + 0.082, 0.056, 0.072, 0.044, walnutMat);
-  addRailSet(innerW + 0.036, innerH + 0.036, 0.026, 0.084, 0.048, walnutMat);
-  addRailSet(innerW - 0.002, innerH - 0.002, 0.018, 0.090, 0.051, brassMat);
-  // 4 subtle antique-brass corner rosette pins anchoring the frame miter joints
-  const rosetteGeo = new CylinderGeometry(0.011, 0.013, 0.01, 10);
-  rosetteGeo.rotateX(Math.PI / 2);
+  pushRailSet(walnutParts, innerW + 0.082, innerH + 0.082, 0.056, 0.072, 0.044);
+  pushRailSet(walnutParts, innerW + 0.036, innerH + 0.036, 0.026, 0.084, 0.048);
+  pushRailSet(brassParts, innerW - 0.002, innerH - 0.002, 0.018, 0.090, 0.051);
+  // 4 subtle antique-brass corner rosette pins merged cleanly into brassParts
   const rx = (innerW + 0.135) * 0.5;
   const ry = (innerH + 0.135) * 0.5;
   for (const sx of [-1, 1]) {
     for (const sy of [-1, 1]) {
-      const pin = new Mesh(rosetteGeo, brassMat);
-      pin.position.set(sx * rx, sy * ry, 0.083);
-      frame.add(pin);
+      const rg = new CylinderGeometry(0.011, 0.013, 0.01, 10);
+      rg.rotateX(Math.PI / 2);
+      rg.translate(sx * rx, sy * ry, 0.083);
+      brassParts.push(rg);
     }
   }
+
+  const wGeo = mergePartGeometries(walnutParts);
+  if (wGeo) frame.add(new Mesh(wGeo, walnutMat));
+  const bGeo = mergePartGeometries(brassParts);
+  if (bGeo) frame.add(new Mesh(bGeo, brassMat));
   return { group: frame, brassMat };
 }
 
@@ -1768,24 +1788,27 @@ export function buildInterior(
       metalness: 0.14,
     });
     disposableMaterials.push(plaqueMat);
-    // 3D beveled walnut backing tray + slim brass rim + 4 corner rosette rivets for tactile depth
+    // 3D beveled walnut backing tray + merged slim brass rim & 4 corner rosette rivets
     const plaqueGrp = new Group();
     plaqueGrp.position.set(0, -0.655, 0.036);
     const pTray = new Mesh(new BoxGeometry(1.19, 0.30, 0.036), frameWoodMat);
-    const pBrass = new Mesh(new BoxGeometry(1.148, 0.268, 0.012), pictureLightBarMat);
-    pBrass.position.z = 0.015;
-    const plaque = new Mesh(new PlaneGeometry(1.12, 0.245), plaqueMat);
-    plaque.position.z = 0.023;
-    plaqueGrp.add(pTray, pBrass, plaque);
-    const pRivetGeo = new CylinderGeometry(0.008, 0.009, 0.01, 8);
-    pRivetGeo.rotateX(Math.PI / 2);
+    const pBrassParts: BufferGeometry[] = [];
+    const pBzl = new BoxGeometry(1.148, 0.268, 0.012);
+    pBzl.translate(0, 0, 0.015);
+    pBrassParts.push(pBzl);
     for (const rsx of [-1, 1]) {
       for (const rsy of [-1, 1]) {
-        const rv = new Mesh(pRivetGeo, pictureLightBarMat);
-        rv.position.set(rsx * 0.562, rsy * 0.122, 0.021);
-        plaqueGrp.add(rv);
+        const rg = new CylinderGeometry(0.008, 0.009, 0.01, 8);
+        rg.rotateX(Math.PI / 2);
+        rg.translate(rsx * 0.562, rsy * 0.122, 0.021);
+        pBrassParts.push(rg);
       }
     }
+    const pBrassMerged = mergePartGeometries(pBrassParts);
+    const plaque = new Mesh(new PlaneGeometry(1.12, 0.245), plaqueMat);
+    plaque.position.z = 0.023;
+    plaqueGrp.add(pTray, plaque);
+    if (pBrassMerged) plaqueGrp.add(new Mesh(pBrassMerged, pictureLightBarMat));
     frameGroup.add(plaqueGrp);
 
     group.add(frameGroup);
@@ -1868,22 +1891,25 @@ export function buildInterior(
     const grp = new Group();
     grp.position.set(x, y, z);
     grp.rotation.y = rotY;
-    // Deep grained walnut housing + stepped inner brass bezel + 4 corner brass rivets
+    // Deep grained walnut housing + merged stepped inner brass bezel & 4 corner brass rivets
     const housing = new Mesh(new BoxGeometry(width + 0.095, height + 0.075, 0.048), frameWoodMat);
-    const brassBezel = new Mesh(new BoxGeometry(width + 0.032, height + 0.028, 0.018), rimMat);
-    brassBezel.position.z = 0.021;
-    const face = new Mesh(new PlaneGeometry(width, height), faceMat);
-    face.position.z = 0.032;
-    grp.add(housing, brassBezel, face);
-    const rGeo = new CylinderGeometry(0.01, 0.011, 0.012, 8);
-    rGeo.rotateX(Math.PI / 2);
+    const hBrassParts: BufferGeometry[] = [];
+    const hBzl = new BoxGeometry(width + 0.032, height + 0.028, 0.018);
+    hBzl.translate(0, 0, 0.021);
+    hBrassParts.push(hBzl);
     for (const rsx of [-1, 1]) {
       for (const rsy of [-1, 1]) {
-        const rv = new Mesh(rGeo, rimMat);
-        rv.position.set(rsx * (width * 0.5 + 0.028), rsy * (height * 0.5 + 0.02), 0.026);
-        grp.add(rv);
+        const rg = new CylinderGeometry(0.01, 0.011, 0.012, 8);
+        rg.rotateX(Math.PI / 2);
+        rg.translate(rsx * (width * 0.5 + 0.028), rsy * (height * 0.5 + 0.02), 0.026);
+        hBrassParts.push(rg);
       }
     }
+    const hBrassMerged = mergePartGeometries(hBrassParts);
+    const face = new Mesh(new PlaneGeometry(width, height), faceMat);
+    face.position.z = 0.032;
+    grp.add(housing, face);
+    if (hBrassMerged) grp.add(new Mesh(hBrassMerged, rimMat));
     group.add(grp);
   };
   // 03 Craft Wall header centered cleanly above frame picture lights (y=2.58) & clear of ceiling beam (y=3.06)
