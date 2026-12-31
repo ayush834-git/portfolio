@@ -1546,12 +1546,15 @@ export function buildCabin(
   const grassMatsToDispose: Material[] = [];
   let activeGrassTier: QualityTier = 'high';
   const grassCountForTier = (tier: QualityTier): number =>
-    tier === 'low' ? 70 : tier === 'medium' ? 140 : 240;
+    tier === 'low' ? 350 : tier === 'medium' ? 750 : 1400;
   const applyGrassTierCount = (tier: QualityTier) => {
     const total = grassCountForTier(tier);
-    const perMesh = Math.floor(total / 2);
+    const n = Math.max(1, grassMeshes.length);
+    const base = Math.floor(total / n);
+    let rem = total - base * n;
     for (let i = 0; i < grassMeshes.length; i++) {
-      const target = i === 0 ? total - perMesh : perMesh;
+      const target = base + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
       grassMeshes[i]!.count = Math.min(grassMeshes[i]!.instanceMatrix.count, target);
       grassMeshes[i]!.instanceMatrix.needsUpdate = true;
     }
@@ -2137,22 +2140,21 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Instanced Poly Haven grass_medium_01 clumps (2 LOD2 tufts, <= 2 draw calls, GPU night-breeze sway)
+    // 3. Continuous jittered-grid short meadow grass (3 decimated Poly Haven clumps, <= 3 draw calls, rolling GPU wind wave)
     if (grassGlb) {
       const grassSources: Mesh[] = [];
       grassGlb.traverse((c) => {
         const m = c as Mesh;
-        if (m.isMesh && grassSources.length < 2) grassSources.push(m);
+        if (m.isMesh && grassSources.length < 3) grassSources.push(m);
       });
       if (grassSources.length > 0) {
-        // Seeded deterministic PRNG for stable organic placement across reloads
         let seed = 42071;
         const gRng = () => {
           seed = (seed * 1664525 + 1013904223) >>> 0;
           return seed / 4294967296;
         };
 
-        // Exact puddle ellipses from terrain.ts so grass frames puddle rims without growing in water
+        // Exact puddle ellipses from terrain.ts (water core ~0.58 + 0.12m clearance keeps mirror puddles crisp without giant bald rings)
         const puddleEllipses: Array<[number, number, number, number, number]> = [
           [-3.15, 13.4, 1.35, 1.9, 0.25],
           [-2.35, 11.4, 1.5, 1.65, -0.35],
@@ -2171,7 +2173,7 @@ export function buildCabin(
           [6.85, 5.6, 1.35, 1.5, -0.25],
           [-5.95, 4.9, 1.25, 1.55, 0.2],
         ];
-        // Exact 10 slate stepping stones from forest.ts
+        // Exact 10 slate stepping stones from forest.ts (0.55m tight walking-path radius)
         const stones: Array<[number, number]> = [];
         for (let i = 0; i < 10; i++) {
           const u = i / 9;
@@ -2179,178 +2181,137 @@ export function buildCabin(
           const sx = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32 + (i % 2 === 0 ? -0.1 : 0.1);
           stones.push([sx, sz]);
         }
-        const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
-          const vx = bx - ax;
-          const vz = bz - az;
-          const wx = px - ax;
-          const wz = pz - az;
-          const l2 = vx * vx + vz * vz;
-          const t = l2 > 0 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / l2)) : 0;
-          return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
-        };
         const isExcluded = (x: number, z: number): boolean => {
           // Cabin body + porch footprint + steps
-          if (x > -5.75 && x < 4.55 && z > -3.95 && z < 3.65) return true;
-          if (x > -4.45 && x < -2.75 && z > 3.4 && z < 5.15) return true;
-          // Campfire pit + stone ring + chopping stump + watchtower stair entry
-          if (Math.hypot(x - 4.0, z - 6.7) < 1.38) return true;
-          if (Math.hypot(x - 5.35, z - 5.55) < 0.72) return true;
-          if (Math.hypot(x - 13.48, z - 11.51) < 1.15) return true;
-          // Stepping stones
+          if (x > -5.65 && x < 4.45 && z > -3.85 && z < 3.55) return true;
+          if (x > -4.45 && x < -2.75 && z > 3.35 && z < 5.05) return true;
+          // Campfire pit + chopping stump + watchtower stair entry
+          if (Math.hypot(x - 4.0, z - 6.7) < 1.28) return true;
+          if (Math.hypot(x - 5.35, z - 5.55) < 0.62) return true;
+          if (Math.hypot(x - 13.48, z - 11.51) < 1.0) return true;
+          // Tight 0.55m radius around each stepping stone
           for (const [sx, sz] of stones) {
-            if (Math.hypot(x - sx, z - sz) < 0.74) return true;
+            if (Math.hypot(x - sx, z - sz) < 0.55) return true;
           }
-          // Reflective wet puddles (keep core clean while letting grass hug puddle rims)
+          // Tight inner water-core + 0.12m rim (keeps mirror puddles visible while eliminating giant bald clearing patches)
           for (const [cx, cz, rx, rz, rot] of puddleEllipses) {
             const dx = x - cx;
             const dz = z - cz;
             const cr = Math.cos(rot);
             const sr = Math.sin(rot);
-            const lx = (dx * cr + dz * sr) / (rx * 0.8);
-            const lz = (-dx * sr + dz * cr) / (rz * 0.8);
+            const radX = rx * 0.36 + 0.12;
+            const radZ = rz * 0.36 + 0.12;
+            const lx = (dx * cr + dz * sr) / radX;
+            const lz = (-dx * sr + dz * cr) / radZ;
             if (lx * lx + lz * lz < 1.0) return true;
           }
           return false;
         };
 
-        const spots: Array<{ x: number; z: number; s: number; rotY: number }> = [];
-        const addFrom = (quota: number, sample: () => [number, number]) => {
-          let added = 0;
-          let tries = 0;
-          while (added < quota && tries < quota * 28) {
-            tries++;
-            const [x, z] = sample();
-            if (isExcluded(x, z)) continue;
-            spots.push({ x, z, s: 0.75 + gRng() * 0.6, rotY: gRng() * Math.PI * 2 });
-            added++;
+        const spots: Array<{ x: number; z: number; sxz: number; sy: number; rotY: number }> = [];
+        const addGrid = (xMin: number, xMax: number, zMin: number, zMax: number, step: number) => {
+          for (let gz = zMin; gz <= zMax; gz += step) {
+            for (let gx = xMin; gx <= xMax; gx += step) {
+              const x = gx + (gRng() - 0.5) * step * 0.84;
+              const z = gz + (gRng() - 0.5) * step * 0.84;
+              if (isExcluded(x, z)) continue;
+              spots.push({
+                x,
+                z,
+                sxz: 1.32 + gRng() * 0.33,
+                sy: 0.58 + gRng() * 0.17,
+                rotY: gRng() * Math.PI * 2,
+              });
+            }
           }
         };
 
-        // Zone A: Approach trail edges & puddle borders (64)
-        addFrom(64, () => {
-          const z = 4.6 + gRng() * 10.6;
-          const u = (z - 4.65) / 9.65;
-          const cx = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32;
-          const side = gRng() < 0.5 ? -1 : 1;
-          const lat = 0.85 + gRng() * 1.85;
-          return [cx + side * lat, z];
-        });
-        // Zone B: Cabin foundation rim & boulder clusters (46)
-        addFrom(46, () => {
-          const r = gRng();
-          if (r < 0.4) return [-5.4 + gRng() * 10.2, 3.85 + gRng() * 1.25];
-          if (r < 0.68) return [4.75 + gRng() * 1.45, -3.2 + gRng() * 7.2];
-          if (r < 0.88) return [-6.95 + gRng() * 1.15, -3.0 + gRng() * 7.4];
-          const bld: Array<[number, number]> = [[4.7, 3.6], [4.55, -2.2], [-5.95, -1.85], [-6.95, 9.8], [6.5, 9.2]];
-          const [bx, bz] = bld[Math.floor(gRng() * bld.length)]!;
-          const a = gRng() * Math.PI * 2;
-          const d = 0.65 + gRng() * 0.85;
-          return [bx + Math.cos(a) * d, bz + Math.sin(a) * d];
-        });
-        // Zone C: Campfire clearing rim (42)
-        addFrom(42, () => {
-          const a = gRng() * Math.PI * 2;
-          const d = 1.65 + gRng() * 2.15;
-          return [4.0 + Math.cos(a) * d, 6.7 + Math.sin(a) * d];
-        });
-        // Zone D: Watchtower woodland trail corridor (54)
-        addFrom(54, () => {
-          const seg = gRng() < 0.5 ? 0 : 1;
-          const t = gRng();
-          const ax = seg === 0 ? 4.2 : 9.2;
-          const az = seg === 0 ? 6.9 : 9.2;
-          const bx = seg === 0 ? 9.2 : 13.7;
-          const bz = seg === 0 ? 9.2 : 11.65;
-          const px = ax + (bx - ax) * t;
-          const pz = az + (bz - az) * t;
-          const nx = -(bz - az);
-          const nz = bx - ax;
-          const nl = Math.hypot(nx, nz) || 1;
-          const side = gRng() < 0.5 ? -1 : 1;
-          const off = 1.15 + gRng() * 1.9;
-          const x = px + (nx / nl) * side * off;
-          const z = pz + (nz / nl) * side * off;
-          if (segDist(x, z, 4.2, 6.9, 9.2, 9.2) < 0.85 || segDist(x, z, 9.2, 9.2, 13.7, 11.65) < 0.85) {
-            return [4.0, 6.7]; // rejected by isExcluded
-          }
-          return [x, z];
-        });
-        // Zone E: Outer midground framing (34)
-        addFrom(34, () => {
-          const a = gRng() * Math.PI * 2;
-          const r = 8.8 + gRng() * 7.8;
-          return [Math.cos(a) * r, Math.sin(a) * r + 2.5];
-        });
-
-        // Deterministic shuffle so LOW (70) & MEDIUM (140) keep balanced coverage across every hero zone
+        // Focus dense jittered grid right across the visible clearing, approach meadow, campfire & watchtower hillside
+        addGrid(-10.5, 14.5, -2.5, 15.8, 0.56);
+        // Shuffle deterministically so every tier (350 / 750 / 1400) spans the whole clearing uniformly
         for (let i = spots.length - 1; i > 0; i--) {
           const j = Math.floor(gRng() * (i + 1));
           const tmp = spots[i]!;
           spots[i] = spots[j]!;
           spots[j] = tmp;
         }
+        // If carve-outs left slightly under 1400 cells, fill foreground/clearing density cleanly
+        if (spots.length < 1400) {
+          addGrid(-9.0, 12.5, 3.6, 16.0, 0.52);
+          for (let i = spots.length - 1; i > 0; i--) {
+            const j = Math.floor(gRng() * (i + 1));
+            const tmp = spots[i]!;
+            spots[i] = spots[j]!;
+            spots[j] = tmp;
+          }
+        }
 
-        // Single shared night-tinted cutout material with GPU night-breeze sway
-        const baseRaw = (Array.isArray(grassSources[0]!.material)
-          ? grassSources[0]!.material[0]
-          : grassSources[0]!.material) as MeshStandardMaterial;
-        const grassMat = baseRaw.clone();
-        // Keep Poly Haven's already-muted forest olive diffuse (#4e6029) from double-darkening to black under moonlight
-        grassMat.color.setHex(0xd8e4c8);
-        grassMat.alphaTest = 0.28;
-        grassMat.alphaToCoverage = true;
-        grassMat.transparent = false;
-        grassMat.depthWrite = true;
-        grassMat.side = DoubleSide;
-        grassMat.roughness = grassMat.roughnessMap ? 1.0 : 0.9;
-        grassMat.metalness = 0.0;
-        grassMat.envMapIntensity = 0.85;
-        if (grassMat.map) grassMat.map.anisotropy = Math.min(maxAnisotropy, 8);
-        if (grassMat.normalMap) {
-          grassMat.normalMap.colorSpace = NoColorSpace;
-          grassMat.normalMap.needsUpdate = true;
-        }
-        if (grassMat.roughnessMap) {
-          grassMat.roughnessMap.colorSpace = NoColorSpace;
-          grassMat.roughnessMap.needsUpdate = true;
-        }
-        grassMat.onBeforeCompile = (shader) => {
-          shader.uniforms.uTime = windTimeUniform;
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float uTime;')
-            .replace(
-              '#include <begin_vertex>',
-              /* glsl */ `
-              #include <begin_vertex>
-              float bend = max(transformed.y, 0.0);
-              bend = bend * bend;
-              #ifdef USE_INSTANCING
-                vec2 wPosXZ = instanceMatrix[3].xz;
-              #else
-                vec2 wPosXZ = vec2(0.0);
-              #endif
-              float gust = pow(sin(dot(wPosXZ, vec2(0.14, 0.09)) - uTime * 0.9) * 0.5 + 0.5, 2.0) * 0.055;
-              float flutter = sin(uTime * 3.4 + wPosXZ.x * 2.1 + wPosXZ.y * 1.7) * 0.012;
-              transformed.x += (gust + flutter) * bend;
-              transformed.z += (gust * 0.45 + flutter * 0.65) * bend;
-              `
-            );
+        // Patch each unique material (grass_medium_01 & grass_medium_02) once with shared rolling wind wave shader
+        const patchedMatMap = new Map<Material, MeshStandardMaterial>();
+        const getPatchedGrassMat = (raw: Material): MeshStandardMaterial => {
+          const cached = patchedMatMap.get(raw);
+          if (cached) return cached;
+          const m = (raw as MeshStandardMaterial).clone();
+          m.color.setHex(0xd8e4c8);
+          m.alphaTest = 0.28;
+          m.alphaToCoverage = true;
+          m.transparent = false;
+          m.depthWrite = true;
+          m.side = DoubleSide;
+          m.roughness = m.roughnessMap ? 1.0 : 0.9;
+          m.metalness = 0.0;
+          m.envMapIntensity = 0.85;
+          if (m.map) m.map.anisotropy = Math.min(maxAnisotropy, 8);
+          if (m.normalMap) {
+            m.normalMap.colorSpace = NoColorSpace;
+            m.normalMap.needsUpdate = true;
+          }
+          if (m.roughnessMap) {
+            m.roughnessMap.colorSpace = NoColorSpace;
+            m.roughnessMap.needsUpdate = true;
+          }
+          m.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = windTimeUniform;
+            shader.vertexShader = shader.vertexShader
+              .replace('#include <common>', '#include <common>\nuniform float uTime;')
+              .replace(
+                '#include <begin_vertex>',
+                /* glsl */ `
+                #include <begin_vertex>
+                float bend = max(transformed.y, 0.0);
+                bend = bend * bend;
+                #ifdef USE_INSTANCING
+                  vec2 wPosXZ = instanceMatrix[3].xz;
+                #else
+                  vec2 wPosXZ = vec2(0.0);
+                #endif
+                float wave = pow(sin(dot(wPosXZ, vec2(0.28, 0.16)) - uTime * 1.45) * 0.5 + 0.5, 1.8) * 0.11;
+                float flutter = sin(uTime * 3.8 + wPosXZ.x * 2.3 + wPosXZ.y * 1.9) * 0.018;
+                transformed.xz += vec2(0.85, 0.52) * (wave + flutter) * bend;
+                `
+              );
+          };
+          m.customProgramCacheKey = () => 'grass-meadow-wave-v2';
+          m.needsUpdate = true;
+          patchedMatMap.set(raw, m);
+          grassMatsToDispose.push(m);
+          return m;
         };
-        grassMat.customProgramCacheKey = () => 'grass-clump-night-wind-v1';
-        grassMat.needsUpdate = true;
-        grassMatsToDispose.push(grassMat);
 
-        const maxTotal = Math.min(240, spots.length);
-        const halfA = maxTotal - Math.floor(maxTotal / 2);
-        const halfB = Math.floor(maxTotal / 2);
-        const counts = [halfA, halfB];
+        const maxTotal = Math.min(1400, spots.length);
+        const nSrc = grassSources.length;
+        const baseCnt = Math.floor(maxTotal / nSrc);
+        let remCnt = maxTotal - baseCnt * nSrc;
         const grassDummy = new Object3D();
         let cursor = 0;
 
-        for (let gi = 0; gi < grassSources.length; gi++) {
+        for (let gi = 0; gi < nSrc; gi++) {
           const src = grassSources[gi]!;
-          const cnt = counts[gi] ?? 0;
+          const cnt = baseCnt + (remCnt > 0 ? 1 : 0);
+          if (remCnt > 0) remCnt--;
           if (cnt <= 0) continue;
+          const rawMat = Array.isArray(src.material) ? src.material[0]! : src.material;
+          const grassMat = getPatchedGrassMat(rawMat);
           const inst = new InstancedMesh(src.geometry, grassMat, cnt);
           inst.name = `grass-clump-inst-${gi}`;
           inst.castShadow = false;
@@ -2361,7 +2322,7 @@ export function buildCabin(
             const sp = spots[cursor++]!;
             grassDummy.position.set(sp.x, getGroundHeight(sp.x, sp.z) - groundY - 0.03, sp.z);
             grassDummy.rotation.set(0, sp.rotY, 0);
-            grassDummy.scale.set(sp.s, sp.s * 0.78, sp.s);
+            grassDummy.scale.set(sp.sxz, sp.sy, sp.sxz);
             grassDummy.updateMatrix();
             inst.setMatrixAt(k, grassDummy.matrix);
           }
