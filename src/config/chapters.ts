@@ -121,7 +121,7 @@ export const CHAPTERS: readonly ChapterDefinition[] = [
     axisLabel: 'EXT · NIGHT SKY FINALE',
     zone: 'exterior',
     range: [0.855, 1.0],
-    anchor: 0.968,
+    anchor: 0.974,
     align: 'left',
   },
 ];

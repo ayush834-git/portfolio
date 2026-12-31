@@ -484,24 +484,77 @@ function createSchematicSheetTexture(variant: 'elevation' | 'notes' | 'list'): C
 
 function createCaptionPlateTexture(index: string, title: string, caption: string): CanvasTexture {
   return makeCanvasTexture(1024, 224, (ctx, w, h) => {
-    ctx.fillStyle = '#12100e';
+    // Rich dark brushed walnut-bronze plaque backing with subtle horizontal grain
+    const base = ctx.createLinearGradient(0, 0, 0, h);
+    base.addColorStop(0, '#2a1d13');
+    base.addColorStop(0.55, '#19120c');
+    base.addColorStop(1, '#100b08');
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#d49d5a';
-    ctx.lineWidth = 4.5;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.strokeStyle = 'rgba(212, 157, 90, 0.34)';
+
+    for (let i = 0; i < 650; i++) {
+      const gy = (i * 19) % h;
+      const gx = (i * 173) % w;
+      const gw = 90 + (i % 5) * 60;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 174, 114, 0.045)' : 'rgba(6, 4, 2, 0.18)';
+      ctx.fillRect(gx, gy, gw, 1.5);
+    }
+
+    // Subtle warm top-down light wash from the picture light mounted above the frame
+    const lampWash = ctx.createRadialGradient(w * 0.5, -24, 24, w * 0.5, 42, w * 0.54);
+    lampWash.addColorStop(0, 'rgba(255, 212, 146, 0.28)');
+    lampWash.addColorStop(0.55, 'rgba(220, 152, 82, 0.08)');
+    lampWash.addColorStop(1, 'rgba(0, 0, 0, 0.24)');
+    ctx.fillStyle = lampWash;
+    ctx.fillRect(0, 0, w, h);
+
+    // Double incised antique-brass border rules
+    ctx.strokeStyle = '#c8954c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = 'rgba(224, 178, 108, 0.42)';
     ctx.lineWidth = 1.6;
-    ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.strokeRect(18, 18, w - 36, h - 36);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#faf4ea';
+    // Subtle incised text shadow for tactile carved-plaque depth
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
     ctx.font = '700 48px "Geist", "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5, 78, w - 56);
+    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5 + 2, 80, w - 76);
+    ctx.fillStyle = '#fbf4e8';
+    ctx.fillText(`${index} · ${title.toUpperCase()}`, w * 0.5, 78, w - 76);
 
-    ctx.fillStyle = '#e8c996';
-    ctx.font = '600 29px "Geist", "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(caption, w * 0.5, 150, w - 56);
+    ctx.fillStyle = '#ecd0a0';
+    ctx.font = '600 28px "Geist", "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(caption, w * 0.5, 150, w - 76);
+  });
+}
+
+function createRagMatTexture(): CanvasTexture {
+  return makeCanvasTexture(512, 512, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#efe3ce');
+    g.addColorStop(0.55, '#dfd0b6');
+    g.addColorStop(1, '#c8b698');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    // Archival cotton-rag paper fibers & foxing flecks
+    for (let i = 0; i < 4200; i++) {
+      const px = (i * 997) % w;
+      const py = (i * 1721) % h;
+      ctx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(110, 86, 58, 0.08)'
+          : i % 3 === 1
+            ? 'rgba(255, 250, 238, 0.14)'
+            : 'rgba(84, 62, 38, 0.05)';
+      ctx.fillRect(px, py, 2 + (i % 3), 1.5);
+    }
+    // Inner bevel light-edge vignette
+    ctx.strokeStyle = 'rgba(255, 248, 232, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
   });
 }
 
@@ -725,10 +778,22 @@ function createBeveledPictureFrame(
     frame.add(top, bot, left, right);
   };
 
-  // Outer deep beveled walnut molding -> mid step -> gilded brass inner fillet lip
-  addRailSet(innerW + 0.068, innerH + 0.068, 0.048, 0.056, 0.042, walnutMat);
-  addRailSet(innerW + 0.028, innerH + 0.028, 0.024, 0.068, 0.046, walnutMat);
-  addRailSet(innerW - 0.002, innerH - 0.002, 0.016, 0.072, 0.049, brassMat);
+  // Outer deep beveled grained-walnut molding -> stepped mid cove -> antique gilded brass inner rabbet lip
+  addRailSet(innerW + 0.082, innerH + 0.082, 0.056, 0.072, 0.044, walnutMat);
+  addRailSet(innerW + 0.036, innerH + 0.036, 0.026, 0.084, 0.048, walnutMat);
+  addRailSet(innerW - 0.002, innerH - 0.002, 0.018, 0.090, 0.051, brassMat);
+  // 4 subtle antique-brass corner rosette pins anchoring the frame miter joints
+  const rosetteGeo = new CylinderGeometry(0.011, 0.013, 0.01, 10);
+  rosetteGeo.rotateX(Math.PI / 2);
+  const rx = (innerW + 0.135) * 0.5;
+  const ry = (innerH + 0.135) * 0.5;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const pin = new Mesh(rosetteGeo, brassMat);
+      pin.position.set(sx * rx, sy * ry, 0.083);
+      frame.add(pin);
+    }
+  }
   return { group: frame, brassMat };
 }
 
@@ -913,6 +978,39 @@ export function buildInterior(
   const darkTrimMat = new MeshStandardMaterial({ color: '#1d1612', roughness: 0.78, metalness: 0.05 });
   const wainscotMat = new MeshStandardMaterial({ color: '#2b2019', roughness: 0.84, metalness: 0.02 });
   const walnutMat = new MeshStandardMaterial({ color: '#2c1e15', roughness: 0.66, metalness: 0.08 });
+  // Real wood-grain oiled-walnut PBR molding for all museum frames, signboards & plaque trays
+  const frameWoodMat = new MeshStandardMaterial({
+    color: '#5a3d28',
+    roughness: 0.46,
+    metalness: 0.06,
+    envMapIntensity: 1.18,
+    normalScale: new Vector2(1.5, 1.5),
+  });
+  void wallPbr.ready.then(() => {
+    if (wallPbr.material.map) {
+      const fm = wallPbr.material.map.clone();
+      fm.repeat.set(1.6, 1.6);
+      fm.needsUpdate = true;
+      frameWoodMat.map = fm;
+      disposableTextures.push(fm);
+    }
+    if (wallPbr.material.normalMap) {
+      const fn = wallPbr.material.normalMap.clone();
+      fn.repeat.set(1.6, 1.6);
+      fn.needsUpdate = true;
+      frameWoodMat.normalMap = fn;
+      disposableTextures.push(fn);
+    }
+    if (wallPbr.material.roughnessMap) {
+      const fr = wallPbr.material.roughnessMap.clone();
+      fr.repeat.set(1.6, 1.6);
+      fr.needsUpdate = true;
+      frameWoodMat.roughnessMap = fr;
+      disposableTextures.push(fr);
+    }
+    frameWoodMat.needsUpdate = true;
+  });
+  disposableMaterials.push(frameWoodMat);
   const brassMat = new MeshStandardMaterial({ color: '#cf9b52', roughness: 0.3, metalness: 0.88 });
   const ironMat = new MeshStandardMaterial({ color: '#1b1d20', roughness: 0.42, metalness: 0.82 });
   const lacquerMat = new MeshStandardMaterial({ color: '#261412', roughness: 0.25, metalness: 0.15 });
@@ -1534,19 +1632,23 @@ export function buildInterior(
     velora: 'Ritual-driven AI movie discovery · Vercel · Curated UX',
     agriflow: 'Agricultural market intelligence · Twilio · Supabase · Vercel',
   };
+  const ragMatTex = createRagMatTexture();
+  ragMatTex.anisotropy = Math.min(maxAnisotropy, 16);
+  disposableTextures.push(ragMatTex);
   const galleryMatBoardMat = new MeshStandardMaterial({
-    color: '#141312',
-    roughness: 0.92,
+    color: '#1b1714',
+    map: ragMatTex,
+    roughness: 0.94,
     metalness: 0.0,
   });
   const pictureLightBarMat = new MeshStandardMaterial({
-    color: '#a38047',
-    roughness: 0.3,
-    metalness: 0.88,
-    envMapIntensity: 1.25,
+    color: '#b08b4e',
+    roughness: 0.28,
+    metalness: 0.9,
+    envMapIntensity: 1.35,
   });
   const pictureLightBulbMat = new MeshBasicMaterial({
-    color: new Color(1.42, 1.16, 0.82),
+    color: new Color(2.55, 1.82, 1.08),
   });
   disposableMaterials.push(galleryMatBoardMat, pictureLightBarMat, pictureLightBulbMat);
 
@@ -1558,11 +1660,11 @@ export function buildInterior(
     frameGroup.position.set(fx, 2.08, -3.81);
     frameGroup.name = `craft-frame-${project.id}`;
 
-    // Multi-step beveled walnut & gilded brass wall frame + deep rabbet molding + dark charcoal museum mat
+    // Multi-step beveled grained walnut & gilded brass wall frame + deep rabbet molding + dark museum mat
     const craftFrame = createBeveledPictureFrame(
       CRAFT_PLANE_W + 0.08,
       CRAFT_PLANE_H + 0.08,
-      walnutMat,
+      frameWoodMat,
       disposableMaterials,
       0.082
     );
@@ -1609,10 +1711,10 @@ export function buildInterior(
     const barTube = new Mesh(new CylinderGeometry(0.015, 0.015, 0.46, 12), pictureLightBarMat);
     barTube.rotation.z = Math.PI / 2;
     barTube.position.set(0, 0, 0.01);
-    const bulbStrip = new Mesh(new PlaneGeometry(0.38, 0.014), pictureLightBulbMat);
-    bulbStrip.rotation.x = Math.PI / 2;
-    bulbStrip.position.set(0, -0.016, 0.01);
-    picLightGrp.add(armL, armR, barTube, bulbStrip);
+    const bulbRod = new Mesh(new CylinderGeometry(0.011, 0.011, 0.38, 10), pictureLightBulbMat);
+    bulbRod.rotation.z = Math.PI / 2;
+    bulbRod.position.set(0, -0.011, 0.014);
+    picLightGrp.add(armL, armR, barTube, bulbRod);
     frameGroup.add(picLightGrp);
 
     const loadCraftTexture = () =>
@@ -1659,16 +1761,32 @@ export function buildInterior(
     disposableTextures.push(plaqueTex);
     const plaqueMat = new MeshStandardMaterial({
       map: plaqueTex,
-      emissive: new Color(0xefd9b8),
+      emissive: new Color(0xf4dcba),
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.24,
-      roughness: 0.56,
-      metalness: 0.08,
+      emissiveIntensity: 0.32,
+      roughness: 0.52,
+      metalness: 0.14,
     });
     disposableMaterials.push(plaqueMat);
+    // 3D beveled walnut backing tray + slim brass rim + 4 corner rosette rivets for tactile depth
+    const plaqueGrp = new Group();
+    plaqueGrp.position.set(0, -0.655, 0.036);
+    const pTray = new Mesh(new BoxGeometry(1.19, 0.30, 0.036), frameWoodMat);
+    const pBrass = new Mesh(new BoxGeometry(1.148, 0.268, 0.012), pictureLightBarMat);
+    pBrass.position.z = 0.015;
     const plaque = new Mesh(new PlaneGeometry(1.12, 0.245), plaqueMat);
-    plaque.position.set(0, -0.645, 0.038);
-    frameGroup.add(plaque);
+    plaque.position.z = 0.023;
+    plaqueGrp.add(pTray, pBrass, plaque);
+    const pRivetGeo = new CylinderGeometry(0.008, 0.009, 0.01, 8);
+    pRivetGeo.rotateX(Math.PI / 2);
+    for (const rsx of [-1, 1]) {
+      for (const rsy of [-1, 1]) {
+        const rv = new Mesh(pRivetGeo, pictureLightBarMat);
+        rv.position.set(rsx * 0.562, rsy * 0.122, 0.021);
+        plaqueGrp.add(rv);
+      }
+    }
+    frameGroup.add(plaqueGrp);
 
     group.add(frameGroup);
     interactables.push({
@@ -1682,7 +1800,7 @@ export function buildInterior(
 
   // 03 Craft Wall lighting is fully baked in Cycles (4x 2900K picture lights + credenza lamp)
 
-  // Diegetic Dark-Walnut + Slim Aged-Brass Header Plaques for 03 Craft Wall & 06 Gallery
+  // Diegetic Sculpted Walnut + Satin-Brass Museum Signboards for 03 Craft Wall & 06 Gallery
   const addWallHeaderPlaque = (
     text: string,
     x: number,
@@ -1696,41 +1814,76 @@ export function buildInterior(
     cv.width = 1024;
     cv.height = 144;
     const ctx = cv.getContext('2d')!;
-    ctx.fillStyle = '#1b140e';
+    const bg = ctx.createLinearGradient(0, 0, 0, 144);
+    bg.addColorStop(0, '#2c1d12');
+    bg.addColorStop(0.55, '#19110b');
+    bg.addColorStop(1, '#100a07');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 1024, 144);
-    ctx.strokeStyle = '#9a7644';
-    ctx.lineWidth = 5;
+    for (let i = 0; i < 420; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(218, 174, 114, 0.05)' : 'rgba(6, 4, 2, 0.16)';
+      ctx.fillRect((i * 197) % 1024, (i * 23) % 144, 120 + (i % 4) * 50, 1.5);
+    }
+    const wash = ctx.createRadialGradient(512, -14, 20, 512, 42, 490);
+    wash.addColorStop(0, 'rgba(255, 214, 150, 0.28)');
+    wash.addColorStop(0.58, 'rgba(216, 148, 78, 0.08)');
+    wash.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, 1024, 144);
+
+    ctx.strokeStyle = '#c8954e';
+    ctx.lineWidth = 4.5;
     ctx.strokeRect(10, 10, 1004, 124);
-    ctx.fillStyle = '#f2e0c4';
-    ctx.font = '600 40px "Geist Mono", "Segoe UI", monospace';
+    ctx.strokeStyle = 'rgba(226, 180, 110, 0.40)';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(20, 20, 984, 104);
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.font = '700 40px "Geist Mono", "Segoe UI", monospace';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillText(text, 514, 76);
+    ctx.fillStyle = '#fbf0dc';
     ctx.fillText(text, 512, 74);
+
     const tex = new CanvasTexture(cv);
     tex.colorSpace = SRGBColorSpace;
     tex.anisotropy = Math.min(maxAnisotropy, 16);
     disposableTextures.push(tex);
     const rimMat = new MeshStandardMaterial({
-      color: '#7d6036',
-      roughness: 0.36,
-      metalness: 0.80,
+      color: '#a37b40',
+      roughness: 0.32,
+      metalness: 0.86,
+      envMapIntensity: 1.25,
     });
     const faceMat = new MeshStandardMaterial({
       map: tex,
       emissive: new Color('#ffe7c6'),
       emissiveMap: tex,
-      emissiveIntensity: 0.16,
-      roughness: 0.68,
-      metalness: 0.04,
+      emissiveIntensity: 0.28,
+      roughness: 0.58,
+      metalness: 0.12,
     });
     disposableMaterials.push(rimMat, faceMat);
     const grp = new Group();
     grp.position.set(x, y, z);
     grp.rotation.y = rotY;
-    const back = new Mesh(new BoxGeometry(width + 0.036, height + 0.032, 0.024), rimMat);
+    // Deep grained walnut housing + stepped inner brass bezel + 4 corner brass rivets
+    const housing = new Mesh(new BoxGeometry(width + 0.095, height + 0.075, 0.048), frameWoodMat);
+    const brassBezel = new Mesh(new BoxGeometry(width + 0.032, height + 0.028, 0.018), rimMat);
+    brassBezel.position.z = 0.021;
     const face = new Mesh(new PlaneGeometry(width, height), faceMat);
-    face.position.z = 0.014;
-    grp.add(back, face);
+    face.position.z = 0.032;
+    grp.add(housing, brassBezel, face);
+    const rGeo = new CylinderGeometry(0.01, 0.011, 0.012, 8);
+    rGeo.rotateX(Math.PI / 2);
+    for (const rsx of [-1, 1]) {
+      for (const rsy of [-1, 1]) {
+        const rv = new Mesh(rGeo, rimMat);
+        rv.position.set(rsx * (width * 0.5 + 0.028), rsy * (height * 0.5 + 0.02), 0.026);
+        grp.add(rv);
+      }
+    }
     group.add(grp);
   };
   // 03 Craft Wall header centered cleanly above frame picture lights (y=2.58) & clear of ceiling beam (y=3.06)
@@ -1982,10 +2135,10 @@ export function buildInterior(
   });
   const skillsFaceMat = new MeshStandardMaterial({
     map: skillsCorkTex,
-    emissive: new Color('#f2dec2'),
+    emissive: new Color('#f6e1c0'),
     emissiveMap: skillsCorkTex,
-    emissiveIntensity: 0.14,
-    roughness: 0.88,
+    emissiveIntensity: 0.25,
+    roughness: 0.86,
     metalness: 0.0,
   });
   disposableMaterials.push(skillsRimMat, skillsFaceMat);
@@ -2009,9 +2162,9 @@ export function buildInterior(
   const skTube = new Mesh(new CylinderGeometry(0.014, 0.014, 0.48, 12), pictureLightBarMat);
   skTube.rotation.z = Math.PI / 2;
   skTube.position.set(0, 0, 0.01);
-  const skBulb = new Mesh(new PlaneGeometry(0.4, 0.012), pictureLightBulbMat);
-  skBulb.rotation.x = Math.PI / 2;
-  skBulb.position.set(0, -0.015, 0.01);
+  const skBulb = new Mesh(new CylinderGeometry(0.011, 0.011, 0.40, 10), pictureLightBulbMat);
+  skBulb.rotation.z = Math.PI / 2;
+  skBulb.position.set(0, -0.011, 0.014);
   skPicLight.add(skArmL, skArmR, skTube, skBulb);
   skillsBoard.add(skPicLight);
   // Skills board PointLight removed (emissive picture-light strip + Cycles GI keep board crisp within 3-light budget)
@@ -2395,31 +2548,31 @@ export function buildInterior(
 
   const corkMat = new MeshStandardMaterial({
     map: corkTex,
-    emissive: new Color('#f2dec0'),
+    emissive: new Color('#f6e0be'),
     emissiveMap: corkTex,
-    emissiveIntensity: 0.14,
+    emissiveIntensity: 0.22,
     roughness: 0.94,
     metalness: 0.0,
   });
   const sheetElevMat = new MeshStandardMaterial({
     map: sheetElevTex,
-    emissive: new Color('#f0e1c6'),
+    emissive: new Color('#f5e5c8'),
     emissiveMap: sheetElevTex,
-    emissiveIntensity: 0.11,
-    roughness: 0.88,
+    emissiveIntensity: 0.24,
+    roughness: 0.86,
   });
   const sheetNotesMat = new MeshStandardMaterial({
     map: sheetNotesTex,
-    emissive: new Color('#f0e1c6'),
+    emissive: new Color('#f5e5c8'),
     emissiveMap: sheetNotesTex,
-    emissiveIntensity: 0.12,
-    roughness: 0.88,
+    emissiveIntensity: 0.24,
+    roughness: 0.86,
   });
   const sheetListMat = new MeshStandardMaterial({
     map: sheetListTex,
-    emissive: new Color('#f0e1c6'),
+    emissive: new Color('#ecd9ba'),
     emissiveMap: sheetListTex,
-    emissiveIntensity: 0.13,
+    emissiveIntensity: 0.16,
     roughness: 0.88,
   });
   disposableMaterials.push(corkMat, sheetElevMat, sheetNotesMat, sheetListMat);
@@ -2445,9 +2598,9 @@ export function buildInterior(
   const pbTube = new Mesh(new CylinderGeometry(0.015, 0.015, 0.72, 12), pictureLightBarMat);
   pbTube.rotation.z = Math.PI / 2;
   pbTube.position.set(0, 0, 0.01);
-  const pbBulb = new Mesh(new PlaneGeometry(0.62, 0.014), pictureLightBulbMat);
-  pbBulb.rotation.x = Math.PI / 2;
-  pbBulb.position.set(0, -0.016, 0.01);
+  const pbBulb = new Mesh(new CylinderGeometry(0.011, 0.011, 0.62, 10), pictureLightBulbMat);
+  pbBulb.rotation.z = Math.PI / 2;
+  pbBulb.position.set(0, -0.011, 0.014);
   pbPicLight.add(pbArmL, pbArmR, pbTube, pbBulb);
   pinboard.add(pbPicLight);
   // Satin walnut outer molding frame (deeper 0.085m rabbet for real relief against logs)
@@ -2786,7 +2939,7 @@ export function buildInterior(
         // Clear aoMap so arm.webp never samples BakeUV (uv1) instead of tiled uv0; Cycles GI carries occlusion!
         m.aoMap = null;
         m.lightMap = roomLightMap;
-        m.lightMapIntensity = 0.96;
+        m.lightMapIntensity = 1.06;
         m.needsUpdate = true;
         disposableMaterials.push(m);
         return m;
@@ -3347,9 +3500,11 @@ export function buildInterior(
       envMapIntensity: 0.95,
     });
     const galPasseMat = new MeshStandardMaterial({
-      color: '#e0d2ba',
-      emissive: new Color('#cbb694'),
-      emissiveIntensity: 0.09,
+      color: '#f2e6d2',
+      map: ragMatTex,
+      emissive: new Color('#dfc9a4'),
+      emissiveMap: ragMatTex,
+      emissiveIntensity: 0.18,
       roughness: 0.92,
       metalness: 0.0,
     });
@@ -3444,9 +3599,9 @@ export function buildInterior(
       pic.position.z = 0.018;
       frameWrap.add(pic);
 
-      // Deep archival cream passe-partout matte (stepped forward off print for real rabbet shadow!)
-      const passeThick = 0.008;
-      const passeZ = 0.032;
+      // Deep archival textured cotton-rag passe-partout matte (stepped forward off print for real rabbet shadow!)
+      const passeThick = 0.012;
+      const passeZ = 0.034;
       const pTop = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
       pTop.position.set(0, artH * 0.5 + passeMargin * 0.5, passeZ);
       const pBot = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
@@ -3468,8 +3623,8 @@ export function buildInterior(
       disposableMaterials.push(hoverMat);
       addMiteredRect(frameWrap, brassOuterW, brassOuterH, brassW, 0.02, 0.036, hoverMat, 0.001);
 
-      // Deeper matte dark walnut outer museum molding (4 true 45° mitered bars, depth 0.072 m)
-      addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.072, 0.002, galWalnutMat, 0.002);
+      // Deeper grained dark oiled-walnut outer museum molding (4 true 45° mitered bars, depth 0.088 m)
+      addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.088, 0.002, frameWoodMat, 0.003);
 
       // Slim aged-brass gallery picture-light bar above each frame (real light baked in Cycles Gallery_PicLight_*!)
       const galPicLight = new Group();
@@ -3482,10 +3637,10 @@ export function buildInterior(
       const gBarTube = new Mesh(new CylinderGeometry(0.014, 0.014, barLen, 12), hoverMat);
       gBarTube.rotation.z = Math.PI / 2;
       gBarTube.position.set(0, 0, 0.01);
-      const gBulbStrip = new Mesh(new PlaneGeometry(barLen - 0.06, 0.012), pictureLightBulbMat);
-      gBulbStrip.rotation.x = Math.PI / 2;
-      gBulbStrip.position.set(0, -0.015, 0.01);
-      galPicLight.add(gArmL, gArmR, gBarTube, gBulbStrip);
+      const gBulbRod = new Mesh(new CylinderGeometry(0.011, 0.011, barLen - 0.06, 10), pictureLightBulbMat);
+      gBulbRod.rotation.z = Math.PI / 2;
+      gBulbRod.position.set(0, -0.011, 0.014);
+      galPicLight.add(gArmL, gArmR, gBarTube, gBulbRod);
       frameWrap.add(galPicLight);
 
       galleryLoads.push(

@@ -295,7 +295,7 @@ body.is-exploring .hud-rail {
 .scroll-track {
   position: relative;
   width: 100%;
-  height: 1620dvh;
+  height: 1920dvh;
   z-index: 0;
   pointer-events: none;
 }
@@ -2454,7 +2454,7 @@ body.is-exploring .chapter-guidance {
 @media (max-width: 768px) {
   /* Full-screen height using 100dvh + safe-area insets */
   .scroll-track {
-    height: 1100dvh;
+    height: 1320dvh;
   }
 
   .hud-wordmark--full,

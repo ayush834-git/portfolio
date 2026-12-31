@@ -27,10 +27,10 @@ const SURFACE_URLS: Record<FootstepSurface, readonly string[]> = {
   ],
 };
 
-const BASE_STEP_GAIN = 0.28;
+const BASE_STEP_GAIN = 0.38;
 
 export function getFootstepSurface(t: number): FootstepSurface {
-  if (t >= 0.9 && t < 0.96) return 'stair';
+  if (t >= 0.892 && t < 0.968) return 'stair';
   if (t >= 0.24 && t < 0.855) return 'wood';
   return 'dirt';
 }
@@ -65,12 +65,15 @@ export class SurfaceFootsteps {
   private ensureLoaded(): void {
     if (this.loaded || this.disposed) return;
     this.loaded = true;
+    // 2 overlapping voices per clip so rapid hollow-wood stair steps never clip previous echo tails
     (Object.keys(SURFACE_URLS) as FootstepSurface[]).forEach((surface) => {
       for (const url of SURFACE_URLS[surface]) {
-        const el = new Audio(url);
-        el.preload = 'auto';
-        el.volume = 0;
-        this.pools[surface].push(el);
+        for (let v = 0; v < 2; v++) {
+          const el = new Audio(url);
+          el.preload = 'auto';
+          el.volume = 0;
+          this.pools[surface].push(el);
+        }
       }
     });
   }
@@ -111,11 +114,11 @@ export class SurfaceFootsteps {
     const el = pool[idx]!;
     const pitch = 0.94 + Math.random() * 0.12;
     const gainJit = 0.88 + Math.random() * 0.24;
-    const surfaceScale = surface === 'stair' ? 1.05 : surface === 'wood' ? 0.92 : 0.96;
-    const vol = Math.max(0.05, Math.min(0.42, BASE_STEP_GAIN * gainJit * surfaceScale * (0.72 + speedNorm * 0.35)));
+    // stair-*.mp3 peaks at -8.5 dB (6.6 dB quieter than ambience), so scale it higher cleanly
+    const surfaceScale = surface === 'stair' ? 1.85 : surface === 'wood' ? 1.24 : 1.2;
+    const vol = Math.max(0.12, Math.min(0.78, BASE_STEP_GAIN * gainJit * surfaceScale * (0.76 + speedNorm * 0.30)));
 
     try {
-      el.pause();
       el.currentTime = 0;
       el.playbackRate = pitch;
       el.preservesPitch = false;
@@ -145,24 +148,24 @@ export class SurfaceFootsteps {
       return;
     }
 
-    // Ignore stationary jitter or instant nav-jump spikes (> 0.08 per frame)
-    if (deltaP < 0.00018 || deltaP > 0.08) {
-      if (deltaP < 0.00018) this.distAccum *= 0.85;
+    // Ignore stationary jitter or instant nav-jump spikes (> 0.10 per frame)
+    if (deltaP < 0.00006 || deltaP > 0.1) {
+      if (deltaP < 0.00006) this.distAccum *= 0.88;
       return;
     }
 
-    // Skip footsteps on upper balcony sky tilt (t >= 0.96)
-    if (t >= 0.96) {
+    // Skip footsteps on upper balcony sky tilt (t >= 0.968)
+    if (t >= 0.968) {
       this.distAccum = 0;
       return;
     }
 
     this.ensureLoaded();
     const speed = deltaP / dt; // progress units per second
-    const speedNorm = Math.max(0, Math.min(1, speed / 0.09));
-    // Stride distance calibrated naturally per surface (stairs feel deliberate, dirt/wood smooth)
+    const speedNorm = Math.max(0, Math.min(1, speed / 0.08));
+    // Stride cadence tuned per surface (~12 audible deliberate steps climbing watchtower stairs!)
     const surface = getFootstepSurface(t);
-    const strideThreshold = surface === 'stair' ? 0.011 : 0.0165;
+    const strideThreshold = surface === 'stair' ? 0.0062 : 0.015;
 
     this.distAccum += deltaP;
     if (this.distAccum >= strideThreshold) {

@@ -31,10 +31,10 @@ export const FIVE_ACT_FOV_STOPS: ReadonlyArray<{ t: number; fov: number }> = [
   { t: 0.81, fov: 50 }, // Angled 3/4 Gallery tracking glide (ref_16s/18s)
   { t: 0.842, fov: 49 }, // Upward tilt to A-frame clerestory moon window (ref_20s)
   { t: 0.855, fov: 48 }, // Moonlit cross-fade through window onto misty trail
-  { t: 0.9, fov: 52 },   // 07a Firefly woodland trail (0.855 -> 0.900)
-  { t: 0.96, fov: 56 },  // 07b Slow step-by-step watchtower stair climb (0.900 -> 0.960)
-  { t: 0.985, fov: 54 }, // 07c Upper lookout balcony overlooking glowing cabin & campfire (0.960 -> 0.985)
-  { t: 1.0, fov: 60 },   // 07d Upward tilt to full moon & Milky Way starfield (0.985 -> 1.000)
+  { t: 0.892, fov: 52 }, // 07a Firefly woodland trail (0.855 -> 0.892)
+  { t: 0.968, fov: 56 }, // 07b Calm, deliberate step-by-step watchtower stair climb (0.892 -> 0.968)
+  { t: 0.988, fov: 54 }, // 07c Upper lookout balcony overlooking glowing cabin & campfire (0.968 -> 0.988)
+  { t: 1.0, fov: 60 },   // 07d Upward tilt to full moon & Milky Way starfield (0.988 -> 1.000)
 ];
 
 // Exterior dual centripetal curves (tension = 0.5):

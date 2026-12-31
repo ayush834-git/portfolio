@@ -219,8 +219,8 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
   const portraitFactor = Math.max(0, Math.min(1, (1.0 - safeAspect) / 0.55));
   const baseFov = getFiveActFov(t);
 
-  // Act 5: 07a Woodland Trail (0.855 -> 0.900) -> 07b Slow Watchtower Stair Climb (0.900 -> 0.960)
-  //        -> 07c Tower Overlook (0.960 -> 0.985) -> 07d Sky & Moon (0.985 -> 1.000)
+  // Act 5: 07a Woodland Trail (0.855 -> 0.892) -> 07b Deliberate Watchtower Stair Climb (0.892 -> 0.968)
+  //        -> 07c Tower Overlook (0.968 -> 0.988) -> 07d Sky & Moon (0.988 -> 1.000)
   if (t >= FINALE_SWAP_T) {
     const finaleCap = portraitFactor > 0.1 ? 72 : 62;
     const stairCx = WATCHTOWER_LOCAL.stairCenterX;
@@ -245,19 +245,19 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
     let py: number;
     let pz: number;
 
-    if (t <= 0.875) {
-      const s = smoothstep(FINALE_SWAP_T, 0.875, t);
+    if (t <= 0.874) {
+      const s = smoothstep(FINALE_SWAP_T, 0.874, t);
       _wtB.lerpVectors(sidePos, campPos, s);
       _wtLookA.lerpVectors(lookCamp, lookTrailMid, s * 0.45);
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (t <= 0.9) {
-      const s = smoothstep(0.875, 0.9, t);
+    } else if (t <= 0.892) {
+      const s = smoothstep(0.874, 0.892, t);
       _wtB.lerpVectors(campPos, trailPos, s);
       _wtLookA.lerpVectors(lookCamp, lookTrailMid, 0.45 + 0.55 * s);
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (t <= 0.96) {
-      // Unhurried 3x slower step-by-step ascent up the weathered wooden watchtower stairs (0.900 -> 0.960)
-      const s = smoothstep(0.9, 0.96, t);
+    } else if (t <= 0.968) {
+      // Unhurried, calm step-by-step ascent up the heavy-timber watchtower stairs (0.892 -> 0.968 = 146 dvh!)
+      const s = smoothstep(0.892, 0.968, t);
       if (s <= 0.14) {
         const k = s / 0.14;
         _wtB.lerpVectors(trailPos, stairBotPos, k);
@@ -265,21 +265,24 @@ export function sampleRailPose(progress: number, aspect = 16 / 9): CameraPose {
       } else {
         const k = (s - 0.14) / 0.86;
         _wtB.lerpVectors(stairBotPos, stairTopPos, k);
+        // Gentle grounded walking cadence synced to stair treads (fades out cleanly at bottom & top landing)
+        const bobEnv = Math.sin(k * Math.PI);
+        _wtB.y += Math.abs(Math.sin(k * Math.PI * 14)) * 0.028 * bobEnv;
         _wtLookB.copy(lookStairTop);
-        _wtLookB.y = lerp(deckY + 0.75, deckY + 1.85, k);
+        _wtLookB.y = lerp(deckY + 0.72, deckY + 1.85, k);
         _wtLookA.copy(_wtLookB);
       }
       setLookQuaternion(_wtB, _wtLookA, _qWork);
-    } else if (t <= 0.985) {
-      // Reach upper balcony overlook cleanly by 0.978 and hold through 0.985
-      const s = smoothstep(0.96, 0.978, t);
+    } else if (t <= 0.988) {
+      // Reach upper balcony overlook cleanly by 0.981 and hold through 0.988
+      const s = smoothstep(0.968, 0.981, t);
       _wtB.lerpVectors(stairTopPos, overlookPos, s);
       setLookQuaternion(stairTopPos, lookStairTop, _qFrom);
       setLookQuaternion(overlookPos, lookCabinValley, _qWork);
       _qFrom.slerp(_qWork, s);
       _qWork.copy(_qFrom);
     } else {
-      const s = easeInOutQuint((t - 0.985) / 0.015);
+      const s = easeInOutQuint((t - 0.988) / 0.012);
       _wtB.lerpVectors(overlookPos, skyEdgePos, smoothstep(0, 0.55, s));
       setLookQuaternion(overlookPos, lookCabinValley, _qFrom);
       _qWork.copy(_qFrom).slerp(Q_SKY_MOON, s);
