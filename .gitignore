@@ -3,6 +3,7 @@ dist/
 .vite/
 assets-raw/
 blender/raw/
+blender/raw/polyhaven/
 *.blend1
 *.blend2
 *.exr

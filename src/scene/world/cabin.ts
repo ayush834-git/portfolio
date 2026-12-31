@@ -16,6 +16,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NoColorSpace,
   Object3D,
   PlaneGeometry,
   PointLight,
@@ -34,7 +35,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PortfolioConfig } from '../../config/portfolio.ts';
 import { createPbrMaterial, ensureAoUvOnObject } from '../loaders/pbrMaterial.ts';
 import type { MoodPresetId, MoodState } from '../mood.ts';
-import type { QualityTierConfig } from '../qualityTier.ts';
+import type { QualityTier, QualityTierConfig } from '../qualityTier.ts';
 import type { ProceduralTextureLibrary } from '../textures.ts';
 import { getGroundHeight } from './terrain.ts';
 import { applyHeightFog } from './heightFog.ts';
@@ -1541,6 +1542,20 @@ export function buildCabin(
   group.add(chopLogGroup);
 
   const windTimeUniform = { value: 0 };
+  const grassMeshes: InstancedMesh[] = [];
+  const grassMatsToDispose: Material[] = [];
+  let activeGrassTier: QualityTier = 'high';
+  const grassCountForTier = (tier: QualityTier): number =>
+    tier === 'low' ? 70 : tier === 'medium' ? 140 : 240;
+  const applyGrassTierCount = (tier: QualityTier) => {
+    const total = grassCountForTier(tier);
+    const perMesh = Math.floor(total / 2);
+    for (let i = 0; i < grassMeshes.length; i++) {
+      const target = i === 0 ? total - perMesh : perMesh;
+      grassMeshes[i]!.count = Math.min(grassMeshes[i]!.instanceMatrix.count, target);
+      grassMeshes[i]!.instanceMatrix.needsUpdate = true;
+    }
+  };
 
   const propsGroup = new Group();
   propsGroup.name = 'cc0-stage1-props';
@@ -1563,25 +1578,23 @@ export function buildCabin(
       extLightMap,
       lanternGlb,
       stoolGlb,
-      fernGlb,
+      grassGlb,
       rocksGlb,
       stumpGlb,
       axeGlb,
       trunkGlb,
       branchesGlb,
-      shrubGlb,
     ] = await Promise.all([
       loadMeshoptProp('./models/cabin_shell_uv1.glb', gltfLoader),
       loadExtLightMap(),
       loadMeshoptProp('./models/Lantern_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_stool_01.glb', gltfLoader),
-      loadMeshoptProp('./models/fern_02.glb', gltfLoader),
+      loadMeshoptProp('./models/grass_clump.glb', gltfLoader),
       loadMeshoptProp('./models/rock_moss_set_01.glb', gltfLoader),
       loadMeshoptProp('./models/tree_stump_01.glb', gltfLoader),
       loadMeshoptProp('./models/wooden_axe_03.glb', gltfLoader),
       loadMeshoptProp('./models/dead_tree_trunk.glb', gltfLoader),
       loadMeshoptProp('./models/dry_branches_medium_01.glb', gltfLoader),
-      loadMeshoptProp('./models/shrub_03.glb', gltfLoader),
     ]);
 
   // 0. Bind new artist notched-log cabin GLB (russian_izba_game_asset_v05) + Cycles UV1 night lightmap
@@ -2124,56 +2137,240 @@ export function buildCabin(
       propsGroup.add(stoolWrap);
     }
 
-    // 3. Clean path-edge & boulder-tucked hero fern_02.glb clumps (~60% less middle-ground clutter, matches ref_00s!)
-    if (fernGlb) {
-      const fernCoords: Array<[number, number, number, number]> = [
-        // Neat cabin foundation rim
-        [-5.65, 3.85, 0.54, 0.4],
-        [-2.72, 4.46, 0.54, 1.8],
-        [0.95, 4.34, 0.5, 0.9],
-        [2.65, 4.32, 0.54, 4.2],
-        [5.35, 0.85, 0.52, 0.7],
-        [6.85, 1.85, 0.56, 2.2],
-        // Clean wet stepping-stone borders (middle path left completely open!)
-        [-4.55, 5.85, 0.56, 0.9],
-        [-4.45, 8.25, 0.58, 5.2],
-        [-4.25, 10.65, 0.54, 1.7],
-        [-1.35, 9.65, 0.52, 3.5],
-        [-1.05, 12.15, 0.56, 2.9],
-        // Campfire boulder accents
-        [2.25, 5.65, 0.5, 1.2],
-        [6.55, 5.85, 0.58, 2.4],
-        [5.85, 8.45, 0.58, 1.1],
-        // Fern-lined firefly woodland trail corridor -> watchtower stair base (ref_28s & ref_30s)
-        [6.3, 10.0, 0.66, 1.3],
-        [8.4, 11.2, 0.7, 2.8],
-        [10.5, 12.4, 0.72, 4.1],
-        [12.6, 13.5, 0.68, 1.9],
-        [7.2, 6.2, 0.64, 2.1],
-        [9.4, 7.5, 0.68, 4.6],
-        [11.6, 8.8, 0.7, 3.4],
-        [13.8, 10.1, 0.66, 1.6],
-      ];
-      propsGroup.add(
-        buildInstancedGlb(
-          fernGlb,
-          fernCoords.map(([x, z, targetHeight, rotY]) => ({
-            x,
-            y: getGroundHeight(x, z) - groundY,
-            z,
-            targetHeight,
-            rotY,
-            embed: 0.02,
-          })),
-          {
-            windUniform: windTimeUniform,
-            windAmp: 0.032,
-            windCacheKey: 'fern-wind-sway-v2',
-            enforceAlphaCutout: true,
-            tintColor: '#6f876c',
+    // 3. Instanced Poly Haven grass_medium_01 clumps (2 LOD2 tufts, <= 2 draw calls, GPU night-breeze sway)
+    if (grassGlb) {
+      const grassSources: Mesh[] = [];
+      grassGlb.traverse((c) => {
+        const m = c as Mesh;
+        if (m.isMesh && grassSources.length < 2) grassSources.push(m);
+      });
+      if (grassSources.length > 0) {
+        // Seeded deterministic PRNG for stable organic placement across reloads
+        let seed = 42071;
+        const gRng = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+
+        // Exact puddle ellipses from terrain.ts so grass frames puddle rims without growing in water
+        const puddleEllipses: Array<[number, number, number, number, number]> = [
+          [-3.15, 13.4, 1.35, 1.9, 0.25],
+          [-2.35, 11.4, 1.5, 1.65, -0.35],
+          [-1.05, 10.2, 1.4, 1.3, 0.4],
+          [-3.05, 8.9, 1.45, 1.75, 0.18],
+          [-1.4, 8.1, 1.6, 1.4, -0.22],
+          [-3.55, 6.7, 1.35, 1.45, 0.1],
+          [0.4, 8.4, 1.8, 1.35, -0.2],
+          [1.8, 7.6, 1.55, 1.25, 0.35],
+          [-0.2, 6.2, 1.75, 1.5, 0.12],
+          [1.9, 5.4, 1.5, 1.35, -0.18],
+          [5.85, 4.1, 1.65, 2.2, 0.15],
+          [6.15, 1.4, 1.45, 2.4, -0.12],
+          [5.75, -1.2, 1.5, 1.9, 0.22],
+          [7.15, 2.8, 1.6, 1.85, 0.3],
+          [6.85, 5.6, 1.35, 1.5, -0.25],
+          [-5.95, 4.9, 1.25, 1.55, 0.2],
+        ];
+        // Exact 10 slate stepping stones from forest.ts
+        const stones: Array<[number, number]> = [];
+        for (let i = 0; i < 10; i++) {
+          const u = i / 9;
+          const sz = 4.65 + u * 9.65;
+          const sx = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32 + (i % 2 === 0 ? -0.1 : 0.1);
+          stones.push([sx, sz]);
+        }
+        const segDist = (px: number, pz: number, ax: number, az: number, bx: number, bz: number) => {
+          const vx = bx - ax;
+          const vz = bz - az;
+          const wx = px - ax;
+          const wz = pz - az;
+          const l2 = vx * vx + vz * vz;
+          const t = l2 > 0 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / l2)) : 0;
+          return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+        };
+        const isExcluded = (x: number, z: number): boolean => {
+          // Cabin body + porch footprint + steps
+          if (x > -5.75 && x < 4.55 && z > -3.95 && z < 3.65) return true;
+          if (x > -4.45 && x < -2.75 && z > 3.4 && z < 5.15) return true;
+          // Campfire pit + stone ring + chopping stump + watchtower stair entry
+          if (Math.hypot(x - 4.0, z - 6.7) < 1.38) return true;
+          if (Math.hypot(x - 5.35, z - 5.55) < 0.72) return true;
+          if (Math.hypot(x - 13.48, z - 11.51) < 1.15) return true;
+          // Stepping stones
+          for (const [sx, sz] of stones) {
+            if (Math.hypot(x - sx, z - sz) < 0.74) return true;
           }
-        )
-      );
+          // Reflective wet puddles (keep core clean while letting grass hug puddle rims)
+          for (const [cx, cz, rx, rz, rot] of puddleEllipses) {
+            const dx = x - cx;
+            const dz = z - cz;
+            const cr = Math.cos(rot);
+            const sr = Math.sin(rot);
+            const lx = (dx * cr + dz * sr) / (rx * 0.8);
+            const lz = (-dx * sr + dz * cr) / (rz * 0.8);
+            if (lx * lx + lz * lz < 1.0) return true;
+          }
+          return false;
+        };
+
+        const spots: Array<{ x: number; z: number; s: number; rotY: number }> = [];
+        const addFrom = (quota: number, sample: () => [number, number]) => {
+          let added = 0;
+          let tries = 0;
+          while (added < quota && tries < quota * 28) {
+            tries++;
+            const [x, z] = sample();
+            if (isExcluded(x, z)) continue;
+            spots.push({ x, z, s: 0.75 + gRng() * 0.6, rotY: gRng() * Math.PI * 2 });
+            added++;
+          }
+        };
+
+        // Zone A: Approach trail edges & puddle borders (64)
+        addFrom(64, () => {
+          const z = 4.6 + gRng() * 10.6;
+          const u = (z - 4.65) / 9.65;
+          const cx = -3.62 + u * 1.2 + Math.sin(u * Math.PI * 1.6) * 0.32;
+          const side = gRng() < 0.5 ? -1 : 1;
+          const lat = 0.85 + gRng() * 1.85;
+          return [cx + side * lat, z];
+        });
+        // Zone B: Cabin foundation rim & boulder clusters (46)
+        addFrom(46, () => {
+          const r = gRng();
+          if (r < 0.4) return [-5.4 + gRng() * 10.2, 3.85 + gRng() * 1.25];
+          if (r < 0.68) return [4.75 + gRng() * 1.45, -3.2 + gRng() * 7.2];
+          if (r < 0.88) return [-6.95 + gRng() * 1.15, -3.0 + gRng() * 7.4];
+          const bld: Array<[number, number]> = [[4.7, 3.6], [4.55, -2.2], [-5.95, -1.85], [-6.95, 9.8], [6.5, 9.2]];
+          const [bx, bz] = bld[Math.floor(gRng() * bld.length)]!;
+          const a = gRng() * Math.PI * 2;
+          const d = 0.65 + gRng() * 0.85;
+          return [bx + Math.cos(a) * d, bz + Math.sin(a) * d];
+        });
+        // Zone C: Campfire clearing rim (42)
+        addFrom(42, () => {
+          const a = gRng() * Math.PI * 2;
+          const d = 1.65 + gRng() * 2.15;
+          return [4.0 + Math.cos(a) * d, 6.7 + Math.sin(a) * d];
+        });
+        // Zone D: Watchtower woodland trail corridor (54)
+        addFrom(54, () => {
+          const seg = gRng() < 0.5 ? 0 : 1;
+          const t = gRng();
+          const ax = seg === 0 ? 4.2 : 9.2;
+          const az = seg === 0 ? 6.9 : 9.2;
+          const bx = seg === 0 ? 9.2 : 13.7;
+          const bz = seg === 0 ? 9.2 : 11.65;
+          const px = ax + (bx - ax) * t;
+          const pz = az + (bz - az) * t;
+          const nx = -(bz - az);
+          const nz = bx - ax;
+          const nl = Math.hypot(nx, nz) || 1;
+          const side = gRng() < 0.5 ? -1 : 1;
+          const off = 1.15 + gRng() * 1.9;
+          const x = px + (nx / nl) * side * off;
+          const z = pz + (nz / nl) * side * off;
+          if (segDist(x, z, 4.2, 6.9, 9.2, 9.2) < 0.85 || segDist(x, z, 9.2, 9.2, 13.7, 11.65) < 0.85) {
+            return [4.0, 6.7]; // rejected by isExcluded
+          }
+          return [x, z];
+        });
+        // Zone E: Outer midground framing (34)
+        addFrom(34, () => {
+          const a = gRng() * Math.PI * 2;
+          const r = 8.8 + gRng() * 7.8;
+          return [Math.cos(a) * r, Math.sin(a) * r + 2.5];
+        });
+
+        // Deterministic shuffle so LOW (70) & MEDIUM (140) keep balanced coverage across every hero zone
+        for (let i = spots.length - 1; i > 0; i--) {
+          const j = Math.floor(gRng() * (i + 1));
+          const tmp = spots[i]!;
+          spots[i] = spots[j]!;
+          spots[j] = tmp;
+        }
+
+        // Single shared night-tinted cutout material with GPU night-breeze sway
+        const baseRaw = (Array.isArray(grassSources[0]!.material)
+          ? grassSources[0]!.material[0]
+          : grassSources[0]!.material) as MeshStandardMaterial;
+        const grassMat = baseRaw.clone();
+        // Keep Poly Haven's already-muted forest olive diffuse (#4e6029) from double-darkening to black under moonlight
+        grassMat.color.setHex(0xd8e4c8);
+        grassMat.alphaTest = 0.28;
+        grassMat.alphaToCoverage = true;
+        grassMat.transparent = false;
+        grassMat.depthWrite = true;
+        grassMat.side = DoubleSide;
+        grassMat.roughness = grassMat.roughnessMap ? 1.0 : 0.9;
+        grassMat.metalness = 0.0;
+        grassMat.envMapIntensity = 0.85;
+        if (grassMat.map) grassMat.map.anisotropy = Math.min(maxAnisotropy, 8);
+        if (grassMat.normalMap) {
+          grassMat.normalMap.colorSpace = NoColorSpace;
+          grassMat.normalMap.needsUpdate = true;
+        }
+        if (grassMat.roughnessMap) {
+          grassMat.roughnessMap.colorSpace = NoColorSpace;
+          grassMat.roughnessMap.needsUpdate = true;
+        }
+        grassMat.onBeforeCompile = (shader) => {
+          shader.uniforms.uTime = windTimeUniform;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uTime;')
+            .replace(
+              '#include <begin_vertex>',
+              /* glsl */ `
+              #include <begin_vertex>
+              float bend = max(transformed.y, 0.0);
+              bend = bend * bend;
+              #ifdef USE_INSTANCING
+                vec2 wPosXZ = instanceMatrix[3].xz;
+              #else
+                vec2 wPosXZ = vec2(0.0);
+              #endif
+              float gust = pow(sin(dot(wPosXZ, vec2(0.14, 0.09)) - uTime * 0.9) * 0.5 + 0.5, 2.0) * 0.055;
+              float flutter = sin(uTime * 3.4 + wPosXZ.x * 2.1 + wPosXZ.y * 1.7) * 0.012;
+              transformed.x += (gust + flutter) * bend;
+              transformed.z += (gust * 0.45 + flutter * 0.65) * bend;
+              `
+            );
+        };
+        grassMat.customProgramCacheKey = () => 'grass-clump-night-wind-v1';
+        grassMat.needsUpdate = true;
+        grassMatsToDispose.push(grassMat);
+
+        const maxTotal = Math.min(240, spots.length);
+        const halfA = maxTotal - Math.floor(maxTotal / 2);
+        const halfB = Math.floor(maxTotal / 2);
+        const counts = [halfA, halfB];
+        const grassDummy = new Object3D();
+        let cursor = 0;
+
+        for (let gi = 0; gi < grassSources.length; gi++) {
+          const src = grassSources[gi]!;
+          const cnt = counts[gi] ?? 0;
+          if (cnt <= 0) continue;
+          const inst = new InstancedMesh(src.geometry, grassMat, cnt);
+          inst.name = `grass-clump-inst-${gi}`;
+          inst.castShadow = false;
+          inst.receiveShadow = true;
+          inst.frustumCulled = false;
+
+          for (let k = 0; k < cnt; k++) {
+            const sp = spots[cursor++]!;
+            grassDummy.position.set(sp.x, getGroundHeight(sp.x, sp.z) - groundY - 0.03, sp.z);
+            grassDummy.rotation.set(0, sp.rotY, 0);
+            grassDummy.scale.set(sp.s, sp.s * 0.78, sp.s);
+            grassDummy.updateMatrix();
+            inst.setMatrixAt(k, grassDummy.matrix);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          grassMeshes.push(inst);
+          propsGroup.add(inst);
+        }
+        applyGrassTierCount(activeGrassTier);
+      }
     }
 
     // 4. Perimeter mossy boulders only (leaves wet stepping-stone path & porch steps 100% clear!)
@@ -2244,38 +2441,7 @@ export function buildCabin(
       propsGroup.add(buildInstancedGlb(trunkGlb, trunkSpots));
     }
 
-    // 7. Tidy shrub_03 clumps (reduced ~60% so wet stepping-stone path & mossy clearing stay crisp!)
-    if (shrubGlb) {
-      const shrubCoords: Array<[number, number, number, number]> = [
-        [-4.9, 1.9, 0.44, 0.8],
-        [4.95, 1.3, 0.42, 1.5],
-        [-4.85, 6.1, 0.42, 1.7],
-        [-4.95, 9.1, 0.44, 2.4],
-        [6.95, 4.55, 0.48, 2.8],
-        [7.55, 2.35, 0.46, 5.4],
-        [6.15, 8.25, 0.46, 3.3],
-      ];
-      propsGroup.add(
-        buildInstancedGlb(
-          shrubGlb,
-          shrubCoords.map(([x, z, targetHeight, rotY]) => ({
-            x,
-            y: getGroundHeight(x, z) - groundY,
-            z,
-            targetHeight,
-            rotY,
-            embed: 0.02,
-          })),
-          {
-            windUniform: windTimeUniform,
-            windAmp: 0.022,
-            windCacheKey: 'shrub-wind-sway-v3',
-            enforceAlphaCutout: true,
-            tintColor: '#6d8267',
-          }
-        )
-      );
-    }
+    // 7. Old shrub_03 clumps removed — replaced by Poly Haven grass_medium_01 instanced tufts above
 
     // 8. Instanced dry_branches_medium_01 scattered flat around clearing & dead trunks
     if (branchesGlb) {
@@ -2545,6 +2711,8 @@ export function buildCabin(
   group.add(contactShadowGroup);
 
   const setQuality = (cfg: QualityTierConfig) => {
+    activeGrassTier = cfg.tier;
+    if (grassMeshes.length > 0) applyGrassTierCount(cfg.tier);
     contactShadowGroup.visible = cfg.useContactShadows && !cabinShellLoaded;
     const isLow = cfg.tier === 'low';
     for (const w of exteriorWindows) {
@@ -2655,6 +2823,7 @@ export function buildCabin(
       lanternFlameMat, logMat, logEndMat,
       plaqueRimMat, plaqueFaceMat, knobRosetteMat, knobBrassMat,
       ...extShellMaterials,
+      ...grassMatsToDispose,
       ...heroWindowMats,
       ...extGlowMats,
       ...vestibuleMats,
