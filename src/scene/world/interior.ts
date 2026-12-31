@@ -172,13 +172,13 @@ function makeCanvasTexture(
   return tex;
 }
 
-/** Warm textured dark-charcoal linen/cork pinboard backing with overhead brass picture-lamp wash & soft card drop shadows */
+/** Warm textured dark-charcoal linen/cork pinboard backing with stitched border & baked soft drop shadows (lit by real Cycles Process_PicBar!) */
 function createCorkboardTexture(): CanvasTexture {
   return makeCanvasTexture(1024, 640, (ctx, w, h) => {
     // Rich warm umber-charcoal linen/cork base (never crushed #000000 void!)
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#4c3828');
-    bg.addColorStop(0.55, '#3b2b1e');
+    bg.addColorStop(0, '#5a4330');
+    bg.addColorStop(0.6, '#402e21');
     bg.addColorStop(1, '#261b13');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
@@ -207,14 +207,6 @@ function createCorkboardTexture(): CanvasTexture {
       ctx.fillRect(x, y, 2 + rng() * 3, 1.5 + rng() * 2.2);
     }
 
-    // Subtle brass picture-lamp parabolic glow falling from top-center onto the linen board
-    const lampWash = ctx.createRadialGradient(w * 0.5, -h * 0.04, 40, w * 0.5, h * 0.26, w * 0.66);
-    lampWash.addColorStop(0, 'rgba(255, 206, 134, 0.34)');
-    lampWash.addColorStop(0.45, 'rgba(232, 162, 82, 0.14)');
-    lampWash.addColorStop(1, 'rgba(16, 10, 6, 0.26)');
-    ctx.fillStyle = lampWash;
-    ctx.fillRect(0, 0, w, h);
-
     // Subtle stitched perimeter border
     ctx.strokeStyle = 'rgba(218, 174, 112, 0.18)';
     ctx.lineWidth = 2;
@@ -240,32 +232,6 @@ function createCorkboardTexture(): CanvasTexture {
     paintShadow(-0.48, 0.255, 0.64, 0.41, 0.02);
     paintShadow(0.38, 0.255, 0.62, 0.40, -0.02);
     paintShadow(0.0, -0.255, 0.90, 0.43, 0.01);
-  });
-}
-
-/** Shared soft parabolic IES downward wall-wash scallop (strictly 0.0 at all 4 borders -> zero seams!) */
-function createWallScallopTexture(): CanvasTexture {
-  return makeCanvasTexture(256, 256, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    // Concentric soft parabolic downward cone peaking just below the brass lamp bar
-    const g = ctx.createRadialGradient(w * 0.5, h * 0.22, 6, w * 0.5, h * 0.34, w * 0.46);
-    g.addColorStop(0.0, 'rgba(255, 214, 152, 0.95)');
-    g.addColorStop(0.24, 'rgba(255, 184, 102, 0.56)');
-    g.addColorStop(0.55, 'rgba(224, 134, 56, 0.18)');
-    g.addColorStop(0.84, 'rgba(180, 96, 36, 0.04)');
-    g.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    // 4-edge fade mask guaranteeing alpha === 0 on every border pixel
-    const mask = ctx.createLinearGradient(0, 0, 0, h);
-    mask.addColorStop(0.0, 'rgba(0,0,0,1)');
-    mask.addColorStop(0.14, 'rgba(0,0,0,0)');
-    mask.addColorStop(0.80, 'rgba(0,0,0,0)');
-    mask.addColorStop(1.0, 'rgba(0,0,0,1)');
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = mask;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-over';
   });
 }
 
@@ -1225,8 +1191,8 @@ export function buildInterior(
     depthWrite: true,
     side: BackSide,
     uniforms: {
-      uHorizon: { value: new Color('#12223a') },
-      uZenith: { value: new Color('#060d19') },
+      uHorizon: { value: new Color('#243446') },
+      uZenith: { value: new Color('#0d1624') },
     },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
@@ -1393,13 +1359,13 @@ export function buildInterior(
   cubeCamera.position.set(3.45, 1.72, 0.3);
   let probeCaptured = false;
 
-  // Interior shadow-lifting bounce lights added upfront so layer-31 precompile() includes them (0 PointLights added!)
-  const interiorHemiLight = new HemisphereLight(0x3d4f6e, 0x5c381f, 0.28);
+  // Restrained interior bounce fill so ~70% smoky espresso shadows hold together as ONE room
+  const interiorHemiLight = new HemisphereLight(0x46586e, 0x332215, 0.11);
   interiorHemiLight.castShadow = false;
   group.add(interiorHemiLight);
 
   const interiorLightProbe = new LightProbe();
-  interiorLightProbe.intensity = 0.75;
+  interiorLightProbe.intensity = 0.48;
   group.add(interiorLightProbe);
 
   // Single-pass highp Fresnel glass ShaderMaterial (HIGH & BAL) with static CubeCamera reflection,
@@ -1538,68 +1504,55 @@ export function buildInterior(
   const pictureLightBulbMat = new MeshBasicMaterial({
     color: new Color(1.42, 1.16, 0.82),
   });
-  const wallScallopTex = createWallScallopTexture();
-  disposableTextures.push(wallScallopTex);
-  const makeScallopMat = (opacity: number, tint = '#ffbc6b') => {
-    const m = new MeshBasicMaterial({
-      map: wallScallopTex,
-      color: new Color(tint),
-      transparent: true,
-      opacity,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    disposableMaterials.push(m);
-    return m;
-  };
-  const craftScallopMat = makeScallopMat(0.24, '#ffba66');
-  const galScallopMat = makeScallopMat(0.21, '#ffc072');
-  const boardScallopMat = makeScallopMat(0.22, '#ffbc6c');
   disposableMaterials.push(galleryMatBoardMat, pictureLightBarMat, pictureLightBulbMat);
 
   for (let i = 0; i < Math.min(config.projects.length, 4); i++) {
     const project = config.projects[i]!;
     const fx = craftXs[i]!;
     const frameGroup = new Group();
-    frameGroup.position.set(fx, 2.08, -3.84);
+    // Proud off the log wall for genuine shadow-box depth & real cast shadows from Cycles Craft_PicLight_*
+    frameGroup.position.set(fx, 2.08, -3.81);
     frameGroup.name = `craft-frame-${project.id}`;
 
-    // Soft parabolic IES warm wall-wash scallop cast by brass picture lamp onto dark logs behind frame
-    const cScallop = new Mesh(new PlaneGeometry(1.66, 1.24), craftScallopMat);
-    cScallop.position.set(0, 0.16, 0.008);
-    frameGroup.add(cScallop);
-
-    // Multi-step beveled walnut & gilded brass wall frame + dark charcoal museum mat border
+    // Multi-step beveled walnut & gilded brass wall frame + deep rabbet molding + dark charcoal museum mat
     const craftFrame = createBeveledPictureFrame(
       CRAFT_PLANE_W + 0.08,
       CRAFT_PLANE_H + 0.08,
       walnutMat,
       disposableMaterials,
-      0.06
+      0.082
     );
     const rimMat = craftFrame.brassMat;
     frameGroup.add(craftFrame.group);
+
+    // Recessed backing lip so angled views read real frame rabbet thickness instead of flat pasted screens
+    const rabbetShadow = new Mesh(
+      new BoxGeometry(CRAFT_PLANE_W + 0.14, CRAFT_PLANE_H + 0.14, 0.055),
+      darkTrimMat
+    );
+    rabbetShadow.position.set(0, 0, -0.012);
+    frameGroup.add(rabbetShadow);
 
     const matBoard = new Mesh(
       new PlaneGeometry(CRAFT_PLANE_W + 0.075, CRAFT_PLANE_H + 0.075),
       galleryMatBoardMat
     );
-    matBoard.position.set(0, 0, 0.056);
+    matBoard.position.set(0, 0, 0.042);
     frameGroup.add(matBoard);
 
-    // Museum-calibrated backlit luminance: light-background UIs muted to stop fluorescent glare bleeding into 05 Hearth!
-    const targetEmissive = project.id === 'preroll' ? 0.78 : 0.56;
+    // Museum-calibrated luminance so hearth fire remains the brightest anchor in the cabin
+    const targetEmissive = project.id === 'preroll' ? 0.64 : 0.44;
     const artMat = new MeshStandardMaterial({
       color: new Color(0x3a3a3a),
-      emissive: new Color(0xf7eee0),
+      emissive: new Color(0xf2e7d5),
       emissiveIntensity: targetEmissive,
-      roughness: 0.36,
+      roughness: 0.42,
       metalness: 0.04,
       toneMapped: true,
     });
     disposableMaterials.push(artMat);
     const artPlane = new Mesh(new PlaneGeometry(CRAFT_PLANE_W, CRAFT_PLANE_H), artMat);
-    artPlane.position.set(0, 0, 0.068);
+    artPlane.position.set(0, 0, 0.052);
     frameGroup.add(artPlane);
 
     // Slim aged-brass gallery picture-light bar above frame (y = 2.58 world -> +0.50 local)
@@ -1645,7 +1598,7 @@ export function buildInterior(
             artMat.map = t;
             artMat.emissiveMap = t;
             artMat.color.setHex(0x3a3a3a);
-            artMat.emissive.setHex(0xf7eee0);
+            artMat.emissive.setHex(0xf2e7d5);
             artMat.emissiveIntensity = targetEmissive;
             artMat.needsUpdate = true;
             resolve();
@@ -1662,9 +1615,9 @@ export function buildInterior(
     disposableTextures.push(plaqueTex);
     const plaqueMat = new MeshStandardMaterial({
       map: plaqueTex,
-      emissive: new Color(0xf4e3ca),
+      emissive: new Color(0xefd9b8),
       emissiveMap: plaqueTex,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.24,
       roughness: 0.56,
       metalness: 0.08,
     });
@@ -1741,15 +1694,13 @@ export function buildInterior(
   // 06 Gallery header tucked neatly between frame picture lights (y=2.44) & recessed moon window sill (y=2.67)
   addWallHeaderPlaque('HACKATHONS & FIELD MOMENTS', -1.5, 2.55, 3.74, Math.PI, 2.02, 0.13);
 
-  // Foreground Weathered Timber Studio Credenza / Bench centered beneath Craft Wall frames ([0, 0, -3.52])
-  // Uses waxed satin antique walnut bounce so lower third never crushes to pure black under the table lamp!
+  // Foreground Weathered Timber Studio Credenza / Bench beneath Craft Wall (ZERO fake additive light blobs!)
+  // Waxed satin walnut catches Cycles Credenza_Lamp & floor bounce directly on real geometry.
   const credWalnutMat = new MeshStandardMaterial({
-    color: '#5a3d28',
-    emissive: new Color('#24140a'),
-    emissiveIntensity: 0.28,
-    roughness: 0.46,
+    color: '#4e3623',
+    roughness: 0.44,
     metalness: 0.04,
-    envMapIntensity: 1.15,
+    envMapIntensity: 0.92,
   });
   disposableMaterials.push(credWalnutMat);
   const credenza = new Group();
@@ -1767,18 +1718,6 @@ export function buildInterior(
     }
     addBox(0.05, 0.045, credD - 0.1, lx, 0.18, 0, ironMat, credenza);
   }
-  // Soft warm bounce pool across credenza top beneath table lamp + wall-wash behind it (0 extra PointLights!)
-  const credPoolMat = makeScallopMat(0.32, '#ffae54');
-  const credTopPool = new Mesh(new PlaneGeometry(1.75, 0.44), credPoolMat);
-  credTopPool.rotation.x = -Math.PI / 2;
-  credTopPool.position.set(1.38, credH + 0.004, 0.0);
-  credenza.add(credTopPool);
-  const credWallWash = new Mesh(new PlaneGeometry(1.85, 1.15), makeScallopMat(0.28, '#ffa84a'));
-  credWallWash.position.set(1.56, credH + 0.34, -0.27);
-  credenza.add(credWallWash);
-  const credLowerGlow = new Mesh(new PlaneGeometry(4.1, 0.66), makeScallopMat(0.11, '#d88c48'));
-  credLowerGlow.position.set(0.0, 0.52, -0.29);
-  credenza.add(credLowerGlow);
   // Grounded stacked architectural books on left & center-right of credenza top
   const bookClothColors = ['#3c221b', '#23352f', '#3d3024', '#4a3520', '#242b36'];
   const bookPaperMat = new MeshStandardMaterial({
@@ -1999,9 +1938,9 @@ export function buildInterior(
   });
   const skillsFaceMat = new MeshStandardMaterial({
     map: skillsCorkTex,
-    emissive: new Color('#ffecd2'),
+    emissive: new Color('#f2dec2'),
     emissiveMap: skillsCorkTex,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.14,
     roughness: 0.88,
     metalness: 0.0,
   });
@@ -2011,13 +1950,10 @@ export function buildInterior(
   skillsBoard.name = 'skills-corkboard';
   skillsBoard.position.set(4.505, 1.38, -1.52);
   skillsBoard.rotation.y = -Math.PI / 2;
-  const skScallop = new Mesh(new PlaneGeometry(1.62, 1.08), boardScallopMat);
-  skScallop.position.set(0, 0.12, -0.015);
-  skillsBoard.add(skScallop);
-  addBox(1.16, 0.78, 0.045, 0, 0, 0, skillsRimMat, skillsBoard);
+  addBox(1.16, 0.78, 0.068, 0, 0, 0, skillsRimMat, skillsBoard);
   const skillsFace = new Mesh(new PlaneGeometry(1.06, 0.68), skillsFaceMat);
   skillsFace.name = 'skills-corkboard-face';
-  skillsFace.position.z = 0.032;
+  skillsFace.position.z = 0.042;
   skillsBoard.add(skillsFace);
   // Slim aged-brass picture-light bar above skills-corkboard + soft warm grazing light (ref_06s)
   const skPicLight = new Group();
@@ -2415,42 +2351,47 @@ export function buildInterior(
 
   const corkMat = new MeshStandardMaterial({
     map: corkTex,
-    emissive: new Color('#ffe4bd'),
+    emissive: new Color('#f2dec0'),
     emissiveMap: corkTex,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.14,
     roughness: 0.94,
     metalness: 0.0,
   });
   const sheetElevMat = new MeshStandardMaterial({
     map: sheetElevTex,
-    emissive: new Color('#fff3df'),
+    emissive: new Color('#f0e1c6'),
     emissiveMap: sheetElevTex,
-    emissiveIntensity: 0.18,
+    emissiveIntensity: 0.11,
     roughness: 0.88,
   });
   const sheetNotesMat = new MeshStandardMaterial({
     map: sheetNotesTex,
-    emissive: new Color('#fff3df'),
+    emissive: new Color('#f0e1c6'),
     emissiveMap: sheetNotesTex,
-    emissiveIntensity: 0.22,
+    emissiveIntensity: 0.12,
     roughness: 0.88,
   });
   const sheetListMat = new MeshStandardMaterial({
     map: sheetListTex,
-    emissive: new Color('#fff3df'),
+    emissive: new Color('#f0e1c6'),
     emissiveMap: sheetListTex,
-    emissiveIntensity: 0.24,
+    emissiveIntensity: 0.13,
     roughness: 0.88,
   });
   disposableMaterials.push(corkMat, sheetElevMat, sheetNotesMat, sheetListMat);
 
+  const pinboardFrameMat = new MeshStandardMaterial({
+    color: '#3c291d',
+    roughness: 0.46,
+    metalness: 0.06,
+    envMapIntensity: 0.95,
+  });
+  disposableMaterials.push(pinboardFrameMat);
+
   const pinboard = new Group();
   pinboard.position.set(-4.51, 1.88, 1.68);
   pinboard.rotation.y = Math.PI / 2;
-  // Warm overhead IES wall scallop + aged-brass gallery picture-light bar above 05 Process board
-  const pbScallop = new Mesh(new PlaneGeometry(2.38, 1.48), boardScallopMat);
-  pbScallop.position.set(0, 0.16, -0.018);
-  pinboard.add(pbScallop);
+  // Aged-brass gallery picture-light bar above 05 Process board (real light baked in Cycles Process_PicBar -> ZERO blobs!)
   const pbPicLight = new Group();
   pbPicLight.position.set(0, 0.69, 0.14);
   const pbArmL = new Mesh(new BoxGeometry(0.018, 0.018, 0.14), pictureLightBarMat);
@@ -2465,10 +2406,10 @@ export function buildInterior(
   pbBulb.position.set(0, -0.016, 0.01);
   pbPicLight.add(pbArmL, pbArmR, pbTube, pbBulb);
   pinboard.add(pbPicLight);
-  // Dark walnut outer molding frame (Z-offsets >= 0.012 to prevent paper/cork Z-fighting)
-  addBox(1.94, 1.18, 0.06, 0, 0, 0, walnutMat, pinboard);
+  // Satin walnut outer molding frame (deeper 0.085m rabbet for real relief against logs)
+  addBox(1.94, 1.18, 0.085, 0, 0, 0, pinboardFrameMat, pinboard);
   const corkFace = new Mesh(new PlaneGeometry(1.78, 1.02), corkMat);
-  corkFace.position.z = 0.042;
+  corkFace.position.z = 0.048;
   pinboard.add(corkFace);
 
   const pinSheet = (
@@ -2539,8 +2480,8 @@ export function buildInterior(
       }
       void main() {
         vec2 uv = vec2(1.0 - vUv.x, vUv.y);
-        // Deep moody midnight indigo sky (#060e1f -> #142746) matching ref_20s & 04 Desk
-        vec3 sky = mix(vec3(0.078, 0.15, 0.275), vec3(0.024, 0.055, 0.12), smoothstep(0.08, 0.95, uv.y));
+        // Muted overcast slate-indigo sky matching 03 Work & 04 Desk windows (ref_08s/ref_20s unified!)
+        vec3 sky = mix(vec3(0.068, 0.128, 0.215), vec3(0.024, 0.048, 0.092), smoothstep(0.08, 0.95, uv.y));
 
         // Crisp subtle stars peeking through cloud breaks
         vec2 sg = floor(uv * vec2(260.0, 128.0));
@@ -2811,13 +2752,15 @@ export function buildInterior(
         // Clear aoMap so arm.webp never samples BakeUV (uv1) instead of tiled uv0; Cycles GI carries occlusion!
         m.aoMap = null;
         m.lightMap = roomLightMap;
-        m.lightMapIntensity = 1.55;
+        m.lightMapIntensity = 0.96;
         m.needsUpdate = true;
         disposableMaterials.push(m);
         return m;
       };
 
       const shellWallMat = makeShellMat(wallPbr.material, true);
+      // Desaturate bright orange wall wood into unified smoky-espresso cabin timber (ref_16s / ref_20s)
+      shellWallMat.color.multiply(new Color('#b8afa4'));
       // Carve a genuine open 3D portal hole cleanly through the South wall behind the recessed moon window!
       shellWallMat.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
@@ -3256,8 +3199,8 @@ export function buildInterior(
     candleFlamesGroup.add(candleHalo);
     candleFlameMeshes.push(jarFlame);
     candleFlamesGroup.visible = true;
-    // Soft warm bounce light onto the round marble coffee table & open book (warm amber, no white blowout!)
-    const coffeeCandleLight = new PointLight(0xff9e42, 0.92, 2.3, 2.0);
+    // Tight warm candle bounce pool onto dark honed travertine coffee table & open book
+    const coffeeCandleLight = new PointLight(0xff9a38, 0.68, 2.1, 2.0);
     coffeeCandleLight.position.set(cxC, coffeeTopY + 0.22, czC);
     coffeeCandleLight.castShadow = false;
     group.add(coffeeCandleLight);
@@ -3349,15 +3292,14 @@ export function buildInterior(
     // ── Gallery Wall: Crisp Mitered Museum Frames + 4 Focused Picture Lights (South-West z = +3.78) ──
     const galWalnutMat = new MeshStandardMaterial({
       color: '#3c291d',
-      emissive: new Color('#24150c'),
-      emissiveIntensity: 0.14,
-      roughness: 0.5,
-      metalness: 0.08,
+      roughness: 0.46,
+      metalness: 0.06,
+      envMapIntensity: 0.95,
     });
     const galPasseMat = new MeshStandardMaterial({
-      color: '#e6d8c0',
-      emissive: new Color('#d9c5a2'),
-      emissiveIntensity: 0.2,
+      color: '#e0d2ba',
+      emissive: new Color('#cbb694'),
+      emissiveIntensity: 0.09,
       roughness: 0.92,
       metalness: 0.0,
     });
@@ -3440,22 +3382,21 @@ export function buildInterior(
       backing.position.z = 0.007;
       frameWrap.add(backing);
 
-      // Unfiltered photo plane recessed cleanly behind passe-partout matte (z = 0.021)
-      // Balanced gallery self-lit response matches warm overhead 2850K picture lamp
+      // Recessed unfiltered photo plane behind deep stepped museum passe-partout matte (z = 0.018)
       const picMat = new MeshStandardMaterial({
         color: '#383838',
-        emissive: new Color(0xf7eee0),
-        emissiveIntensity: 0.54,
+        emissive: new Color(0xf0e5d2),
+        emissiveIntensity: 0.44,
         roughness: 0.46,
       });
       disposableMaterials.push(picMat);
       const pic = new Mesh(new PlaneGeometry(artW, artH), picMat);
-      pic.position.z = 0.021;
+      pic.position.z = 0.018;
       frameWrap.add(pic);
 
-      // Archival cream passe-partout matte (4 non-overlapping BoxGeometry strips, z = 0.025 .. +0.029)
-      const passeThick = 0.004;
-      const passeZ = 0.027;
+      // Deep archival cream passe-partout matte (stepped forward off print for real rabbet shadow!)
+      const passeThick = 0.008;
+      const passeZ = 0.032;
       const pTop = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
       pTop.position.set(0, artH * 0.5 + passeMargin * 0.5, passeZ);
       const pBot = new Mesh(new BoxGeometry(matW, passeMargin, passeThick), galPasseMat);
@@ -3466,29 +3407,21 @@ export function buildInterior(
       pRight.position.set(artW * 0.5 + passeMargin * 0.5, 0, passeZ);
       frameWrap.add(pTop, pBot, pLeft, pRight);
 
-      // Slim aged-brass inner fillet (z = 0.028 .. +0.042, highlights warmly on hover)
+      // Slim aged-brass inner fillet (z = 0.036 .. +0.056)
       const hoverMat = new MeshStandardMaterial({
         color: '#8d7142',
         emissive: new Color('#b88948'),
-        emissiveIntensity: 0.14,
-        roughness: 0.42,
-        metalness: 0.72,
+        emissiveIntensity: 0.06,
+        roughness: 0.36,
+        metalness: 0.78,
       });
       disposableMaterials.push(hoverMat);
-      addMiteredRect(frameWrap, brassOuterW, brassOuterH, brassW, 0.014, 0.028, hoverMat, 0.001);
+      addMiteredRect(frameWrap, brassOuterW, brassOuterH, brassW, 0.02, 0.036, hoverMat, 0.001);
 
-      // Matte dark walnut outer museum molding (4 true 45° mitered bars, depth 0.045 m)
-      addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.045, 0.002, galWalnutMat, 0.002);
+      // Deeper matte dark walnut outer museum molding (4 true 45° mitered bars, depth 0.072 m)
+      addMiteredRect(frameWrap, walnutOuterW, walnutOuterH, walnutW, 0.072, 0.002, galWalnutMat, 0.002);
 
-      // Soft parabolic IES warm wall-wash scallop behind each museum frame (matches ref_16s/ref_18s!)
-      const gScallop = new Mesh(
-        new PlaneGeometry(item.portrait ? 1.24 : 1.54, item.portrait ? 1.28 : 1.12),
-        galScallopMat
-      );
-      gScallop.position.set(0, 0.14, 0.001);
-      frameWrap.add(gScallop);
-
-      // Slim aged-brass gallery picture-light bar mounted directly above each frame
+      // Slim aged-brass gallery picture-light bar above each frame (real light baked in Cycles Gallery_PicLight_*!)
       const galPicLight = new Group();
       galPicLight.position.set(0, walnutOuterH * 0.5 + 0.12, 0.14);
       const barLen = item.portrait ? 0.34 : 0.46;
@@ -3528,8 +3461,8 @@ export function buildInterior(
               picMat.map = t;
               picMat.emissiveMap = t;
               picMat.color.setHex(0x383838);
-              picMat.emissive.setHex(0xf7eee0);
-              picMat.emissiveIntensity = 0.54;
+              picMat.emissive.setHex(0xf0e5d2);
+              picMat.emissiveIntensity = 0.44;
               picMat.needsUpdate = true;
               resolve();
             },

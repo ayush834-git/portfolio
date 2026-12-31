@@ -26,6 +26,7 @@ import {
   SRGBColorSpace,
   Texture,
   TextureLoader,
+  TorusGeometry,
   Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -1662,12 +1663,13 @@ export function buildCabin(
             doorMat.map = rotateTex90(planksPbr.material.map);
             doorMat.normalMap = rotateTex90(planksPbr.material.normalMap);
             doorMat.roughnessMap = rotateTex90(planksPbr.material.roughnessMap);
-            doorMat.color.set('#4c3523');
-            doorMat.roughness = 0.84;
-            doorMat.metalness = 0.02;
+            doorMat.color.set('#523824');
+            doorMat.roughness = 0.72;
+            doorMat.metalness = 0.04;
+            doorMat.normalScale.set(1.65, 1.65);
             doorMat.aoMap = null;
             doorMat.lightMap = null;
-            doorMat.envMapIntensity = 0.42;
+            doorMat.envMapIntensity = 0.65;
             doorMat.side = DoubleSide;
             doorMat.needsUpdate = true;
             extShellMaterials.push(doorMat);
@@ -2484,6 +2486,103 @@ export function buildCabin(
         anchorGroup.add(porchDoorHinge);
         porchDoorHinge.updateMatrixWorld(true);
         porchDoorHinge.attach(doorNode);
+
+        // Measure exact door slab bounds in hinge-local space (at closed angle = 0) so relief trim sits 100% flush!
+        const doorBox = new Box3().setFromObject(doorNode);
+        const invHinge = new Matrix4().copy(porchDoorHinge.matrixWorld).invert();
+        doorBox.applyMatrix4(invHinge);
+        const dw = doorBox.max.x - doorBox.min.x;
+        const dh = doorBox.max.y - doorBox.min.y;
+        const dCx = (doorBox.min.x + doorBox.max.x) * 0.5;
+        const dCy = (doorBox.min.y + doorBox.max.y) * 0.5;
+        const frontZ = doorBox.max.z;
+
+        const doorTrimGrp = new Group();
+        doorTrimGrp.name = 'porch-door-3d-relief';
+        const reliefTimberMat = new MeshStandardMaterial({
+          map: planksPbr.material.map,
+          normalMap: planksPbr.material.normalMap,
+          roughnessMap: planksPbr.material.roughnessMap,
+          color: '#3f2a1a',
+          roughness: 0.74,
+          metalness: 0.03,
+          envMapIntensity: 0.58,
+        });
+        const seamMat = new MeshStandardMaterial({
+          color: '#120b06',
+          roughness: 0.94,
+          metalness: 0.0,
+        });
+        const forgeMat = new MeshStandardMaterial({
+          color: '#1a1715',
+          roughness: 0.36,
+          metalness: 0.88,
+          envMapIntensity: 1.1,
+        });
+        extShellMaterials.push(reliefTimberMat, seamMat, forgeMat);
+
+        // Merge door 3D relief pieces into 3 minimal draw calls (seams, timber battens, forged iron)
+        const seamGeos: BufferGeometry[] = [];
+        const battenGeos: BufferGeometry[] = [];
+        const ironGeos: BufferGeometry[] = [];
+        const pushDoorGeo = (target: BufferGeometry[], geo: BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0) => {
+          if (rx) geo.rotateX(rx);
+          if (rz) geo.rotateZ(rz);
+          geo.translate(x, y, z);
+          const clean = geo.index ? geo.toNonIndexed() : geo;
+          if (clean !== geo) geo.dispose();
+          if (!clean.getAttribute('normal')) clean.computeVertexNormals();
+          target.push(clean);
+        };
+
+        // 5 vertical timber plank shadow seams catching crisp lantern rake across the door face
+        const plankCount = 6;
+        for (let p = 1; p < plankCount; p++) {
+          const px = doorBox.min.x + (dw * p) / plankCount;
+          pushDoorGeo(seamGeos, new BoxGeometry(0.011, dh * 0.96, 0.008), px, dCy, frontZ + 0.003);
+        }
+        // 2 heavy horizontal ledge cross-battens + 1 diagonal Z-brace (matching ref_04s!)
+        const railH = Math.min(0.11, dh * 0.068);
+        const railD = 0.032;
+        const railW = dw * 0.94;
+        const topRailY = dCy + dh * 0.31;
+        const botRailY = dCy - dh * 0.31;
+        for (const ry of [topRailY, botRailY]) {
+          pushDoorGeo(battenGeos, new BoxGeometry(railW, railH, railD), dCx, ry, frontZ + railD * 0.5 - 0.004);
+        }
+        const diagSpan = Math.hypot(railW * 0.82, topRailY - botRailY - railH * 0.8);
+        const diagAng = Math.atan2(topRailY - botRailY - railH * 0.8, railW * 0.82);
+        pushDoorGeo(battenGeos, new BoxGeometry(diagSpan, railH * 0.72, railD * 0.78), dCx, dCy, frontZ + railD * 0.36, 0, diagAng);
+
+        // 2 forged-iron strap hinges with domed rivets + right-side iron escutcheon & hollow torus ring pull
+        for (const hy of [topRailY, botRailY]) {
+          const strapLen = dw * 0.48;
+          pushDoorGeo(ironGeos, new BoxGeometry(strapLen, 0.038, 0.014), doorBox.min.x + strapLen * 0.5 + 0.015, hy, frontZ + railD + 0.002);
+          for (const rx of [0.06, strapLen * 0.46, strapLen * 0.86]) {
+            pushDoorGeo(ironGeos, new SphereGeometry(0.01, 8, 6), doorBox.min.x + rx, hy, frontZ + railD + 0.01);
+          }
+        }
+        const latchX = doorBox.max.x - dw * 0.14;
+        const latchY = dCy - dh * 0.04;
+        pushDoorGeo(ironGeos, new BoxGeometry(0.052, 0.19, 0.012), latchX, latchY, frontZ + 0.01);
+        pushDoorGeo(ironGeos, new TorusGeometry(0.028, 0.006, 8, 18), latchX, latchY - 0.018, frontZ + 0.028);
+        pushDoorGeo(ironGeos, new CylinderGeometry(0.011, 0.013, 0.028, 10), latchX, latchY + 0.018, frontZ + 0.02, Math.PI / 2);
+
+        const attachMerged = (geos: BufferGeometry[], mat: MeshStandardMaterial, name: string) => {
+          const mGeo = mergeGeometries(geos, false);
+          for (const g of geos) g.dispose();
+          if (mGeo) {
+            const mesh = new Mesh(mGeo, mat);
+            mesh.name = name;
+            doorTrimGrp.add(mesh);
+          }
+        };
+        attachMerged(seamGeos, seamMat, 'door-relief-seams');
+        attachMerged(battenGeos, reliefTimberMat, 'door-relief-battens');
+        attachMerged(ironGeos, forgeMat, 'door-relief-iron');
+
+        // Attach to doorNode's parent (porchDoorHinge) so all 3D planks/battens/iron swing cleanly with the door!
+        porchDoorHinge.add(doorTrimGrp);
         porchDoorHinge.rotation.y = doorSwingOpen * 1.309;
       }
 
