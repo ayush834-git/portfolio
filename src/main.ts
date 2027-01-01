@@ -120,6 +120,8 @@ function boot(): void {
 
   let experience: ExperienceController | null = null;
   let booting3D = false;
+  let bootGen = 0;
+  let disposed = false;
   let activeView: '2d' | '3d' = decision.mode;
   let updateDebug: ((p: number, label: string, fps?: number, calls?: number, tris?: number) => void) | null = null;
   let hudRef: Hud | null = null;
@@ -201,17 +203,27 @@ function boot(): void {
         experience.setPaused(false);
         cursor.activate();
       } else {
-        void start3D(decision.tier === 'low' ? 'medium' : decision.tier);
+        const safeTier: QualityTier =
+          decision.tier === 'low'
+            ? decision.reason === 'mobile-device' || decision.reason === 'software-gpu'
+              ? 'low'
+              : 'medium'
+            : decision.tier;
+        void start3D(safeTier);
       }
     },
     onCopyEmail: (email) => copyEmail(email),
   });
 
   const switchTo2D = () => {
+    // Bump bootGen immediately so any in-flight 3D boot/import/ready callback aborts cleanly.
+    bootGen += 1;
+    booting3D = false;
     activeView = '2d';
     saveViewMode('2d');
     hideSlowToast();
     experience?.setPaused(true);
+    experience?.setPreloaderActive(false);
     ambience.pauseAndMute();
     footsteps.setEnabled(false);
     phonographPlayer.closeAndPause();
@@ -292,13 +304,18 @@ function boot(): void {
 
   const start3D = async (initialTier: QualityTier) => {
     if (experience || booting3D) return;
+    const gen = ++bootGen;
     booting3D = true;
     void ambience.probe();
     await ensure3DShellMounted();
+    if (disposed || gen !== bootGen || activeView !== '3d') {
+      if (gen === bootGen) booting3D = false;
+      return;
+    }
     preloader.show();
 
     if (!canvas || !scrollTrack || !isWebGLSupportedInline()) {
-      booting3D = false;
+      if (gen === bootGen) booting3D = false;
       preloader.hideImmediate();
       const fallback = document.getElementById('webgl-fallback');
       if (fallback) fallback.hidden = false;
@@ -309,8 +326,7 @@ function boot(): void {
     try {
       // Dynamic import keeps Three.js + GLTFLoader + GSAP 3D code strictly out of Fast 2D loads.
       const { createCabinExperience } = await import('./scene/experience.ts');
-      if (activeView === '2d') {
-        booting3D = false;
+      if (disposed || gen !== bootGen || activeView !== '3d') {
         preloader.hideImmediate();
         return;
       }
@@ -333,20 +349,24 @@ function boot(): void {
           );
         },
         () => {
-          if (activeView !== '3d') return;
+          if (disposed || gen !== bootGen || activeView !== '3d') return;
           const isClean = new URLSearchParams(window.location.search).get('clean') === '1';
           if (isClean) experience?.setPreloaderActive(false);
           preloader.markReady(() => {
-            if (activeView === '3d') {
+            if (!disposed && gen === bootGen && activeView === '3d') {
               experience?.setPreloaderActive(false);
               cursor.activate();
             }
           });
         },
-        (pct, message) => preloader.setProgress(pct, message),
+        (pct, message) => {
+          if (disposed || gen !== bootGen || activeView !== '3d') return;
+          preloader.setProgress(pct, message);
+        },
         {
           initialTier,
           onInteract: (payload) => {
+            if (activeView !== '3d') return;
             if (payload.kind === 'project') {
               const dummyBtn = document.createElement('button');
               drawer.open(payload.project, dummyBtn);
@@ -378,6 +398,7 @@ function boot(): void {
           onExploreModeChange: (exploring) => cursor.setExploreMode(exploring),
           onExploreDragChange: (dragging) => cursor.setDragging(dragging),
           onQualityDowngrade: (tier) => {
+            if (activeView !== '3d') return;
             const msg =
               tier === 'low'
                 ? 'Switched to Low mode for smoother motion'
@@ -400,14 +421,19 @@ function boot(): void {
       );
       updateDebug = setupDebugPanel(experience);
     } catch (err) {
-      console.error('[scene] Failed to boot WebGL experience; switching to Fast 2D View.', err);
-      switchTo2D();
+      if (gen === bootGen && activeView === '3d') {
+        console.error('[scene] Failed to boot WebGL experience; switching to Fast 2D View.', err);
+        switchTo2D();
+      }
     } finally {
-      booting3D = false;
+      if (gen === bootGen) booting3D = false;
     }
   };
 
   window.addEventListener('beforeunload', () => {
+    disposed = true;
+    bootGen += 1;
+    preloader.hideImmediate();
     cursor.destroy();
     drawer.destroy();
     modal.destroy();

@@ -15,6 +15,8 @@ describe('v3 GPU Gate (detectBootMode)', () => {
     savedMode: null,
     prefersReducedMotion: false,
     saveData: false,
+    effectiveType: '4g',
+    isMobile: false,
   };
 
   it('honors explicit URL overrides first', () => {
@@ -35,26 +37,61 @@ describe('v3 GPU Gate (detectBootMode)', () => {
     });
   });
 
-  it('routes saved 2d, reduced-motion, and save-data straight to Fast 2D without probing WebGL', () => {
+  it('defaults first-time visitors to Fast 2D while accurately classifying desktop hardware tiers', () => {
+    expect(
+      detectBootMode({
+        ...base,
+        probe: () => ({ ok: true, rendererInfo: 'intel(r) arc(tm) 130t gpu' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'high', reason: 'default-2d' });
+
+    expect(
+      detectBootMode({
+        ...base,
+        probe: () => ({ ok: true, rendererInfo: 'intel(r) uhd graphics 620' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'medium', reason: 'default-2d' });
+
+    expect(
+      detectBootMode({
+        ...base,
+        probe: () => ({ ok: true, rendererInfo: 'apple m3 pro' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'high', reason: 'default-2d' });
+
+    // Generic iOS/masked "apple gpu" must never be misclassified as desktop HIGH
+    expect(
+      detectBootMode({
+        ...base,
+        probe: () => ({ ok: true, rendererInfo: 'apple gpu' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'medium', reason: 'default-2d' });
+  });
+
+  it('short-circuits saved 2d, reduced-motion, save-data, slow networks, and mobile devices without probing WebGL', () => {
     let probeCalls = 0;
     const probe = () => {
       probeCalls += 1;
       return { ok: true, rendererInfo: 'nvidia rtx 4080' };
     };
-    expect(detectBootMode({ ...base, savedMode: '2d', probe }).mode).toBe('2d');
-    expect(detectBootMode({ ...base, prefersReducedMotion: true, probe }).mode).toBe('2d');
-    expect(detectBootMode({ ...base, saveData: true, probe }).mode).toBe('2d');
+    expect(detectBootMode({ ...base, savedMode: '2d', probe })).toMatchObject({ mode: '2d', reason: 'saved' });
+    expect(detectBootMode({ ...base, prefersReducedMotion: true, probe })).toMatchObject({ mode: '2d', reason: 'reduced-motion' });
+    expect(detectBootMode({ ...base, saveData: true, probe })).toMatchObject({ mode: '2d', reason: 'save-data' });
+    expect(detectBootMode({ ...base, effectiveType: '2g', probe })).toMatchObject({ mode: '2d', tier: 'low', reason: 'slow-connection' });
+    expect(detectBootMode({ ...base, effectiveType: '3g', probe })).toMatchObject({ mode: '2d', tier: 'low', reason: 'slow-connection' });
+    expect(detectBootMode({ ...base, isMobile: true, probe })).toMatchObject({ mode: '2d', tier: 'low', reason: 'mobile-device' });
     expect(probeCalls).toBe(0);
   });
 
-  it('classifies software WebGL, failed WebGL2 probe, integrated GPUs, Arc, and masked strings accurately', () => {
+  it('routes returning saved-3d visitors by hardware tier and keeps weak/mobile/slow devices safely on 2D', () => {
     expect(
-      detectBootMode({ ...base, probe: () => ({ ok: false, rendererInfo: '' }) })
+      detectBootMode({ ...base, savedMode: '3d', probe: () => ({ ok: false, rendererInfo: '' }) })
     ).toMatchObject({ mode: '2d', reason: 'no-webgl2' });
 
     expect(
       detectBootMode({
         ...base,
+        savedMode: '3d',
         probe: () => ({ ok: true, rendererInfo: 'google swiftshader' }),
       })
     ).toMatchObject({ mode: '2d', reason: 'software-gpu' });
@@ -62,30 +99,44 @@ describe('v3 GPU Gate (detectBootMode)', () => {
     expect(
       detectBootMode({
         ...base,
+        savedMode: '3d',
+        isMobile: true,
+        probe: () => ({ ok: true, rendererInfo: 'apple gpu' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'low', reason: 'mobile-device' });
+
+    expect(
+      detectBootMode({
+        ...base,
+        savedMode: '3d',
+        effectiveType: '3g',
+        probe: () => ({ ok: true, rendererInfo: 'nvidia rtx 4080' }),
+      })
+    ).toMatchObject({ mode: '2d', tier: 'low', reason: 'slow-connection' });
+
+    expect(
+      detectBootMode({
+        ...base,
+        savedMode: '3d',
         probe: () => ({ ok: true, rendererInfo: 'intel(r) uhd graphics 620' }),
       })
-    ).toMatchObject({ mode: '3d', tier: 'medium', reason: 'integrated-gpu' });
+    ).toMatchObject({ mode: '3d', tier: 'medium', reason: 'saved-3d' });
 
     expect(
       detectBootMode({
         ...base,
+        savedMode: '3d',
         probe: () => ({ ok: true, rendererInfo: 'intel(r) arc(tm) 130t gpu' }),
       })
-    ).toMatchObject({ mode: '3d', tier: 'high', reason: 'capable-gpu' });
+    ).toMatchObject({ mode: '3d', tier: 'high', reason: 'saved-3d' });
 
     expect(
       detectBootMode({
         ...base,
-        probe: () => ({ ok: true, rendererInfo: 'arc 130t' }),
-      })
-    ).toMatchObject({ mode: '3d', tier: 'high', reason: 'capable-gpu' });
-
-    expect(
-      detectBootMode({
-        ...base,
+        savedMode: '3d',
         probe: () => ({ ok: true, rendererInfo: 'masked renderer' }),
       })
-    ).toMatchObject({ mode: '3d', tier: 'medium', reason: 'masked-safe' });
+    ).toMatchObject({ mode: '3d', tier: 'medium', reason: 'saved-3d' });
   });
 });
 

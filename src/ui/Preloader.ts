@@ -31,7 +31,9 @@ export class Preloader {
   private readonly enterBtn: HTMLButtonElement | null;
   private readonly enterMutedBtn: HTMLButtonElement | null;
   private readonly fast2dBtn: HTMLButtonElement | null;
+  private readonly defaultFast2dText: string;
   private readonly cb: PreloaderCallbacks;
+  private slowTimer = 0;
   private dismissed = false;
 
   constructor(ownerName: string, cb: PreloaderCallbacks = {}) {
@@ -46,6 +48,7 @@ export class Preloader {
     this.enterBtn = document.getElementById('preloader-enter-btn') as HTMLButtonElement | null;
     this.enterMutedBtn = document.getElementById('preloader-enter-muted') as HTMLButtonElement | null;
     this.fast2dBtn = document.getElementById('preloader-fast-2d') as HTMLButtonElement | null;
+    this.defaultFast2dText = this.fast2dBtn?.textContent?.trim() || 'Fast 2D Folio →';
 
     if (this.brandEl) this.brandEl.textContent = ownerName.toUpperCase();
 
@@ -58,8 +61,20 @@ export class Preloader {
     });
   }
 
+  private clearSlowNudge(): void {
+    if (this.slowTimer) {
+      window.clearTimeout(this.slowTimer);
+      this.slowTimer = 0;
+    }
+    if (this.fast2dBtn) {
+      this.fast2dBtn.classList.remove('is-nudged');
+      this.fast2dBtn.textContent = this.defaultFast2dText;
+    }
+  }
+
   public show(): void {
     this.dismissed = false;
+    this.clearSlowNudge();
     if (!this.root) return;
     this.root.style.transition = '';
     this.root.classList.remove('is-done', 'is-ready');
@@ -67,6 +82,18 @@ export class Preloader {
     if (this.enterActionsEl) this.enterActionsEl.hidden = true;
     if (this.trackEl) this.trackEl.classList.remove('is-hidden');
     this.setProgress(0);
+
+    // 4s slow-load nudge: gently elevates the Fast 2D escape hatch with zero rAF overhead.
+    this.slowTimer = window.setTimeout(() => {
+      this.slowTimer = 0;
+      if (this.dismissed || !this.root || this.root.hidden || this.root.classList.contains('is-ready')) {
+        return;
+      }
+      if (this.fast2dBtn) {
+        this.fast2dBtn.classList.add('is-nudged');
+        this.fast2dBtn.textContent = 'Taking a moment · Switch to Fast 2D →';
+      }
+    }, 4000);
   }
 
   public setProgress(pct: number, _technicalLabel?: string): void {
@@ -78,6 +105,7 @@ export class Preloader {
 
   /** Transitions progress bar into the interactive Enter Cabin + Enter muted controls. */
   public markReady(onComplete?: (audioPreferred: boolean) => void): void {
+    this.clearSlowNudge();
     this.setProgress(100);
     const instant =
       typeof window !== 'undefined' &&
@@ -104,6 +132,7 @@ export class Preloader {
   private finishEnter(audioPreferred: boolean): void {
     if (this.dismissed) return;
     this.dismissed = true;
+    this.clearSlowNudge();
     window.__cabinAudioPreferred = audioPreferred;
     this.root?.classList.add('is-done');
     this.cb.onEnter?.(audioPreferred);
@@ -115,6 +144,7 @@ export class Preloader {
 
   public hideImmediate(): void {
     this.dismissed = true;
+    this.clearSlowNudge();
     if (!this.root) return;
     this.root.style.transition = 'none';
     this.root.classList.add('is-done');
@@ -123,6 +153,7 @@ export class Preloader {
 
   /** Legacy helper for fallback paths. */
   public hide(onComplete?: () => void): void {
+    this.clearSlowNudge();
     this.setProgress(100);
     const instant =
       typeof window !== 'undefined' &&

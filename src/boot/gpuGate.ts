@@ -17,15 +17,20 @@ export const VIEW_MODE_STORAGE_KEY = 'cabin_view_mode';
 
 const SOFTWARE_GPU_RE = /swiftshader|llvmpipe|software|mesa|microsoft basic render/i;
 const INTEGRATED_GPU_RE = /intel.*(uhd|hd graphics|iris)|radeon.*vega/i;
-// Handles both "Intel Arc 130T" and ANGLE's "Intel(R) Arc(TM) 130T GPU" strings.
+// Handles "Intel Arc 130T", ANGLE's "Intel(R) Arc(TM) 130T GPU", desktop GPUs, and Apple Silicon Macs (M1+)
+// while avoiding matching generic iOS/iPadOS "Apple GPU" strings as desktop-high.
 const CAPABLE_GPU_RE =
-  /arc\s*(?:\(tm\)\s*)?\d+|nvidia|rtx|gtx|quadro|radeon\s+rx|radeon\s+(680m|780m|880m)|apple/i;
+  /arc\s*(?:\(tm\)\s*)?\d+|nvidia|rtx|gtx|quadro|radeon\s+rx|radeon\s+(680m|780m|880m)|apple\s+m[1-9]/i;
+const SLOW_CONNECTION_RE = /^(slow-2g|2g|3g)$/i;
+const MOBILE_UA_RE = /iphone|ipad|ipod|android|mobile/i;
 
 export interface BootGateOptions {
   search?: string;
   savedMode?: string | null;
   prefersReducedMotion?: boolean;
   saveData?: boolean;
+  effectiveType?: string;
+  isMobile?: boolean;
   probe?: () => { ok: boolean; rendererInfo: string };
 }
 
@@ -89,13 +94,89 @@ export function saveViewMode(mode: BootMode): void {
   }
 }
 
+interface HardwareProbeResult {
+  tier: BootTier;
+  reason: string;
+  rendererInfo?: string;
+}
+
+function isMobileOrTouchDevice(override?: boolean): boolean {
+  if (override !== undefined) return override;
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (MOBILE_UA_RE.test(ua)) return true;
+  // iPadOS 13+ Safari identifies as Macintosh with multi-touch support.
+  if (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
+  if (typeof window !== 'undefined') {
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    if (coarse && window.innerWidth < 1024) return true;
+  }
+  return false;
+}
+
+function classifyHardware(options?: BootGateOptions): HardwareProbeResult {
+  const prefersReducedMotion =
+    options?.prefersReducedMotion ??
+    (typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (prefersReducedMotion) {
+    return { tier: 'low', reason: 'reduced-motion' };
+  }
+
+  const nav =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & {
+          connection?: { saveData?: boolean; effectiveType?: string };
+        })
+      : null;
+  const saveData = options?.saveData ?? Boolean(nav?.connection?.saveData === true);
+  if (saveData) {
+    return { tier: 'low', reason: 'save-data' };
+  }
+
+  const effectiveType = (
+    options?.effectiveType ??
+    nav?.connection?.effectiveType ??
+    ''
+  )
+    .trim()
+    .toLowerCase();
+  if (SLOW_CONNECTION_RE.test(effectiveType)) {
+    return { tier: 'low', reason: 'slow-connection' };
+  }
+
+  // Catch phones/tablets before the GPU regex so iOS "Apple GPU" never enters desktop HIGH tier.
+  if (isMobileOrTouchDevice(options?.isMobile)) {
+    return { tier: 'low', reason: 'mobile-device' };
+  }
+
+  const probed = (options?.probe ?? probeWebGL2Renderer)();
+  if (!probed.ok) {
+    return { tier: 'low', reason: 'no-webgl2' };
+  }
+
+  const r = (probed.rendererInfo || '').toLowerCase();
+  if (SOFTWARE_GPU_RE.test(r)) {
+    return { tier: 'low', reason: 'software-gpu', rendererInfo: r };
+  }
+  if (INTEGRATED_GPU_RE.test(r)) {
+    return { tier: 'medium', reason: 'integrated-gpu', rendererInfo: r };
+  }
+  if (CAPABLE_GPU_RE.test(r)) {
+    return { tier: 'high', reason: 'capable-gpu', rendererInfo: r };
+  }
+
+  // Masked / unknown renderer string (e.g. privacy browsers or generic "Apple GPU") -> safe MEDIUM tier.
+  return { tier: 'medium', reason: 'masked-safe', rendererInfo: r };
+}
+
 export function detectBootMode(options?: BootGateOptions): BootDecision {
   const search =
     options?.search ?? (typeof window !== 'undefined' ? window.location.search : '');
   const params = new URLSearchParams(search);
   const modeParam = params.get('mode')?.trim().toLowerCase();
 
-  // 1. Explicit URL override (highest priority)
+  // 1. Explicit URL override (highest priority — keeps ?mode=3d showcase links working)
   if (modeParam === '2d') {
     return { mode: '2d', tier: 'low', reason: 'url' };
   }
@@ -106,47 +187,35 @@ export function detectBootMode(options?: BootGateOptions): BootDecision {
     return { mode: '3d', tier: 'medium', reason: 'url' };
   }
 
-  // 2. Saved preference ('2d' short-circuits before probing)
+  // 2. Saved preference
   const savedMode = options?.savedMode !== undefined ? options.savedMode : getSavedViewMode();
   if (savedMode === '2d') {
     return { mode: '2d', tier: 'low', reason: 'saved' };
   }
 
-  // 3. Accessibility & Data Saver
-  const prefersReducedMotion =
-    options?.prefersReducedMotion ??
-    (typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  if (prefersReducedMotion) {
-    return { mode: '2d', tier: 'low', reason: 'reduced-motion' };
+  const hw = classifyHardware(options);
+  if (savedMode === '3d') {
+    if (
+      hw.reason === 'no-webgl2' ||
+      hw.reason === 'software-gpu' ||
+      hw.reason === 'reduced-motion' ||
+      hw.reason === 'save-data' ||
+      hw.reason === 'slow-connection' ||
+      hw.reason === 'mobile-device'
+    ) {
+      return { mode: '2d', ...hw };
+    }
+    return { mode: '3d', tier: hw.tier, reason: 'saved-3d', rendererInfo: hw.rendererInfo };
   }
 
-  const nav =
-    typeof navigator !== 'undefined'
-      ? (navigator as Navigator & { connection?: { saveData?: boolean } })
-      : null;
-  const saveData = options?.saveData ?? Boolean(nav?.connection?.saveData === true);
-  if (saveData) {
-    return { mode: '2d', tier: 'low', reason: 'save-data' };
-  }
-
-  // 4. Synchronous WebGL2 probe
-  const probed = (options?.probe ?? probeWebGL2Renderer)();
-  if (!probed.ok) {
-    return { mode: '2d', tier: 'low', reason: 'no-webgl2' };
-  }
-
-  const r = (probed.rendererInfo || '').toLowerCase();
-  if (SOFTWARE_GPU_RE.test(r)) {
-    return { mode: '2d', tier: 'low', reason: 'software-gpu', rendererInfo: r };
-  }
-  if (INTEGRATED_GPU_RE.test(r)) {
-    return { mode: '3d', tier: 'medium', reason: 'integrated-gpu', rendererInfo: r };
-  }
-  if (CAPABLE_GPU_RE.test(r)) {
-    return { mode: '3d', tier: 'high', reason: 'capable-gpu', rendererInfo: r };
-  }
-
-  // Masked / unknown renderer string (e.g. privacy browsers) -> safe 60 FPS MEDIUM tier
-  return { mode: '3d', tier: 'medium', reason: 'masked-safe', rendererInfo: r };
+  // 3. Option B — 2D-first for every first-time visitor, carrying the detected hardware tier
+  //    so opting into 3D Cabin starts at the right quality level with zero wasted 3D download upfront.
+  return {
+    mode: '2d',
+    tier: hw.tier,
+    reason: hw.reason === 'capable-gpu' || hw.reason === 'integrated-gpu' || hw.reason === 'masked-safe'
+      ? 'default-2d'
+      : hw.reason,
+    ...(hw.rendererInfo ? { rendererInfo: hw.rendererInfo } : {}),
+  };
 }
