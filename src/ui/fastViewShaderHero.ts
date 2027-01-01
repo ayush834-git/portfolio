@@ -248,42 +248,42 @@ void main() {
 
 export type HeroThemeMode = 'light' | 'dark';
 
-// S10 Gallery Monochrome dual-theme Silk stops (Pentagram / Locomotive archival poise)
+// S01 Kyoto Washi & Hanko dual-theme Silk stops (washi paper + sumi ink + hanko vermilion)
 const THEME_CONFIG: Record<
   HeroThemeMode,
   { colors: [number, number, number][]; contrast: number; brightness: number; vignette: number; grain: number }
 > = {
   dark: {
     colors: [
-      [0.047, 0.047, 0.047], // #0C0C0C museum charcoal
-      [0.114, 0.114, 0.110], // #1D1D1C deep graphite
-      [0.416, 0.416, 0.392], // #6A6A64 warm stone
-      [0.922, 0.918, 0.894], // #EBEAE4 museum ivory
-      [0.922, 0.918, 0.894],
-      [0.922, 0.918, 0.894],
-      [0.922, 0.918, 0.894],
-      [0.922, 0.918, 0.894],
+      [0.078, 0.071, 0.063], // #141210 sumi charcoal
+      [0.141, 0.106, 0.090], // #241B17 deep cedar-sumi
+      [0.769, 0.243, 0.161], // #C43E29 hanko vermilion
+      [0.941, 0.922, 0.882], // #F0EBE1 warm washi parchment
+      [0.941, 0.922, 0.882],
+      [0.941, 0.922, 0.882],
+      [0.941, 0.922, 0.882],
+      [0.941, 0.922, 0.882],
     ],
-    contrast: 1.14,
-    brightness: -0.03,
-    vignette: 0.38,
+    contrast: 1.12,
+    brightness: -0.02,
+    vignette: 0.36,
     grain: 0.028,
   },
   light: {
     colors: [
-      [0.969, 0.965, 0.953], // #F7F6F3 gallery cotton paper
-      [0.867, 0.863, 0.839], // #DDDCD6 soft warm stone
-      [0.416, 0.416, 0.392], // #6A6A64 mid graphite
-      [0.078, 0.078, 0.075], // #141413 archival sumi ink
-      [0.078, 0.078, 0.075],
-      [0.078, 0.078, 0.075],
-      [0.078, 0.078, 0.075],
-      [0.078, 0.078, 0.075],
+      [0.957, 0.941, 0.902], // #F4F0E6 washi bone paper
+      [0.894, 0.855, 0.784], // #E4DAC8 warm stone
+      [0.820, 0.286, 0.231], // #D1493B vermilion seal
+      [0.118, 0.110, 0.102], // #1E1C1A sumi ink
+      [0.118, 0.110, 0.102],
+      [0.118, 0.110, 0.102],
+      [0.118, 0.110, 0.102],
+      [0.118, 0.110, 0.102],
     ],
-    contrast: 1.08,
+    contrast: 1.04,
     brightness: 0.02,
-    vignette: 0.12,
-    grain: 0.024,
+    vignette: 0.10,
+    grain: 0.025,
   },
 };
 

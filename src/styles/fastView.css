@@ -205,56 +205,56 @@ body.is-fast-2d .cabin-cursor {
   display: none !important;
 }
 
-/* ── S10 Gallery Monochrome Dual-Theme Tokens (Light + Dark) ─────── */
+/* ── S01 Kyoto Washi & Hanko Dual-Theme Tokens (Light + Dark) ─────── */
 
 :root,
 html[data-fv-theme='dark'] {
-  --fv-bg: #0c0c0c;
-  --fv-surface: #151515;
-  --fv-surface-2: #1f1f1f;
-  --fv-ink: #f3f2ee;
-  --fv-ink-2: rgba(243, 242, 238, 0.76);
-  --fv-ink-3: rgba(243, 242, 238, 0.56);
-  --fv-line: rgba(243, 242, 238, 0.13);
-  --fv-line-strong: rgba(243, 242, 238, 0.28);
-  --fv-accent: #f3f2ee;
-  --fv-accent-ink: #0c0c0c;
-  --fv-wash: rgba(243, 242, 238, 0.04);
-  --fv-wash-strong: rgba(243, 242, 238, 0.09);
-  --fv-header-grad: linear-gradient(180deg, rgba(12, 12, 12, 0.94) 0%, rgba(12, 12, 12, 0.48) 72%, rgba(12, 12, 12, 0) 100%);
-  --fv-header-solid: rgba(12, 12, 12, 0.94);
-  --fv-drawer-bg: rgba(12, 12, 12, 0.98);
-  --fv-hero-grad: radial-gradient(ellipse 80% 70% at 60% 42%, #1d1d1c 0%, #101010 58%, #0c0c0c 100%);
-  --fv-hero-scrim: linear-gradient(180deg, rgba(12, 12, 12, 0.66) 0%, rgba(12, 12, 12, 0) 22%, rgba(12, 12, 12, 0) 64%, rgba(12, 12, 12, 0.84) 100%);
-  --fv-code-bg: #111111;
-  --fv-code-ink: #ebeae4;
-  --fv-modal-bg: #121212;
+  --fv-bg: #141210;
+  --fv-surface: #1e1b18;
+  --fv-surface-2: #282420;
+  --fv-ink: #f0ebe1;
+  --fv-ink-2: rgba(240, 235, 225, 0.78);
+  --fv-ink-3: rgba(240, 235, 225, 0.56);
+  --fv-line: rgba(240, 235, 225, 0.13);
+  --fv-line-strong: rgba(240, 235, 225, 0.28);
+  --fv-accent: #ec634c;
+  --fv-accent-ink: #141210;
+  --fv-wash: rgba(240, 235, 225, 0.04);
+  --fv-wash-strong: rgba(240, 235, 225, 0.09);
+  --fv-header-grad: linear-gradient(180deg, rgba(20, 18, 16, 0.94) 0%, rgba(20, 18, 16, 0.48) 72%, rgba(20, 18, 16, 0) 100%);
+  --fv-header-solid: rgba(20, 18, 16, 0.94);
+  --fv-drawer-bg: rgba(20, 18, 16, 0.98);
+  --fv-hero-grad: radial-gradient(ellipse 80% 70% at 60% 42%, #241b17 0%, #191512 58%, #141210 100%);
+  --fv-hero-scrim: linear-gradient(180deg, rgba(20, 18, 16, 0.66) 0%, rgba(20, 18, 16, 0) 22%, rgba(20, 18, 16, 0) 64%, rgba(20, 18, 16, 0.84) 100%);
+  --fv-code-bg: #100e0d;
+  --fv-code-ink: #f0ebe1;
+  --fv-modal-bg: #181513;
   --fv-gutter: clamp(1.25rem, 3.8vw, 3.25rem);
   --fv-max: 1440px;
   --fv-radius-media: 4px;
 }
 
 html[data-fv-theme='light'] {
-  --fv-bg: #f7f6f3;
-  --fv-surface: #ecebe6;
-  --fv-surface-2: #dfddd6;
-  --fv-ink: #111111;
-  --fv-ink-2: rgba(17, 17, 17, 0.78);
-  --fv-ink-3: rgba(17, 17, 17, 0.56);
-  --fv-line: rgba(17, 17, 17, 0.13);
-  --fv-line-strong: rgba(17, 17, 17, 0.28);
-  --fv-accent: #111111;
-  --fv-accent-ink: #f7f6f3;
-  --fv-wash: rgba(17, 17, 17, 0.035);
-  --fv-wash-strong: rgba(17, 17, 17, 0.08);
-  --fv-header-grad: linear-gradient(180deg, rgba(247, 246, 243, 0.94) 0%, rgba(247, 246, 243, 0.50) 72%, rgba(247, 246, 243, 0) 100%);
-  --fv-header-solid: rgba(247, 246, 243, 0.94);
-  --fv-drawer-bg: rgba(247, 246, 243, 0.98);
-  --fv-hero-grad: radial-gradient(ellipse 80% 70% at 60% 42%, #eeede8 0%, #f3f2ee 58%, #f7f6f3 100%);
-  --fv-hero-scrim: linear-gradient(180deg, rgba(247, 246, 243, 0.76) 0%, rgba(247, 246, 243, 0) 22%, rgba(247, 246, 243, 0) 62%, rgba(247, 246, 243, 0.88) 100%);
-  --fv-code-bg: #161615;
-  --fv-code-ink: #f3f2ee;
-  --fv-modal-bg: #f7f6f3;
+  --fv-bg: #f4f0e6;
+  --fv-surface: #eae4d6;
+  --fv-surface-2: #ded6c4;
+  --fv-ink: #1e1c1a;
+  --fv-ink-2: rgba(30, 28, 26, 0.78);
+  --fv-ink-3: rgba(30, 28, 26, 0.56);
+  --fv-line: rgba(30, 28, 26, 0.13);
+  --fv-line-strong: rgba(30, 28, 26, 0.28);
+  --fv-accent: #b83924;
+  --fv-accent-ink: #faf6ee;
+  --fv-wash: rgba(30, 28, 26, 0.035);
+  --fv-wash-strong: rgba(30, 28, 26, 0.08);
+  --fv-header-grad: linear-gradient(180deg, rgba(244, 240, 230, 0.94) 0%, rgba(244, 240, 230, 0.50) 72%, rgba(244, 240, 230, 0) 100%);
+  --fv-header-solid: rgba(244, 240, 230, 0.94);
+  --fv-drawer-bg: rgba(244, 240, 230, 0.98);
+  --fv-hero-grad: radial-gradient(ellipse 80% 70% at 60% 42%, #ece5d5 0%, #f1ece0 58%, #f4f0e6 100%);
+  --fv-hero-scrim: linear-gradient(180deg, rgba(244, 240, 230, 0.76) 0%, rgba(244, 240, 230, 0) 22%, rgba(244, 240, 230, 0) 62%, rgba(244, 240, 230, 0.88) 100%);
+  --fv-code-bg: #1c1917;
+  --fv-code-ink: #f4f0e6;
+  --fv-modal-bg: #f4f0e6;
 }
 
 .fast-view {
@@ -515,7 +515,7 @@ body.fv-modal-open .fv-stage-wrap {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--fv-ink);
+  background: var(--fv-accent);
   flex: none;
 }
 
@@ -756,21 +756,21 @@ body.fv-modal-open .fv-stage-wrap {
   html[data-fv-theme='light'] .fv-hero-ambient {
     background: linear-gradient(
       180deg,
-      rgba(247, 246, 243, 0.88) 0%,
-      rgba(247, 246, 243, 0.16) 24%,
-      rgba(247, 246, 243, 0.12) 48%,
-      rgba(247, 246, 243, 0.94) 68%,
-      rgba(247, 246, 243, 0.98) 100%
+      rgba(244, 240, 230, 0.88) 0%,
+      rgba(244, 240, 230, 0.16) 24%,
+      rgba(244, 240, 230, 0.12) 48%,
+      rgba(244, 240, 230, 0.94) 68%,
+      rgba(244, 240, 230, 0.98) 100%
     );
   }
   html[data-fv-theme='dark'] .fv-hero-ambient {
     background: linear-gradient(
       180deg,
-      rgba(12, 12, 12, 0.84) 0%,
-      rgba(12, 12, 12, 0.16) 24%,
-      rgba(12, 12, 12, 0.12) 48%,
-      rgba(12, 12, 12, 0.92) 68%,
-      rgba(12, 12, 12, 0.98) 100%
+      rgba(20, 18, 16, 0.84) 0%,
+      rgba(20, 18, 16, 0.16) 24%,
+      rgba(20, 18, 16, 0.12) 48%,
+      rgba(20, 18, 16, 0.92) 68%,
+      rgba(20, 18, 16, 0.98) 100%
     );
   }
   .fv-theme-toggle {
