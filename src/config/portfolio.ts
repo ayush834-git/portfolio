@@ -132,10 +132,10 @@ export const PORTFOLIO: PortfolioConfig = {
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',
-    heading: 'Engineering beneath the surface, warmth at the edge.',
+    heading: 'Half CS fundamentals. Half “why did CSS just move 2 pixels?”',
     paragraphs: [
-      'I build and ship AI-assisted software products across independent and hackathon builds — directing Claude Code, Codex, Gemini, and ChatGPT without hand-coding production boilerplate.',
-      'I own the decision-making layer end-to-end: product scoping, relational schemas, structured JSON output contracts, API integration, debugging by diagnosis, and live polish.',
+      'Second-year B.Tech CSE student in Hyderabad turning half-baked midnight ideas into live URLs — pairing core CS fundamentals with AI coding workflows (Claude Code, Codex, Gemini, ChatGPT) to move fast without skipping the thinking.',
+      'I own the parts that actually break in production: relational schemas, strict Zod output contracts, API debugging, frame budgets, and obsessively inspecting screenshots until every pixel stops embarrassing me.',
     ],
     highlights: [
       { label: 'Focus', value: 'Product Spec · AI Direction · QA' },

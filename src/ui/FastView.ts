@@ -108,6 +108,8 @@ export class FastView {
   private readonly root: HTMLElement | null;
   private mounted = false;
   private workMode: 'plates' | 'index' = 'plates';
+  private archiveMode: 'strip' | 'sheet' = 'strip';
+  private activeStripIdx = 3; // Highlight Invenza'26 3rd-place winner frame by default!
   private theme: AsciiTheme = 'dark';
   private menuOpen = false;
   private activeShojiIdx = 1;
@@ -428,6 +430,7 @@ export class FastView {
               <canvas
                 class="fv-monolith-canvas"
                 id="fv-monolith-canvas"
+                data-fv-cursor="CLICK TO MORPH"
                 role="img"
                 aria-label="Interactive Bayer-dithered 3D sculpture morphing between an Enso arch, fluted torus, and gabled cabin. Click to morph."
               ></canvas>
@@ -480,7 +483,7 @@ export class FastView {
               </div>
             </section>
 
-            <!-- Hairline Facts Ledger -->
+            <!-- Hairline Facts Ledger + High-Visibility Dispatch Stamps (GitHub · LinkedIn · Email) -->
             <div class="fv-facts-band">
               <div class="fv-shell">
                 <div class="fv-hero-facts">
@@ -500,6 +503,79 @@ export class FastView {
                     <span class="fv-fact-k">Availability</span>
                     <span class="fv-fact-v">${esc(owner.availability)}</span>
                   </div>
+                </div>
+
+                <div class="fv-dispatch-strip" aria-label="Direct contact channels">
+                  ${(() => {
+                    const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
+                    const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
+                    return `
+                      <a
+                        class="fv-dispatch-card"
+                        href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
+                        target="_blank"
+                        rel="noreferrer"
+                        data-fv-cursor="OPEN GITHUB ↗"
+                      >
+                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
+                        <span class="fv-dispatch-top">
+                          <span class="fv-dispatch-code">01 / SOURCE</span>
+                          <span class="fv-dispatch-spark" aria-hidden="true">·:+=#+=:·</span>
+                        </span>
+                        <span class="fv-dispatch-mid">
+                          <span class="fv-dispatch-name">GitHub</span>
+                          <span class="fv-dispatch-stamp">REPO ↗</span>
+                        </span>
+                        <span class="fv-dispatch-handle">${esc(gh?.handle ?? '@ayush834-git')} · commits &amp; live source</span>
+                      </a>
+
+                      <a
+                        class="fv-dispatch-card"
+                        href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
+                        target="_blank"
+                        rel="noreferrer"
+                        data-fv-cursor="LINKEDIN ↗"
+                      >
+                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
+                        <span class="fv-dispatch-top">
+                          <span class="fv-dispatch-code">02 / PROFILE</span>
+                          <span class="fv-dispatch-notch" aria-hidden="true">HYD · IST</span>
+                        </span>
+                        <span class="fv-dispatch-mid">
+                          <span class="fv-dispatch-name">LinkedIn</span>
+                          <span class="fv-dispatch-stamp">CONNECT ↗</span>
+                        </span>
+                        <span class="fv-dispatch-handle">in/${esc(li?.handle ?? 'ayush-singh')} · open for SDE internships</span>
+                      </a>
+
+                      <div class="fv-dispatch-card fv-dispatch-card--mail">
+                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
+                        <button
+                          type="button"
+                          class="fv-dispatch-mail-btn"
+                          id="fv-dispatch-copy-email"
+                          data-fv-cursor="COPY ADDRESS"
+                          aria-label="Copy email address ${esc(owner.email)}"
+                        >
+                          <span class="fv-dispatch-top">
+                            <span class="fv-dispatch-code">03 / DIRECT MAIL</span>
+                            <span class="fv-dispatch-stamp fv-dispatch-stamp--copy" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
+                          </span>
+                          <span class="fv-dispatch-mid">
+                            <span class="fv-dispatch-name">Email</span>
+                            <span class="fv-dispatch-pulse" aria-hidden="true"></span>
+                          </span>
+                          <span class="fv-dispatch-handle">${esc(owner.email)}</span>
+                        </button>
+                        <a
+                          class="fv-dispatch-mailto"
+                          href="mailto:${esc(owner.email)}"
+                          data-fv-cursor="OPEN MAIL ↗"
+                          aria-label="Send email to ${esc(owner.email)}"
+                        >↗</a>
+                      </div>
+                    `;
+                  })()}
                 </div>
               </div>
             </div>
@@ -693,39 +769,25 @@ export class FastView {
               </div>
             </section>
 
-            <!-- ── 05 / Field Moments Archive ── -->
+            <!-- ── 05 / Field Moments Archive (Filmstrip Accordion ↔ 35mm Contact Sheet) ── -->
             <section class="fv-section" id="fv-archive">
               <div class="fv-shell">
                 <div class="fv-section-head">
-                  <div>
-                    <span class="fv-eyebrow">※ 05 — Unfiltered Archive</span>
+                  <div class="fv-section-head-left">
+                    <span class="fv-eyebrow">※ 05 — Unfiltered Archive · 35mm Log</span>
                     <h2 class="fv-h2">Field Moments<span class="fv-h2-count">0${GALLERY_ITEMS.length}</span></h2>
                   </div>
-                  <p class="fv-section-sub">Hackathon frames &amp; team milestones — click any plate to expand.</p>
+                  <div class="fv-archive-head-right">
+                    <p class="fv-section-sub">Hackathon frames &amp; team milestones — hover any slice to unfold or click to inspect.</p>
+                    <div class="fv-mode-switch" role="group" aria-label="Archive gallery layout">
+                      <span class="fv-mode-thumb" id="fv-archive-thumb" aria-hidden="true"></span>
+                      <button type="button" class="fv-mode-btn is-active" data-fv-archive-view="strip" aria-pressed="true">Strip</button>
+                      <button type="button" class="fv-mode-btn" data-fv-archive-view="sheet" aria-pressed="false">Sheet</button>
+                    </div>
+                  </div>
                 </div>
 
-                <div class="fv-archive-grid">
-                  ${GALLERY_ITEMS.map((g, idx) => {
-                    const isWide = !g.portrait;
-                    return `
-                      <button
-                        type="button"
-                        class="fv-archive-btn fv-reg-frame ${isWide ? 'fv-archive-btn--wide' : ''}"
-                        data-fv-gallery="${idx}"
-                        data-fv-cursor="INSPECT"
-                        aria-label="Inspect ${esc(g.title)}"
-                      >
-                        ${regCornersMarkup()}
-                        <span class="fv-archive-inner">
-                          <img data-fv-vt-gal="${idx}" src="${esc(g.imageUrl)}" alt="${esc(g.title)}" loading="lazy" decoding="async" />
-                        </span>
-                        <span class="fv-archive-hover-label">
-                          <span class="fv-archive-title">${esc(g.shortTitle)}</span>
-                          <span class="fv-archive-year">${esc(g.year)} ↗</span>
-                        </span>
-                      </button>`;
-                  }).join('')}
-                </div>
+                <div id="fv-archive-container">${this.renderArchive()}</div>
               </div>
             </section>
           </main>
@@ -796,7 +858,17 @@ export class FastView {
         <div class="fv-float-preview" id="fv-float-preview" aria-hidden="true">
           <div class="fv-float-strip" id="fv-float-strip">${floatSlides}</div>
         </div>
-        <div class="fv-cursor-pill" id="fv-cursor-pill" aria-hidden="true"></div>
+        <div class="fv-reticle" id="fv-reticle" aria-hidden="true">
+          <span class="fv-reticle-dot" id="fv-reticle-dot"></span>
+          <span class="fv-reticle-frame" id="fv-reticle-frame">
+            <i class="fv-rc fv-rc--tl"></i><i class="fv-rc fv-rc--tr"></i>
+            <i class="fv-rc fv-rc--bl"></i><i class="fv-rc fv-rc--br"></i>
+          </span>
+          <span class="fv-reticle-hud" id="fv-reticle-hud">
+            <span class="fv-reticle-coords" id="fv-reticle-coords">0000·000</span>
+            <span class="fv-reticle-tag" id="fv-reticle-tag"></span>
+          </span>
+        </div>
         <div class="fv-portal-curtain" id="fv-portal-curtain" hidden aria-hidden="true">
           <span class="fv-eyebrow">Entering Cabin</span>
           <div class="fv-portal-line"></div>
@@ -826,6 +898,7 @@ export class FastView {
 
     this.bindStaticEvents();
     this.bindWorkEvents();
+    this.bindArchiveEvents();
     this.bindProofToggles(this.root);
     this.bindSilkTether();
   }
@@ -1059,24 +1132,36 @@ export class FastView {
       });
     });
 
-    // Tactile Hanko COPIED Stamp
-    const emailBtn = this.root.querySelector<HTMLElement>('#fv-copy-email');
-    emailBtn?.addEventListener('click', () => {
+    // Tactile Hanko COPIED Stamp (both top Dispatch card & footer monumental email row)
+    const triggerEmailCopy = (hostEl: HTMLElement | null, stampEl: HTMLElement | null, defaultText: string) => {
       this.motion?.clearCursorPill();
       this.cb.onCopyEmail(PORTFOLIO.owner.email);
-      emailBtn.classList.remove('is-copied');
-      void emailBtn.offsetWidth;
-      emailBtn.classList.add('is-copied');
-      const stamp = this.root?.querySelector('#fv-copy-stamp');
-      if (stamp) {
-        stamp.textContent = 'COPIED';
+      hostEl?.classList.remove('is-copied');
+      if (hostEl) void hostEl.offsetWidth;
+      hostEl?.classList.add('is-copied');
+      if (stampEl) {
+        stampEl.textContent = 'COPIED ✓';
         window.setTimeout(() => {
-          if (stamp.isConnected) {
-            emailBtn.classList.remove('is-copied');
-            stamp.textContent = 'Copy';
+          if (stampEl.isConnected) {
+            hostEl?.classList.remove('is-copied');
+            stampEl.textContent = defaultText;
           }
         }, 2200);
       }
+    };
+
+    const dispatchCopyBtn = this.root.querySelector<HTMLElement>('#fv-dispatch-copy-email');
+    dispatchCopyBtn?.addEventListener('click', () => {
+      triggerEmailCopy(
+        dispatchCopyBtn.closest<HTMLElement>('.fv-dispatch-card--mail'),
+        this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null,
+        'COPY'
+      );
+    });
+
+    const emailBtn = this.root.querySelector<HTMLElement>('#fv-copy-email');
+    emailBtn?.addEventListener('click', () => {
+      triggerEmailCopy(emailBtn, this.root?.querySelector<HTMLElement>('#fv-copy-stamp') ?? null, 'Copy');
     });
 
     this.root.querySelector('#fv-back-top')?.addEventListener('click', () => {
@@ -1137,7 +1222,128 @@ export class FastView {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-gallery]').forEach((btn) => {
+    // Archive Strip / Contact Sheet sliding toggle with View Transitions
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-archive-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.dataset.fvArchiveView === 'sheet' ? 'sheet' : 'strip';
+        if (next === this.archiveMode) return;
+        this.archiveMode = next;
+        const thumb = this.root?.querySelector<HTMLElement>('#fv-archive-thumb');
+        if (thumb) {
+          thumb.style.transform = next === 'sheet' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)';
+        }
+        this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-archive-view]').forEach((b) => {
+          const active = b.dataset.fvArchiveView === next;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
+        const container = this.root?.querySelector<HTMLElement>('#fv-archive-container');
+        if (container) {
+          void runViewTransition(() => {
+            container.innerHTML = this.renderArchive();
+            this.bindArchiveEvents();
+          });
+        }
+      });
+    });
+  }
+
+  private renderArchive(): string {
+    // Per-frame focal points so people, signs, and certificates stay properly framed in both Strip and Sheet modes.
+    const focalPos = ['center 74%', 'center 46%', 'center 68%', 'center 42%'];
+    const sprockets = '<div class="fv-sprockets" aria-hidden="true">' + '<i></i>'.repeat(18) + '</div>';
+    if (this.archiveMode === 'sheet') {
+      return `
+        <div class="fv-csheet">
+          <div class="fv-csheet-meta" aria-hidden="true">
+            <span>ROLL 026 · HYDERABAD FIELD LOG</span>
+            <span>400 ISO · UNFILTERED · NON-COMMERCIAL</span>
+          </div>
+          <div class="fv-csheet-grid">
+            ${GALLERY_ITEMS.map((g, idx) => {
+              const isKeep = idx === 3;
+              const objPos = focalPos[idx] ?? 'center 40%';
+              return `
+                <button
+                  type="button"
+                  class="fv-csheet-frame ${isKeep ? 'is-keep' : ''}"
+                  data-fv-gallery="${idx}"
+                  data-fv-cursor="INSPECT PRINT"
+                  aria-label="Inspect ${esc(g.title)}"
+                >
+                  <span class="fv-csheet-edge" aria-hidden="true">
+                    <span>FRAME 0${idx + 1}A</span>
+                    <span>${isKeep ? '★ KEEP · 3RD' : esc(g.year).toUpperCase()}</span>
+                  </span>
+                  <span class="fv-csheet-mat">
+                    <span class="fv-csheet-crop fv-csheet-crop--tl" aria-hidden="true"></span>
+                    <span class="fv-csheet-crop fv-csheet-crop--br" aria-hidden="true"></span>
+                    <img data-fv-vt-gal="${idx}" src="${esc(g.imageUrl)}" alt="${esc(g.title)}" style="object-position:${objPos};" loading="lazy" decoding="async" />
+                  </span>
+                  <span class="fv-csheet-caption">
+                    <span class="fv-csheet-title">${esc(g.shortTitle)}</span>
+                    <span class="fv-csheet-sub">${esc(g.title)}</span>
+                  </span>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="fv-filmstrip-shell">
+        ${sprockets}
+        <div class="fv-filmstrip" id="fv-filmstrip" role="list">
+          ${GALLERY_ITEMS.map((g, idx) => {
+            const isActive = idx === this.activeStripIdx;
+            const isKeep = idx === 3;
+            const objPos = focalPos[idx] ?? 'center 40%';
+            return `
+              <button
+                type="button"
+                role="listitem"
+                class="fv-strip-slice ${isActive ? 'is-active' : ''}"
+                data-fv-gallery="${idx}"
+                data-fv-strip-idx="${idx}"
+                data-fv-cursor="INSPECT 0${idx + 1}A"
+                aria-label="Inspect ${esc(g.title)}"
+              >
+                <img data-fv-vt-gal="${idx}" src="${esc(g.imageUrl)}" alt="${esc(g.title)}" style="object-position:${objPos};" loading="lazy" decoding="async" />
+                <span class="fv-strip-shade" aria-hidden="true"></span>
+                <span class="fv-strip-spine" aria-hidden="true">
+                  <span class="fv-strip-num">0${idx + 1}A</span>
+                  <span class="fv-strip-vname">${esc(g.shortTitle)}</span>
+                </span>
+                <span class="fv-strip-info">
+                  <span class="fv-strip-kicker">FRAME 0${idx + 1}A · ${esc(g.year).toUpperCase()}${isKeep ? ' · ★ 3RD PLACE' : ''}</span>
+                  <span class="fv-strip-title">${esc(g.shortTitle)}</span>
+                  <span class="fv-strip-sub">${esc(g.title)}</span>
+                </span>
+              </button>`;
+          }).join('')}
+        </div>
+        ${sprockets}
+      </div>`;
+  }
+
+  private bindArchiveEvents(): void {
+    const container = this.root?.querySelector<HTMLElement>('#fv-archive-container');
+    if (!container) return;
+
+    const slices = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-fv-strip-idx]'));
+    const activateSlice = (idx: number) => {
+      if (this.activeStripIdx === idx) return;
+      this.activeStripIdx = idx;
+      slices.forEach((s) => s.classList.toggle('is-active', Number(s.dataset.fvStripIdx) === idx));
+    };
+
+    slices.forEach((slice) => {
+      const idx = Number(slice.dataset.fvStripIdx);
+      slice.addEventListener('pointerenter', () => activateSlice(idx));
+      slice.addEventListener('focus', () => activateSlice(idx));
+    });
+
+    container.querySelectorAll<HTMLButtonElement>('[data-fv-gallery]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.fvGallery);
         if (Number.isFinite(idx)) this.overlays?.openGallery(idx, btn);

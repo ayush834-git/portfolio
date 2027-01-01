@@ -100,13 +100,15 @@ export class FastViewMotion {
   private tickerPaused = false;
   private tickerDir = 1;
 
-  // Fine-pointer context pill cursor
+  // Plotter Drafting Reticle & Ink-Stamp Cursor (fine pointers only)
   private cursorX = -100;
   private cursorY = -100;
   private cursorTx = -100;
   private cursorTy = -100;
   private cursorVisible = false;
   private cursorLabel = '';
+  private cursorInteractive = false;
+  private cursorOverInput = false;
 
   // Floating Index preview plate spring + velocity tilt
   private floatActive = false;
@@ -124,6 +126,7 @@ export class FastViewMotion {
 
   private readonly onScrollBound = () => this.handleScroll();
   private readonly onPointerMoveBound = (e: PointerEvent) => this.handlePointerMove(e);
+  private readonly onPointerDownBound = (e: PointerEvent) => this.handlePointerDown(e);
   private readonly onPointerLeaveBound = () => this.hideCursor();
 
   constructor(private readonly root: HTMLElement) {}
@@ -135,7 +138,9 @@ export class FastViewMotion {
 
     window.addEventListener('scroll', this.onScrollBound, { passive: true });
     if (isFinePointer() && !prefersReducedMotion()) {
+      document.documentElement.classList.add('fv-has-reticle');
       document.addEventListener('pointermove', this.onPointerMoveBound, { passive: true });
+      document.addEventListener('pointerdown', this.onPointerDownBound, { passive: true });
       document.addEventListener('pointerleave', this.onPointerLeaveBound);
       this.bindMagneticControls();
       this.bindGridSpotlight();
@@ -159,7 +164,9 @@ export class FastViewMotion {
   public detach(): void {
     window.removeEventListener('scroll', this.onScrollBound);
     document.removeEventListener('pointermove', this.onPointerMoveBound);
+    document.removeEventListener('pointerdown', this.onPointerDownBound);
     document.removeEventListener('pointerleave', this.onPointerLeaveBound);
+    document.documentElement.classList.remove('fv-has-reticle');
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -442,22 +449,63 @@ export class FastViewMotion {
       this.cursorY = e.clientY;
       this.cursorVisible = true;
     }
-    const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-fv-cursor]');
-    const nextLabel = target?.dataset.fvCursor ?? '';
+
+    const rawTarget = e.target as HTMLElement | null;
+    const isInput = Boolean(rawTarget?.closest('input, textarea, select'));
+    const contextTarget = rawTarget?.closest<HTMLElement>('[data-fv-cursor]');
+    const isInteractive = Boolean(contextTarget || rawTarget?.closest('a[href], button:not([disabled])'));
+    const nextLabel = contextTarget?.dataset.fvCursor ?? '';
+
+    this.cursorOverInput = isInput;
+    this.cursorInteractive = isInteractive;
+
+    const reticle = this.root.querySelector<HTMLElement>('#fv-reticle');
+    const dot = this.root.querySelector<HTMLElement>('#fv-reticle-dot');
+    const coords = this.root.querySelector<HTMLElement>('#fv-reticle-coords');
+    const tag = this.root.querySelector<HTMLElement>('#fv-reticle-tag');
+
+    // Dot snaps 1:1 to true pointer coordinates (zero-latency feel)
+    if (dot) {
+      dot.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    }
+    if (reticle) {
+      reticle.classList.toggle('is-visible', !isInput);
+      reticle.classList.toggle('is-lock', isInteractive && !isInput);
+      reticle.classList.toggle('is-tagged', Boolean(nextLabel) && !isInput);
+    }
+    if (coords && !nextLabel && !isInteractive) {
+      coords.textContent = `${String(Math.round(e.clientX)).padStart(4, '0')}·${String(Math.round(e.clientY)).padStart(3, '0')}`;
+    }
     if (nextLabel !== this.cursorLabel) {
       this.cursorLabel = nextLabel;
-      const pill = this.root.querySelector<HTMLElement>('#fv-cursor-pill');
-      if (pill) {
-        pill.textContent = nextLabel;
-        pill.classList.toggle('is-active', Boolean(nextLabel));
-      }
+      if (tag) tag.textContent = nextLabel;
     }
+  }
+
+  private handlePointerDown(e: PointerEvent): void {
+    if (e.button !== 0 || prefersReducedMotion() || !isFinePointer()) return;
+    const reticle = this.root.querySelector<HTMLElement>('#fv-reticle');
+    if (reticle) {
+      reticle.classList.remove('is-press');
+      void reticle.offsetWidth;
+      reticle.classList.add('is-press');
+    }
+    const stamp = document.createElement('span');
+    stamp.className = 'fv-ink-stamp';
+    stamp.setAttribute('aria-hidden', 'true');
+    stamp.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    this.root.appendChild(stamp);
+    window.setTimeout(() => stamp.remove(), 540);
   }
 
   private hideCursor(): void {
     this.cursorVisible = false;
     this.cursorLabel = '';
-    this.root.querySelector('#fv-cursor-pill')?.classList.remove('is-active');
+    this.cursorInteractive = false;
+    const reticle = this.root.querySelector<HTMLElement>('#fv-reticle');
+    reticle?.classList.remove('is-visible', 'is-lock', 'is-tagged', 'is-press');
+    const tag = this.root.querySelector<HTMLElement>('#fv-reticle-tag');
+    if (tag) tag.textContent = '';
   }
 
   private tick(now: number): void {
@@ -477,12 +525,21 @@ export class FastViewMotion {
       }
     }
 
-    // 2. Zero-lag cursor context pill (Rauno rule: tight tracking lambda=24)
-    const cursorPill = this.root.querySelector<HTMLElement>('#fv-cursor-pill');
-    if (cursorPill && this.cursorVisible) {
-      this.cursorX = damp(this.cursorX, this.cursorTx, 24, dt);
-      this.cursorY = damp(this.cursorY, this.cursorTy, 24, dt);
-      cursorPill.style.transform = `translate3d(${(this.cursorX + 14).toFixed(1)}px, ${(this.cursorY + 14).toFixed(1)}px, 0)`;
+    // 2. Damped drafting reticle frame + coordinate/stamp tag (zero layout thrash)
+    const frame = this.root.querySelector<HTMLElement>('#fv-reticle-frame');
+    const hud = this.root.querySelector<HTMLElement>('#fv-reticle-hud');
+    if (this.cursorVisible && !this.cursorOverInput) {
+      const lambda = this.cursorInteractive ? 26 : 19;
+      this.cursorX = damp(this.cursorX, this.cursorTx, lambda, dt);
+      this.cursorY = damp(this.cursorY, this.cursorTy, lambda, dt);
+      if (frame) {
+        frame.style.transform = `translate3d(${this.cursorX.toFixed(1)}px, ${this.cursorY.toFixed(1)}px, 0)`;
+      }
+      if (hud) {
+        const flipX = this.cursorX > window.innerWidth - 148 ? -128 : 18;
+        const flipY = this.cursorY > window.innerHeight - 44 ? -28 : 18;
+        hud.style.transform = `translate3d(${(this.cursorX + flipX).toFixed(1)}px, ${(this.cursorY + flipY).toFixed(1)}px, 0)`;
+      }
     }
 
     // 3. Floating stacked preview plate with damped lag + velocity tilt (±3.2 deg)

@@ -164,10 +164,19 @@ export class CabinCursor {
     this.rafId = requestAnimationFrame(this.tick);
   };
 
-  public destroy(): void {
+  /** Cleanly detaches the 3D cursor when leaving 3D mode (prevents stale prop labels like MOON · WISH leaking into 2D). */
+  public deactivate(): void {
     if (!this.enabled || !this.activated) return;
     this.activated = false;
     cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+    this.visible = false;
+    this.propHoverLabel = null;
+    this.domHoverLabel = null;
+    this.exploring = false;
+    this.dragging = false;
+    this.root.classList.remove('is-visible', 'is-hovering', 'is-exploring', 'is-dragging');
+    this.labelEl.textContent = '';
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -175,5 +184,9 @@ export class CabinCursor {
     document.removeEventListener('mouseenter', this.onMouseEnter);
     document.body.classList.remove('has-custom-cursor');
     this.root.remove();
+  }
+
+  public destroy(): void {
+    this.deactivate();
   }
 }

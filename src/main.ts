@@ -222,6 +222,7 @@ function boot(): void {
     activeView = '2d';
     saveViewMode('2d');
     hideSlowToast();
+    cursor.deactivate();
     experience?.setPaused(true);
     experience?.setPreloaderActive(false);
     ambience.pauseAndMute();

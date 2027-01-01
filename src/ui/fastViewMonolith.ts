@@ -83,10 +83,11 @@ float sdArch(vec3 p) {
   return smin(slab, base, 0.038);
 }
 
-// Form 1: 24-Flute Carved Stone Torus
+// Form 1: 24-Flute Carved Stone Torus (continuous machined roll so flutes visibly glide through light)
 float sdFlutedTorus(vec3 p) {
+  p.xy *= rot(uTime * 0.68);
   float ang = atan(p.y, p.x);
-  float flute = 0.025 * sin(ang * 24.0);
+  float flute = 0.028 * sin(ang * 24.0);
   return sdTorus(p, vec2(0.80, 0.255)) + flute;
 }
 
@@ -125,9 +126,9 @@ float evalHearth(vec3 p, float id) {
 }
 
 vec2 map(vec3 p) {
-  // Gentle 3/4 sculptural pendulum sway so every form ALWAYS shows its open face & cinnabar core
-  float yaw = 0.34 + sin(uTime * 0.32) * 0.28 + uLook.x * 0.40;
-  float pitch = -0.14 + uLook.y * 0.20;
+  // Lively 3/4 sculptural motion so flutes, arch, and cabin visibly breathe and orbit light
+  float yaw = 0.38 + sin(uTime * 0.88) * 0.42 + uLook.x * 0.48;
+  float pitch = -0.16 + cos(uTime * 0.64) * 0.14 + uLook.y * 0.24;
   p.xz *= rot(yaw);
   p.yz *= rot(pitch);
 
@@ -519,7 +520,7 @@ export class MonolithHero {
     ctx.font = '12px "IBM Plex Mono", ui-monospace, monospace';
     ctx.textAlign = 'center';
     for (let i = 0; i < 42; i++) {
-      const ang = (i / 42) * Math.PI * 2 + this.time * 0.2;
+      const ang = (i / 42) * Math.PI * 2 + this.time * 0.82;
       ctx.fillText('◇', cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * 0.85);
     }
     ctx.fillStyle = isDark ? '#e55a42' : '#a62f1b';
