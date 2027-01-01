@@ -1,18 +1,41 @@
 /**
- * Lightweight zero-dependency motion engine for Flagship Fast 2D View.
- * Handles: View Transitions API helper, damped springs, fine-pointer context cursor,
- * velocity-skewed reversible ticker, auto-hiding header, sliding nav indicator,
- * scroll-lit manifesto words, magnetic CTAs, scramble text, and 2D->3D curtain wipe.
+ * Lightweight zero-dependency motion engine for the Kyoto Washi & Cinnabar Plotter Folio.
+ * Synthesizes verified patterns from Osmo Supply, Smooothy, Details.so, Annnimate,
+ * Rauno Freiberg, and Emil Kowalski — 0 KB GSAP / Lenis / Three.js.
  */
 
-const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
+export const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
 
 export function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function isFinePointer(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches;
+  return typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+/** Frame-rate independent exponential damping (Smooothy pattern). */
+export function damp(cur: number, target: number, lambda: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+}
+
+/** Maps a repo project plate image to its tight 16:10 2D crop under /projects/2d/. */
+export function get2dPlateUrl(url: string): string {
+  return url.startsWith('/projects/') && !url.startsWith('/projects/2d/')
+    ? url.replace('/projects/', '/projects/2d/')
+    : url;
+}
+
+/** Rauno Freiberg rule: suppress transition smears when toggling Light <-> Dark. */
+export function applyThemeSnap(fn: () => void): void {
+  const html = document.documentElement;
+  html.classList.add('fv-theme-snap');
+  fn();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      html.classList.remove('fv-theme-snap');
+    });
+  });
 }
 
 /** Graceful View Transitions API wrapper with synchronous fallback. */
@@ -33,32 +56,6 @@ export function runViewTransition(update: () => void): Promise<void> {
   }
 }
 
-export function runScramble(el: HTMLElement, target: string): void {
-  if (prefersReducedMotion()) return;
-  const prev = Number(el.dataset.scrambleId || '0');
-  if (prev) window.clearInterval(prev);
-  let frame = 0;
-  const total = 10;
-  const id = window.setInterval(() => {
-    frame += 1;
-    const settled = Math.floor((frame / total) * target.length);
-    let out = '';
-    for (let i = 0; i < target.length; i++) {
-      const ch = target[i] ?? '';
-      out += ch === ' ' || ch === '·' || i < settled
-        ? ch
-        : SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)] ?? ch;
-    }
-    el.textContent = out;
-    if (frame >= total) {
-      el.textContent = target;
-      window.clearInterval(id);
-      delete el.dataset.scrambleId;
-    }
-  }, 24);
-  el.dataset.scrambleId = String(id);
-}
-
 /** Splits manifesto text into word spans for zero-reflow scroll-scrubbed reading opacity. */
 export function splitWordsMarkup(text: string, escFn: (s: string) => string): string {
   return text
@@ -66,6 +63,31 @@ export function splitWordsMarkup(text: string, escFn: (s: string) => string): st
     .filter(Boolean)
     .map((w) => `<span class="fv-lit-word">${escFn(w)}</span>`)
     .join(' ');
+}
+
+/**
+ * Per-character staggered roll + lagged arrow follow-through (Osmo + Details.so pattern).
+ * Automatically separates trailing arrows (↗ / ↓ / → / ↑) so they lag +80ms behind the label.
+ */
+export function hankoBtnMarkup(label: string, escFn: (s: string) => string): string {
+  const match = label.match(/^(.*?)(\s*[↗↓→←↑])$/);
+  const textPart = match?.[1] ?? label;
+  const arrowPart = match?.[2]?.trim() ?? '';
+  const chars = [...textPart];
+  const makeRow = (hidden: boolean) =>
+    chars
+      .map((ch, i) => {
+        const safe = ch === ' ' ? '&nbsp;' : escFn(ch);
+        return `<span class="fv-char" style="--i:${Math.min(i, 16)};"${hidden ? ' aria-hidden="true"' : ''}>${safe}</span>`;
+      })
+      .join('');
+
+  return `<span class="fv-hbtn-inner"><span class="fv-hbtn-label" aria-label="${escFn(textPart)}"><span class="fv-hbtn-row">${makeRow(false)}</span><span class="fv-hbtn-row fv-hbtn-row--alt" aria-hidden="true">${makeRow(true)}</span></span>${arrowPart ? `<span class="fv-hbtn-arrow" aria-hidden="true">${escFn(arrowPart)}</span>` : ''}</span>`;
+}
+
+/** Dual-stacked vertical slot-swap markup for nav & editorial links (ERA Residence pattern). */
+export function slotLinkMarkup(label: string, escFn: (s: string) => string): string {
+  return `<span class="fv-slot"><span class="fv-slot-a">${escFn(label)}</span><span class="fv-slot-b" aria-hidden="true">${escFn(label)}</span></span>`;
 }
 
 export class FastViewMotion {
@@ -78,7 +100,7 @@ export class FastViewMotion {
   private tickerPaused = false;
   private tickerDir = 1;
 
-  // Custom fine-pointer cursor pill
+  // Fine-pointer context pill cursor
   private cursorX = -100;
   private cursorY = -100;
   private cursorTx = -100;
@@ -86,7 +108,7 @@ export class FastViewMotion {
   private cursorVisible = false;
   private cursorLabel = '';
 
-  // Floating index preview spring + velocity tilt
+  // Floating Index preview plate spring + velocity tilt
   private floatActive = false;
   private floatX = -999;
   private floatY = -999;
@@ -95,7 +117,7 @@ export class FastViewMotion {
   private floatVx = 0;
   private floatSlideIdx = 0;
 
-  private activeNavId = '';
+  private activeSectionIdx = '01';
   private sectionObserver: IntersectionObserver | null = null;
   private processObserver: IntersectionObserver | null = null;
   private readonly cleanupFns: Array<() => void> = [];
@@ -116,10 +138,10 @@ export class FastViewMotion {
       document.addEventListener('pointermove', this.onPointerMoveBound, { passive: true });
       document.addEventListener('pointerleave', this.onPointerLeaveBound);
       this.bindMagneticControls();
+      this.bindGridSpotlight();
     }
 
     this.bindTickerHover();
-    this.bindNavScramble();
     this.observeSections();
     this.observeProcessLine();
     this.updateScrollDerived(this.lastScrollY);
@@ -127,7 +149,6 @@ export class FastViewMotion {
     if (!prefersReducedMotion()) {
       this.rafId = requestAnimationFrame((t) => this.tick(t));
     } else {
-      // Ensure scroll-lit words stay crisp 100% readable under reduced motion
       this.root.querySelectorAll<HTMLElement>('.fv-lit-word').forEach((w) => {
         w.style.opacity = '1';
       });
@@ -154,7 +175,7 @@ export class FastViewMotion {
     }
   }
 
-  /** Plays a smooth 420ms obsidian portal wipe curtain before handing off to 3D boot. */
+  /** Plays a smooth 400ms curtain wipe before launching the Night 3D Cabin. */
   public playPortalWipe(onComplete: () => void): void {
     const curtain = this.root.querySelector<HTMLElement>('#fv-portal-curtain');
     if (!curtain || prefersReducedMotion()) {
@@ -174,13 +195,18 @@ export class FastViewMotion {
     }, 420);
   }
 
+  /** Immediately clears the floating context cursor pill (called on scroll / menu / modal). */
+  public clearCursorPill(): void {
+    this.hideCursor();
+  }
+
   /** Updates the stacked floating Index preview plate and cursor-target state. */
   public setFloatPreview(active: boolean, index: number, clientX?: number, clientY?: number): void {
     const el = this.root.querySelector<HTMLElement>('#fv-float-preview');
     const strip = this.root.querySelector<HTMLElement>('#fv-float-strip');
     if (typeof clientX === 'number' && typeof clientY === 'number') {
-      this.floatTx = Math.min(window.innerWidth - 350, Math.max(16, clientX + 36));
-      this.floatTy = Math.max(82, Math.min(window.innerHeight - 230, clientY - 108));
+      this.floatTx = Math.min(window.innerWidth - 344, Math.max(window.innerWidth * 0.54, clientX + 36));
+      this.floatTy = Math.max(82, Math.min(window.innerHeight - 236, clientY - 104));
       if (!this.floatActive && active) {
         this.floatX = this.floatTx;
         this.floatY = this.floatTy;
@@ -195,15 +221,40 @@ export class FastViewMotion {
   }
 
   public updateFloatTarget(clientX: number, clientY: number): void {
-    this.floatTx = Math.min(window.innerWidth - 350, Math.max(16, clientX + 36));
-    this.floatTy = Math.max(82, Math.min(window.innerHeight - 230, clientY - 108));
+    this.floatTx = Math.min(window.innerWidth - 344, Math.max(window.innerWidth * 0.54, clientX + 36));
+    this.floatTy = Math.max(82, Math.min(window.innerHeight - 236, clientY - 104));
   }
 
-  /** Refreshes sliding active pill inside the mode toggle (`Plates` / `Index`). */
+  /** Refreshes sliding active thumb inside the mode toggle (`Plates` / `Index`). */
   public syncModePill(activeMode: 'plates' | 'index'): void {
     const thumb = this.root.querySelector<HTMLElement>('#fv-mode-thumb');
     if (!thumb) return;
     thumb.style.transform = activeMode === 'index' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)';
+  }
+
+  /** Binds Osmo Directional List Hover Wipe (top / bottom entry edge tracking) to rows. */
+  public bindDirectionalRows(container: HTMLElement): void {
+    if (!isFinePointer() || prefersReducedMotion()) return;
+    container.querySelectorAll<HTMLElement>('[data-fv-dir-row]').forEach((row) => {
+      const wipe = row.querySelector<HTMLElement>('.fv-dir-bg');
+      if (!wipe) return;
+      const enter = (e: PointerEvent) => {
+        const rect = row.getBoundingClientRect();
+        const fromTop = e.clientY - rect.top < rect.height * 0.5;
+        wipe.style.transition = 'none';
+        wipe.style.transform = fromTop ? 'translate3d(0, -100%, 0)' : 'translate3d(0, 100%, 0)';
+        void wipe.offsetHeight;
+        wipe.style.transition = '';
+        wipe.style.transform = 'translate3d(0, 0, 0)';
+      };
+      const leave = (e: PointerEvent) => {
+        const rect = row.getBoundingClientRect();
+        const toTop = e.clientY - rect.top < rect.height * 0.5;
+        wipe.style.transform = toTop ? 'translate3d(0, -100%, 0)' : 'translate3d(0, 100%, 0)';
+      };
+      row.addEventListener('pointerenter', enter);
+      row.addEventListener('pointerleave', leave);
+    });
   }
 
   private bindTickerHover(): void {
@@ -219,21 +270,12 @@ export class FastViewMotion {
     });
   }
 
-  private bindNavScramble(): void {
-    this.root.querySelectorAll<HTMLElement>('[data-fv-scramble]').forEach((link) => {
-      const orig = link.dataset.fvScramble ?? '';
-      const onEnter = () => runScramble(link, orig);
-      link.addEventListener('mouseenter', onEnter);
-      this.cleanupFns.push(() => link.removeEventListener('mouseenter', onEnter));
-    });
-  }
-
   private bindMagneticControls(): void {
     this.root.querySelectorAll<HTMLElement>('.fv-magnetic').forEach((el) => {
       const onMove = (e: MouseEvent) => {
         const rect = el.getBoundingClientRect();
-        const dx = Math.max(-7, Math.min(7, (e.clientX - (rect.left + rect.width / 2)) * 0.16));
-        const dy = Math.max(-5, Math.min(5, (e.clientY - (rect.top + rect.height / 2)) * 0.22));
+        const dx = Math.max(-6, Math.min(6, (e.clientX - (rect.left + rect.width / 2)) * 0.14));
+        const dy = Math.max(-4, Math.min(4, (e.clientY - (rect.top + rect.height / 2)) * 0.18));
         el.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
       };
       const onLeave = () => {
@@ -248,39 +290,46 @@ export class FastViewMotion {
     });
   }
 
+  /** Details.so border-beam spotlight: one container listener updates --mx/--my across sibling cards. */
+  private bindGridSpotlight(): void {
+    const grid = this.root.querySelector<HTMLElement>('#fv-lab-grid');
+    if (!grid) return;
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>('.fv-lab-card'));
+    const onMove = (e: PointerEvent) => {
+      for (const card of cards) {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(0)}px`);
+        card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(0)}px`);
+      }
+    };
+    grid.addEventListener('pointermove', onMove, { passive: true });
+    this.cleanupFns.push(() => grid.removeEventListener('pointermove', onMove));
+  }
+
   private observeSections(): void {
     if (!('IntersectionObserver' in window)) return;
+    const idxMap: Record<string, string> = {
+      'fv-hero-stage': '01',
+      'fv-about': '01',
+      'fv-work': '02',
+      'fv-lab': '03',
+      'fv-process': '04',
+      'fv-archive': '05',
+      'fv-contact': '06',
+    };
     this.sectionObserver = new IntersectionObserver(
       (entries) => {
         const hit = entries.find((en) => en.isIntersecting);
         const id = hit?.target.id ?? '';
-        if (!id || id === this.activeNavId) return;
-        this.activeNavId = id;
-        this.updateNavPill(id);
+        const nextIdx = idxMap[id];
+        if (!nextIdx || nextIdx === this.activeSectionIdx) return;
+        this.activeSectionIdx = nextIdx;
+        const numEl = this.root.querySelector('#fv-folio-active-num');
+        if (numEl) numEl.textContent = nextIdx;
       },
-      { rootMargin: '-38% 0px -50% 0px', threshold: 0 }
+      { rootMargin: '-36% 0px -48% 0px', threshold: 0 }
     );
     this.root.querySelectorAll('section[id], footer[id]').forEach((s) => this.sectionObserver?.observe(s));
-  }
-
-  private updateNavPill(id: string): void {
-    const nav = this.root.querySelector<HTMLElement>('.fv-nav');
-    const indicator = this.root.querySelector<HTMLElement>('#fv-nav-indicator');
-    let targetEl: HTMLElement | null = null;
-    this.root.querySelectorAll<HTMLElement>('[data-fv-nav]').forEach((a) => {
-      const active = a.dataset.fvNav === id;
-      a.classList.toggle('is-active', active);
-      if (active) targetEl = a;
-    });
-    if (nav && indicator && targetEl) {
-      const nr = nav.getBoundingClientRect();
-      const tr = (targetEl as HTMLElement).getBoundingClientRect();
-      indicator.style.width = `${tr.width.toFixed(1)}px`;
-      indicator.style.transform = `translate3d(${(tr.left - nr.left).toFixed(1)}px, 0, 0)`;
-      indicator.classList.add('is-visible');
-    } else if (indicator) {
-      indicator.classList.remove('is-visible');
-    }
   }
 
   private observeProcessLine(): void {
@@ -296,7 +345,7 @@ export class FastViewMotion {
           this.processObserver?.disconnect();
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.15 }
     );
     this.processObserver.observe(line);
   }
@@ -307,27 +356,29 @@ export class FastViewMotion {
     this.lastScrollY = y;
 
     if (Math.abs(dy) > 0.5) {
-      this.scrollVel = Math.max(-240, Math.min(240, this.scrollVel + dy * 1.15));
+      this.scrollVel = Math.max(-220, Math.min(220, this.scrollVel + dy * 1.05));
       this.tickerDir = dy >= 0 ? 1 : -1;
+      if (Math.abs(dy) > 4) {
+        this.hideCursor();
+      }
       if (this.floatActive && Math.abs(dy) > 12) {
         this.setFloatPreview(false, this.floatSlideIdx);
       }
     }
 
-    // Smart auto-hiding header (stays pinned inside overlays or top 110px)
     const header = this.root.querySelector<HTMLElement>('#fv-header');
     if (header) {
       const locked = document.body.classList.contains('fv-modal-open');
-      header.classList.toggle('is-scrolled', y > 32);
-      if (locked || y < 110) {
+      header.classList.toggle('is-scrolled', y > 24);
+      if (locked || y < 120) {
         if (this.headerHidden) {
           this.headerHidden = false;
           header.classList.remove('is-hidden');
         }
-      } else if (dy > 8 && !this.headerHidden) {
+      } else if (dy > 10 && !this.headerHidden) {
         this.headerHidden = true;
         header.classList.add('is-hidden');
-      } else if (dy < -8 && this.headerHidden) {
+      } else if (dy < -10 && this.headerHidden) {
         this.headerHidden = false;
         header.classList.remove('is-hidden');
       }
@@ -337,14 +388,36 @@ export class FastViewMotion {
   }
 
   private updateScrollDerived(y: number): void {
-    // Fallback scroll progress bar (browsers supporting animation-timeline handle it natively!)
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const p = Math.max(0, Math.min(1, y / maxScroll));
+
+    // Top reading bar fallback
     const bar = this.root.querySelector<HTMLElement>('#fv-progress-bar');
     if (bar && !CSS.supports('animation-timeline', 'scroll()')) {
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      bar.style.transform = `scaleX(${Math.max(0, Math.min(1, y / maxScroll)).toFixed(4)})`;
+      bar.style.transform = `scaleX(${p.toFixed(4)})`;
     }
 
-    // Word-by-word scroll-lit manifesto headline (zero layout reflow!)
+    // Right-edge vertical folio rail thumb (translate only, GPU composited)
+    const railThumb = this.root.querySelector<HTMLElement>('#fv-folio-rail-thumb');
+    if (railThumb) {
+      railThumb.style.transform = `translate3d(0, ${(p * 360).toFixed(1)}%, 0)`;
+    }
+
+    // 12-cell monospace ASCII reading progress gauge in printer's colophon
+    const gauge = this.root.querySelector<HTMLElement>('#fv-ascii-gauge');
+    if (gauge) {
+      const total = 12;
+      const pos = Math.min(total - 1, Math.round(p * (total - 1)));
+      let s = '';
+      for (let i = 0; i < total; i++) {
+        if (i === pos) s += `<span class="fv-accent-word">◆</span>`;
+        else if (i < pos) s += '─';
+        else s += '·';
+      }
+      gauge.innerHTML = s;
+    }
+
+    // Word-by-word scroll-lit manifesto headline (zero layout reflow)
     const manifesto = this.root.querySelector<HTMLElement>('#fv-manifesto');
     if (manifesto && !prefersReducedMotion()) {
       const rect = manifesto.getBoundingClientRect();
@@ -356,7 +429,7 @@ export class FastViewMotion {
       const count = words.length;
       words.forEach((w, i) => {
         const local = Math.max(0, Math.min(1, progress * (count + 2.5) - i));
-        w.style.opacity = (0.24 + local * 0.76).toFixed(3);
+        w.style.opacity = (0.28 + local * 0.72).toFixed(3);
       });
     }
   }
@@ -391,38 +464,36 @@ export class FastViewMotion {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
     this.lastTs = now;
 
-    // 1. Decay scroll velocity smoothly for reversible skewed ticker
-    this.scrollVel *= Math.pow(0.02, dt);
+    // 1. Scroll-velocity reactive reversible marquee (Osmo pattern)
+    this.scrollVel *= Math.pow(0.025, dt);
     const rail = this.root.querySelector<HTMLElement>('#fv-marquee-rail');
     if (rail && !this.tickerPaused) {
       const halfW = rail.scrollWidth * 0.5;
       if (halfW > 0) {
-        const speed = 38 * this.tickerDir + this.scrollVel * 1.15;
+        const speed = 34 * this.tickerDir + this.scrollVel * 1.1;
         this.tickerOffset = ((this.tickerOffset + speed * dt) % halfW + halfW) % halfW;
-        const skew = Math.max(-4.5, Math.min(4.5, this.scrollVel * 0.022));
+        const skew = Math.max(-3.5, Math.min(3.5, this.scrollVel * 0.018));
         rail.style.transform = `translate3d(${-this.tickerOffset.toFixed(2)}px, 0, 0) skewX(${skew.toFixed(2)}deg)`;
       }
     }
 
-    // 2. Custom fine-pointer pill cursor spring (only when active label exists)
+    // 2. Zero-lag cursor context pill (Rauno rule: tight tracking lambda=24)
     const cursorPill = this.root.querySelector<HTMLElement>('#fv-cursor-pill');
     if (cursorPill && this.cursorVisible) {
-      const alpha = 1 - Math.exp(-18 * dt);
-      this.cursorX += (this.cursorTx - this.cursorX) * alpha;
-      this.cursorY += (this.cursorTy - this.cursorY) * alpha;
+      this.cursorX = damp(this.cursorX, this.cursorTx, 24, dt);
+      this.cursorY = damp(this.cursorY, this.cursorTy, 24, dt);
       cursorPill.style.transform = `translate3d(${(this.cursorX + 14).toFixed(1)}px, ${(this.cursorY + 14).toFixed(1)}px, 0)`;
     }
 
-    // 3. Floating stacked preview spring + subtle velocity tilt (±4 deg)
+    // 3. Floating stacked preview plate with damped lag + velocity tilt (±3.2 deg)
     const preview = this.root.querySelector<HTMLElement>('#fv-float-preview');
     if (preview && this.floatActive) {
-      const alpha = 1 - Math.exp(-11 * dt);
       const prevX = this.floatX;
-      this.floatX += (this.floatTx - this.floatX) * alpha;
-      this.floatY += (this.floatTy - this.floatY) * alpha;
+      this.floatX = damp(this.floatX, this.floatTx, 12, dt);
+      this.floatY = damp(this.floatY, this.floatTy, 12, dt);
       this.floatVx = (this.floatX - prevX) / dt;
-      const tilt = Math.max(-4.2, Math.min(4.2, this.floatVx * 0.0085));
-      preview.style.transform = `translate3d(${this.floatX.toFixed(1)}px, ${this.floatY.toFixed(1)}px, 0) rotate(${tilt.toFixed(2)}deg) scale(1)`;
+      const tilt = Math.max(-3.2, Math.min(3.2, this.floatVx * 0.007));
+      preview.style.transform = `translate3d(${this.floatX.toFixed(1)}px, ${this.floatY.toFixed(1)}px, 0) rotate(${tilt.toFixed(2)}deg)`;
     }
 
     this.rafId = requestAnimationFrame((t) => this.tick(t));

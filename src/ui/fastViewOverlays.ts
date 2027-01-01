@@ -1,6 +1,6 @@
 import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { PORTFOLIO } from '../config/portfolio.ts';
-import { runViewTransition } from './fastViewMotion.ts';
+import { get2dPlateUrl, runViewTransition } from './fastViewMotion.ts';
 
 function esc(value: string): string {
   return value
@@ -85,7 +85,7 @@ export class FastViewOverlays {
               <img
                 class="fv-drawer-hero"
                 style="view-transition-name:fv-active-media;"
-                src="${esc(project.plateImage)}"
+                src="${esc(get2dPlateUrl(project.plateImage))}"
                 alt="${esc(project.plateAlt)}"
               />
               <div class="fv-plate-actions">
@@ -253,6 +253,28 @@ export class FastViewOverlays {
     if (!this.isOpen()) return false;
     if (e.key === 'Escape') {
       this.close();
+      return true;
+    }
+    if (e.key === 'Tab') {
+      const container = this.root.querySelector<HTMLElement>(
+        this.activeProjectIdx !== null ? '#fv-drawer-panel' : '.fv-lightbox'
+      );
+      if (container) {
+        const focusables = Array.from(
+          container.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0]!;
+          const last = focusables[focusables.length - 1]!;
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
       return true;
     }
     if (this.activeGalleryIdx !== null) {
