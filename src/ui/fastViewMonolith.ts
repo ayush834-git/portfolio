@@ -253,8 +253,8 @@ export class MonolithHero {
   private time = 0.4;
   private themeVal: number;
   private themeTarget: number;
-  private formA: MonolithForm = 0;
-  private formB: MonolithForm = 0;
+  private formA: MonolithForm = 1;
+  private formB: MonolithForm = 1;
   private morph = 1;
   private lookX = 0;
   private lookY = 0;

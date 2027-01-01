@@ -470,9 +470,9 @@ export class FastView {
                       (lbl, i) => `
                       <button
                         type="button"
-                        class="fv-form-chip ${i === 0 ? 'is-active' : ''}"
+                        class="fv-form-chip ${i === 1 ? 'is-active' : ''}"
                         data-fv-form="${i}"
-                        aria-pressed="${i === 0 ? 'true' : 'false'}"
+                        aria-pressed="${i === 1 ? 'true' : 'false'}"
                       >${esc(lbl)}</button>`
                     ).join('')}
                   </div>

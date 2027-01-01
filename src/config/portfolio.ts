@@ -124,11 +124,11 @@ export const PORTFOLIO: PortfolioConfig = {
     ],
   },
   hero: {
-    eyebrow: 'HYDERABAD · CS & AI PRODUCTS',
-    headlinePrefix: 'Drawings',
-    headlineItalic: 'that compile.',
+    eyebrow: 'HYDERABAD · CS & AI ENGINEERING',
+    headlinePrefix: 'Typed strict.',
+    headlineItalic: 'Shipped live.',
     subline:
-      'Live AI web apps, plotter studies, and a moonlit 3D cabin. Built by Ayush Singh in Hyderabad.',
+      'Live AI web apps, CS builds, and a moonlit 3D cabin. Engineered by Ayush Singh in Hyderabad.',
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',
