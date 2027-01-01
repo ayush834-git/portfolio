@@ -125,8 +125,8 @@ export const PORTFOLIO: PortfolioConfig = {
   },
   hero: {
     eyebrow: 'B.TECH CSE · HYDERABAD · OPEN FOR SDE INTERNSHIPS',
-    headlinePrefix: 'From DSA',
-    headlineItalic: 'to live URLs.',
+    headlinePrefix: 'Build bold.',
+    headlineItalic: 'Ship it live.',
     subline:
       'Computer Science student open for software engineering internships — building reliable APIs, relational schemas, live web products, and a real-time 3D cabin.',
   },
