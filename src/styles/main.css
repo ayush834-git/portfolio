@@ -651,41 +651,22 @@ html[data-quality='low'] .liquid-glass-card::after {
   gap: 0.75rem;
 }
 
-/* ── Swinging Brass Lantern Preloader (GPU-composited transform/opacity only) ── */
+/* ── Architectural Plotter Elevation Preloader (Zero Lamp, GPU-composited) ── */
 
-@keyframes lanternSway {
-  0%,
-  100% {
-    transform: rotate(-4.5deg);
-  }
-  50% {
-    transform: rotate(4.5deg);
+@keyframes plotterDraw {
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
-@keyframes lanternFlamePulse {
-  0%,
-  100% {
-    opacity: 0.84;
-    transform: scale(0.95);
+@keyframes plotterPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.88);
   }
   50% {
     opacity: 1;
-    transform: scale(1.06);
-  }
-}
-
-@keyframes emberDriftUp {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(0.8);
-  }
-  18% {
-    opacity: 0.92;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--ex, 12px), -74px, 0) scale(0.35);
+    transform: scale(1.12);
   }
 }
 
@@ -693,8 +674,8 @@ html[data-quality='low'] .liquid-glass-card::after {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: radial-gradient(circle at 50% 42%, #111926 0%, #070B10 68%, #04070B 100%);
-  color: #f4efe8;
+  background: #141210;
+  color: #f0ebe1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -702,7 +683,8 @@ html[data-quality='low'] .liquid-glass-card::after {
   padding: 2rem;
   overflow: hidden;
   cursor: default !important;
-  transition: opacity 0.7s var(--ease-expo), transform 0.7s var(--ease-expo), visibility 0.7s;
+  clip-path: inset(0 0 0 0);
+  transition: opacity 0.55s var(--ease-expo), clip-path 0.65s cubic-bezier(0.76, 0, 0.24, 1), visibility 0.65s;
 }
 
 .preloader[hidden] {
@@ -711,22 +693,29 @@ html[data-quality='low'] .liquid-glass-card::after {
 
 .preloader.is-done {
   opacity: 0;
-  transform: scale(1.02);
+  clip-path: inset(0 0 100% 0);
   visibility: hidden;
   pointer-events: none;
 }
 
-@keyframes lanternHaloBreathe {
-  0%,
-  100% {
-    opacity: 0.72;
-    transform: translate(-50%, -50%) scale(0.94);
-  }
-  50% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.08);
-  }
+.preloader-crop {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid rgba(240, 235, 225, 0.34);
+  pointer-events: none;
+  transition: transform 0.55s cubic-bezier(0.76, 0, 0.24, 1), opacity 0.4s ease;
 }
+
+.preloader-crop--tl { top: 28px; left: 28px; border-top-width: 1px; border-left-width: 1px; }
+.preloader-crop--tr { top: 28px; right: 28px; border-top-width: 1px; border-right-width: 1px; }
+.preloader-crop--bl { bottom: 28px; left: 28px; border-bottom-width: 1px; border-left-width: 1px; }
+.preloader-crop--br { bottom: 28px; right: 28px; border-bottom-width: 1px; border-right-width: 1px; }
+
+.preloader.is-done .preloader-crop--tl { transform: translate(-18px, -18px); opacity: 0; }
+.preloader.is-done .preloader-crop--tr { transform: translate(18px, -18px); opacity: 0; }
+.preloader.is-done .preloader-crop--bl { transform: translate(-18px, 18px); opacity: 0; }
+.preloader.is-done .preloader-crop--br { transform: translate(18px, 18px); opacity: 0; }
 
 .preloader-center {
   position: relative;
@@ -738,96 +727,63 @@ html[data-quality='low'] .liquid-glass-card::after {
   width: min(380px, 88vw);
 }
 
-.preloader-lantern-stage {
-  position: relative;
-  width: 120px;
-  height: 132px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  margin-bottom: 1rem;
+.preloader-plotter-stage {
+  margin-bottom: 1.25rem;
 }
 
-.preloader-lantern-stage::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 72px;
-  width: 240px;
-  height: 240px;
-  border-radius: 999px;
-  background: radial-gradient(
-    circle,
-    rgba(245, 158, 11, 0.24) 0%,
-    rgba(245, 158, 11, 0.08) 40%,
-    rgba(245, 158, 11, 0) 72%
-  );
-  pointer-events: none;
-  will-change: transform, opacity;
-  animation: lanternHaloBreathe 3.4s ease-in-out infinite;
+.preloader-plotter-svg {
+  display: block;
 }
 
-.preloader-lantern-svg {
-  transform-origin: 50% 4px;
-  will-change: transform;
-  animation: lanternSway 4.4s ease-in-out infinite;
+.plotter-stroke {
+  stroke-dasharray: 280;
+  stroke-dashoffset: 280;
+  animation: plotterDraw 1.05s cubic-bezier(0.625, 0.05, 0, 1) forwards;
 }
 
-.lantern-flame-group {
-  transform-origin: 42px 73px;
-  will-change: transform, opacity;
-  animation: lanternFlamePulse 2.6s ease-in-out infinite;
+.plotter-stroke--arch {
+  animation-delay: 0.12s;
 }
 
-.preloader-embers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.plotter-stroke--tick {
+  animation-delay: 0.34s;
 }
 
-.ember {
-  position: absolute;
-  width: 2.5px;
-  height: 2.5px;
-  border-radius: 999px;
-  background: #fcd34d;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: emberDriftUp 3.2s ease-out infinite;
+.plotter-stroke--ring {
+  stroke-dasharray: 90;
+  stroke-dashoffset: 90;
+  animation: plotterDraw 0.8s cubic-bezier(0.625, 0.05, 0, 1) 0.45s forwards;
 }
 
-.ember-1 { left: 48px; top: 58px; --ex: -14px; animation-delay: 0.0s; animation-duration: 3.1s; }
-.ember-2 { left: 66px; top: 62px; --ex: 16px; animation-delay: 0.55s; animation-duration: 3.6s; }
-.ember-3 { left: 56px; top: 54px; --ex: 6px; width: 3px; height: 3px; animation-delay: 1.1s; animation-duration: 2.9s; }
-.ember-4 { left: 72px; top: 66px; --ex: -8px; animation-delay: 1.65s; animation-duration: 3.4s; }
-.ember-5 { left: 52px; top: 68px; --ex: -18px; animation-delay: 2.1s; animation-duration: 3.8s; }
-.ember-6 { left: 62px; top: 56px; --ex: 14px; animation-delay: 2.55s; animation-duration: 3.0s; }
-.ember-7 { left: 44px; top: 62px; --ex: 10px; width: 2px; height: 2px; animation-delay: 1.4s; animation-duration: 3.5s; }
+.plotter-core-dot {
+  transform-origin: 82px 60px;
+  animation: plotterPulse 2.4s ease-in-out infinite;
+}
 
 .preloader-title {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2rem, 4.4vw, 2.85rem);
+  font-size: clamp(1.85rem, 4vw, 2.55rem);
   line-height: 1;
-  letter-spacing: 0.06em;
-  color: #f6f0e6;
+  letter-spacing: 0.08em;
+  color: #f0ebe1;
 }
 
 .preloader-log {
-  margin-top: 0.65rem;
-  font-size: 0.7rem;
-  letter-spacing: 0.09em;
-  color: rgba(244, 239, 232, 0.72);
+  margin-top: 0.7rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(240, 235, 225, 0.68);
 }
 
 .preloader-track {
-  margin-top: 1.15rem;
+  margin-top: 1.25rem;
   width: min(260px, 76vw);
-  height: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  height: 1px;
+  background: rgba(240, 235, 225, 0.18);
   overflow: hidden;
-  transition: opacity 0.35s ease;
+  transition: opacity 0.3s ease;
 }
 
 .preloader-track.is-hidden {
@@ -838,8 +794,7 @@ html[data-quality='low'] .liquid-glass-card::after {
 .preloader-bar {
   height: 100%;
   width: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #b87c32, #f5c06b);
+  background: #e55a42;
   transform-origin: left center;
   transform: scaleX(0);
   will-change: transform;
@@ -847,9 +802,11 @@ html[data-quality='low'] .liquid-glass-card::after {
 }
 
 .preloader-pct {
-  margin-top: 0.55rem;
+  margin-top: 0.6rem;
   font-size: 0.64rem;
-  color: rgba(244, 239, 232, 0.5);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+  color: rgba(240, 235, 225, 0.56);
   transition: opacity 0.3s ease;
 }
 
@@ -862,8 +819,8 @@ html[data-quality='low'] .liquid-glass-card::after {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.68rem;
-  margin-top: -0.65rem;
+  gap: 0.75rem;
+  margin-top: -0.75rem;
 }
 
 .preloader-enter-actions[hidden] {
@@ -871,39 +828,56 @@ html[data-quality='low'] .liquid-glass-card::after {
 }
 
 .preloader-enter-btn {
-  padding: 0.74rem 1.85rem;
+  --fold: 12px;
+  position: relative;
+  min-height: 44px;
+  padding: 0 2rem 0 1.45rem;
+  border: 0;
+  background: #f0ebe1;
+  color: #141210;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 500;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #f6f0e6;
-  background-color: rgba(245, 158, 11, 0.22);
-  border-color: rgba(252, 211, 77, 0.55);
   cursor: pointer;
-  transition: transform 0.22s var(--ease-expo), background-color 0.2s ease;
+  clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+.preloader-enter-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--fold);
+  height: var(--fold);
+  background: linear-gradient(225deg, #141210 49%, #e55a42 51%);
 }
 
 .preloader-enter-btn:hover {
-  background-color: rgba(245, 158, 11, 0.34);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
+}
+
+.preloader-enter-btn:active {
+  transform: scale(0.96);
 }
 
 .preloader-enter-muted {
   background: transparent;
   border: 0;
-  color: rgba(244, 239, 232, 0.58);
+  color: rgba(240, 235, 225, 0.62);
   font-family: var(--font-mono);
   font-size: 0.65rem;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   cursor: pointer;
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
 }
 
 .preloader-enter-muted:hover {
-  color: rgba(244, 239, 232, 0.9);
+  color: #f0ebe1;
 }
 
 .preloader-fast-2d {
@@ -914,25 +888,28 @@ html[data-quality='low'] .liquid-glass-card::after {
   z-index: 3;
   background: transparent;
   border: 0;
-  color: rgba(244, 239, 232, 0.68);
+  border-bottom: 1px solid rgba(240, 235, 225, 0.28);
+  padding: 0 0 3px;
+  color: rgba(240, 235, 225, 0.72);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
+  font-size: 0.66rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.2s ease;
+  transition: color 0.2s ease, border-color 0.2s ease;
 }
 
 .preloader-fast-2d:hover {
-  color: #f6f0e6;
+  color: #e55a42;
+  border-color: #e55a42;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .preloader-lantern-svg,
-  .lantern-flame-group,
-  .ember {
+  .plotter-stroke,
+  .plotter-core-dot {
     animation: none !important;
+    stroke-dashoffset: 0 !important;
   }
 }
 

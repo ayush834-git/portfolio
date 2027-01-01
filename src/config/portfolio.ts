@@ -124,11 +124,11 @@ export const PORTFOLIO: PortfolioConfig = {
     ],
   },
   hero: {
-    eyebrow: '01 / APPROACH · CS STUDENT & PRODUCT BUILDER',
-    headlinePrefix: 'Systems built with',
-    headlineItalic: 'quiet craft.',
+    eyebrow: 'HYDERABAD · CS & AI PRODUCTS',
+    headlinePrefix: 'Drawings',
+    headlineItalic: 'that compile.',
     subline:
-      'Second-year CS student shipping AI-assisted web products end-to-end — owning product scope, algorithm specs, prompt contracts, visual QA, and live deployment.',
+      'Live AI web apps, plotter studies, and a moonlit 3D cabin. Built by Ayush Singh in Hyderabad.',
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',

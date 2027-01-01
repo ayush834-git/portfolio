@@ -4,10 +4,11 @@ import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { PORTFOLIO, type ProjectItem } from '../config/portfolio.ts';
 import {
   BRAILLE_COLOPHON_MARK,
-  PlotterAsciiField,
   renderBayerProofCanvas,
   type AsciiTheme,
 } from './fastViewAscii.ts';
+import { buildPlotterLoaderMarkup, playPlotterLoader } from './fastViewLoader.ts';
+import { MONOLITH_LABELS, MonolithHero, type MonolithForm } from './fastViewMonolith.ts';
 import {
   FastViewMotion,
   applyThemeSnap,
@@ -32,6 +33,15 @@ function regCornersMarkup(): string {
   return `<span class="fv-reg fv-reg--tl" aria-hidden="true"></span><span class="fv-reg fv-reg--tr" aria-hidden="true"></span><span class="fv-reg fv-reg--bl" aria-hidden="true"></span><span class="fv-reg fv-reg--br" aria-hidden="true"></span>`;
 }
 
+function bracketCornersMarkup(): string {
+  return `<span class="fv-bcorner fv-bcorner--tl" aria-hidden="true"></span><span class="fv-bcorner fv-bcorner--tr" aria-hidden="true"></span><span class="fv-bcorner fv-bcorner--bl" aria-hidden="true"></span><span class="fv-bcorner fv-bcorner--br" aria-hidden="true"></span>`;
+}
+
+/** Organic hand-carved vermilion Hanko seal SVG (static irregular perimeter, zero fake kanji). */
+function hankoSealSvg(): string {
+  return `<span class="fv-hanko-seal" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none"><path d="M12,7 C24,5.5 41,6.2 52,8.5 C57.2,10 58,23 57.5,35 C57,46 56,55.2 51,56.5 C39,58.2 22,57.8 11,55.8 C6.5,54.8 5.8,43 6.2,31 C6.6,19 7.2,8.4 12,7 Z" fill="var(--fv-accent)"/><path d="M31,5 L32,8 M57,28 L54,29 M14,57 L15,54" stroke="var(--fv-bg)" stroke-width="1.6" opacity="0.72"/><text x="32" y="40" text-anchor="middle" fill="var(--fv-accent-ink)" font-family="Clash Display, sans-serif" font-size="22" font-weight="600" letter-spacing="0.02em">AS</text></svg></span>`;
+}
+
 function getHyderabadTime(): string {
   try {
     return new Intl.DateTimeFormat('en-IN', {
@@ -52,7 +62,8 @@ export interface FastViewCallbacks {
 
 const TICKER_ITEMS = [
   'THREE.JS & WEBGL2',
-  'GLSL SHADERS',
+  'GLSL RAYMARCH',
+  'BAYER 8×8 DITHER',
   'BLENDER CYCLES GI',
   'TYPESCRIPT',
   'NEXT.JS',
@@ -60,7 +71,6 @@ const TICKER_ITEMS = [
   'GROQ / LLAMA',
   'TWILIO WEBHOOKS',
   'ZOD CONTRACTS',
-  'CANVAS 2D ASCII',
   'VISUAL QA',
 ];
 
@@ -89,8 +99,10 @@ interface ShojiItem {
 }
 
 /**
- * Kyoto Washi & Cinnabar Plotter Folio — Standalone Flagship Fast 2D Edition.
- * 0 KB Three.js / GLB / GSAP / Lenis. 120 FPS pure DOM + Canvas 2D ASCII wave field.
+ * Kyoto Washi & Cinnabar Edition v2 — Standalone Flagship Fast 2D Portfolio.
+ * - Custom Plotter Calibration Awwwards Loader (0 lamp, sessionStorage repeat-skip)
+ * - Standalone 100dvh interactive WebGL2 Bayer-Dithered Raymarched SDF Monolith hero (0 KB Three.js)
+ * - Cohesive "Fold, Punch, Rule, Seal" custom button geometry family
  */
 export class FastView {
   private readonly root: HTMLElement | null;
@@ -98,13 +110,14 @@ export class FastView {
   private workMode: 'plates' | 'index' = 'plates';
   private theme: AsciiTheme = 'dark';
   private menuOpen = false;
-  private activeStripIdx = 0;
   private activeShojiIdx = 1;
   private shojiReturnFocus: HTMLElement | null = null;
   private clockTimer: number | null = null;
   private motion: FastViewMotion | null = null;
   private overlays: FastViewOverlays | null = null;
-  private asciiField: PlotterAsciiField | null = null;
+  private monolith: MonolithHero | null = null;
+  private stopLoader: (() => void) | null = null;
+  private tetherRaf = 0;
   private readonly shojiItems: ShojiItem[] = [
     {
       id: 'fv-about',
@@ -178,7 +191,7 @@ export class FastView {
       } catch {
         /* storage unavailable */
       }
-      this.asciiField?.setTheme(next);
+      this.monolith?.setTheme(next);
       this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
         const isLight = next === 'light';
         btn.setAttribute('aria-pressed', String(isLight));
@@ -186,7 +199,6 @@ export class FastView {
         const label = btn.querySelector('.fv-theme-label');
         if (label) label.textContent = isLight ? 'Dark' : 'Light';
       });
-      // Re-tint any currently visible Bayer proof canvases to match new paper polarity
       this.root?.querySelectorAll<HTMLElement>('.fv-proof-active').forEach((wrap) => {
         const img = wrap.querySelector<HTMLImageElement>('img');
         const cv = wrap.querySelector<HTMLCanvasElement>('.fv-proof-canvas');
@@ -209,21 +221,34 @@ export class FastView {
     window.addEventListener('keydown', this.onKeyDownBound);
     this.motion?.attach();
     this.motion?.syncModePill(this.workMode);
-    this.asciiField?.start();
+    this.monolith?.start();
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
       if (clock) clock.textContent = `HYD · ${getHyderabadTime()} IST`;
     }, 30_000);
     window.scrollTo({ top: 0, behavior: 'auto' });
+
+    const hero = this.root.querySelector<HTMLElement>('#fv-hero-stage');
+    hero?.classList.remove('is-revealed');
+    this.stopLoader?.();
+    this.stopLoader = playPlotterLoader(this.root, () => {
+      hero?.classList.add('is-revealed');
+    });
   }
 
   public hide(): void {
     if (!this.root) return;
+    this.stopLoader?.();
+    this.stopLoader = null;
+    if (this.tetherRaf) {
+      cancelAnimationFrame(this.tetherRaf);
+      this.tetherRaf = 0;
+    }
     this.overlays?.close();
     this.setShojiMenu(false);
     window.removeEventListener('keydown', this.onKeyDownBound);
     this.motion?.detach();
-    this.asciiField?.destroy();
+    this.monolith?.destroy();
     if (this.clockTimer !== null) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
@@ -235,7 +260,7 @@ export class FastView {
 
   private render(): void {
     if (!this.root) return;
-    const { owner, about, projects, capabilities, process, contact } = PORTFOLIO;
+    const { owner, hero, about, projects, capabilities, process, contact } = PORTFOLIO;
     const bonusEntries = BLOG_ENTRIES.filter((b) => b.tag === 'AniSpin' || b.tag === 'Forma');
     const marqueeHalf = TICKER_ITEMS.map((item) => `<span class="fv-marquee-item">${esc(item)}</span>`).join('');
 
@@ -257,6 +282,7 @@ export class FastView {
     this.root.innerHTML = `
       <div class="fast-view" data-lenis-prevent>
         <div class="fv-grain" aria-hidden="true"></div>
+        ${buildPlotterLoaderMarkup()}
         <a class="fv-skip-link" href="#fv-work">Skip to selected work</a>
         <div class="fv-progress-track" aria-hidden="true">
           <div class="fv-progress-bar" id="fv-progress-bar"></div>
@@ -266,14 +292,13 @@ export class FastView {
           <div class="fv-shell fv-header-inner">
             <div class="fv-brand-group">
               <a class="fv-wordmark" href="#fv-top">
-                <span class="fv-beacon" aria-hidden="true"></span>
+                ${hankoSealSvg()}
                 <span>${esc(owner.name)}</span>
               </a>
               <span class="fv-clock" id="fv-clock">HYD · ${esc(getHyderabadTime())} IST</span>
             </div>
 
             <div class="fv-header-right">
-              ${owner.resumeUrl ? `<a class="fv-nav-ext fv-slot-link" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">${slotLinkMarkup('Resume ↗', esc)}</a>` : ''}
               <button
                 type="button"
                 class="fv-theme-toggle"
@@ -284,19 +309,25 @@ export class FastView {
                 <span class="fv-theme-dot" aria-hidden="true"></span>
                 <span class="fv-theme-label">${this.theme === 'light' ? 'Dark' : 'Light'}</span>
               </button>
+
               <button
                 type="button"
-                class="fv-menu-toggle"
+                class="fv-bracket-btn"
                 id="fv-menu-toggle"
                 aria-expanded="false"
                 aria-controls="fv-shoji-menu"
               >
+                ${bracketCornersMarkup()}
                 ${slotLinkMarkup('Menu [06]', esc)}
               </button>
-              <button type="button" class="fv-pill-3d fv-magnetic" data-fv-enter3d data-fv-cursor="3D WORLD ↗">
-                <span class="fv-pill-3d-label">Enter 3D</span>
-                <span class="fv-hbtn-arrow" aria-hidden="true">↗</span>
-              </button>
+
+              <span class="fv-shape-wrap">
+                <button type="button" class="fv-ticket fv-magnetic" data-fv-enter3d data-fv-cursor="3D CABIN ↗">
+                  <span>3D<span class="fv-ticket-sub"> Cabin</span></span>
+                  <span class="fv-ticket-sep" aria-hidden="true"></span>
+                  <span aria-hidden="true">↗</span>
+                </button>
+              </span>
             </div>
           </div>
         </header>
@@ -315,14 +346,15 @@ export class FastView {
             <div class="fv-shoji-top">
               <div class="fv-brand-group">
                 <a class="fv-wordmark" href="#fv-top" data-fv-shoji-link>
-                  <span class="fv-beacon" aria-hidden="true"></span>
+                  ${hankoSealSvg()}
                   <span>${esc(owner.name)}</span>
                 </a>
                 <span class="fv-eyebrow fv-eyebrow--muted">MONOGRAPH INDEX · 2026</span>
               </div>
               <div class="fv-header-right">
                 <span class="fv-shoji-kbd" aria-hidden="true">[ESC]</span>
-                <button type="button" class="fv-shoji-close" id="fv-shoji-close" aria-label="Close navigation menu">
+                <button type="button" class="fv-bracket-btn" id="fv-shoji-close" aria-label="Close navigation menu">
+                  ${bracketCornersMarkup()}
                   Close ×
                 </button>
               </div>
@@ -338,7 +370,6 @@ export class FastView {
                       class="fv-shoji-item ${i === this.activeShojiIdx ? 'is-active' : ''}"
                       data-fv-shoji-link
                       data-fv-shoji-idx="${i}"
-                      style="--si:${i};"
                     >
                       <span class="fv-shoji-item-left">
                         <span class="fv-shoji-num">${esc(item.num)}</span>
@@ -392,81 +423,58 @@ export class FastView {
 
         <div class="fv-stage-wrap" id="fv-stage-wrap">
           <main id="fv-top">
-            <!-- ── 00 / Editorial Folio Hero + Still Pond Plotter ASCII + 4-Plate Strip ── -->
-            <section class="fv-hero-folio" id="fv-hero-stage" aria-label="Introduction">
-              <canvas class="fv-ascii-canvas" id="fv-ascii-canvas" aria-hidden="true"></canvas>
+            <!-- ── 00 / Pure 100dvh Hero — Bayer-Dithered Raymarched SDF Monolith ── -->
+            <section class="fv-hero-stage" id="fv-hero-stage" aria-label="Introduction">
+              <canvas
+                class="fv-monolith-canvas"
+                id="fv-monolith-canvas"
+                role="img"
+                aria-label="Interactive Bayer-dithered 3D sculpture morphing between an Enso arch, fluted torus, and gabled cabin. Click to morph."
+              ></canvas>
 
-              <div class="fv-shell fv-hero-folio-inner">
-                <div class="fv-folio-bar">
-                  <div class="fv-folio-bar-left">
-                    <button
-                      type="button"
-                      class="fv-ascii-toggle"
-                      data-fv-ascii-toggle
-                      title="Switch plotter ASCII glyph mode"
-                      aria-label="Switch background ASCII glyph mode between dots and contour strokes"
-                    >
-                      <span class="fv-ascii-kome" aria-hidden="true">※</span>
-                      <span data-fv-ascii-label>DOTS</span>
-                    </button>
-                    <span class="fv-eyebrow fv-eyebrow--muted">FOLIO 001 · TIMBER &amp; CODE · 2026</span>
-                  </div>
-                  <span class="fv-eyebrow fv-eyebrow--muted fv-folio-coords">${esc(owner.coordinates)} · HYDERABAD, IN</span>
-                </div>
+              <div class="fv-shell fv-hero-overlay">
+                <div class="fv-hero-center">
+                  <span class="fv-hero-eyebrow">${esc(hero.eyebrow)}</span>
+                  <h1 class="fv-display-title">
+                    <span class="fv-clip-line"><span style="--fv-d:0ms;">${esc(hero.headlinePrefix)}</span></span>
+                    <span class="fv-clip-line"><span style="--fv-d:90ms;" class="fv-accent-word">${esc(hero.headlineItalic)}</span></span>
+                  </h1>
+                  <p class="fv-hero-lead">${esc(hero.subline)}</p>
 
-                <div class="fv-hero-grid">
-                  <div class="fv-hero-title-col">
-                    <h1 class="fv-display-title">
-                      <span class="fv-clip-line"><span style="--fv-d:0ms;">Systems built with</span></span>
-                      <span class="fv-clip-line"><span style="--fv-d:85ms;" class="fv-accent-word">quiet craft.</span></span>
-                    </h1>
-                  </div>
-                  <div class="fv-hero-aside-col">
-                    <div class="fv-hero-aside-top">
-                      <div class="fv-hanko" aria-hidden="true"><span>A</span><span>S</span></div>
-                      <div class="fv-vert-index" aria-hidden="true">INDEX 01 / 06<br/>AI · WEBGL · SYS</div>
-                    </div>
-                    <p class="fv-hero-thesis">
-                      Second-year CS student shipping AI-assisted products end-to-end — <strong>3rd @ Invenza’26</strong>, 4 live deployments.
-                    </p>
-                    <div class="fv-hero-cta-row">
-                      <a class="fv-hbtn fv-hbtn--ink fv-magnetic" href="#fv-work">${hankoBtnMarkup('Explore Work ↓', esc)}</a>
-                      ${owner.resumeUrl ? `<a class="fv-hbtn fv-hbtn--hair" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('Resume ↗', esc)}</a>` : ''}
-                    </div>
+                  <div class="fv-hero-cta-row">
+                    <span class="fv-shape-wrap">
+                      <a class="fv-dogear fv-magnetic" href="#fv-work">Selected Work ↓</a>
+                    </span>
+                    ${
+                      owner.resumeUrl
+                        ? `<span class="fv-shape-wrap"><a class="fv-hangtag" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Resume PDF ↗</a></span>`
+                        : ''
+                    }
                   </div>
                 </div>
 
-                <div class="fv-strip-block">
-                  <div class="fv-strip-head">
-                    <span class="fv-eyebrow">SELECTED PLATES · 01 — 04 &nbsp;·&nbsp; <span class="fv-strip-hint">HOVER TO EXPAND · CLICK FOR CASE</span></span>
-                    <span class="fv-eyebrow fv-eyebrow--muted" id="fv-strip-status">01 ACTIVE</span>
+                <div class="fv-hero-foot">
+                  <div class="fv-hero-foot-left">
+                    <span class="fv-hero-index-tag">01 / 06</span>
+                    <a class="fv-tether" id="fv-hero-tether" href="#fv-about">
+                      <span>Scroll</span>
+                      <svg class="fv-tether-svg" width="52" height="20" viewBox="0 0 52 20" aria-hidden="true">
+                        <path class="fv-tether-line" id="fv-tether-line" d="M 0,10 Q 24,10 46,10" />
+                        <circle class="fv-tether-dot" cx="47" cy="10" r="2.6" />
+                      </svg>
+                    </a>
                   </div>
-                  <div class="fv-contact-strip" id="fv-contact-strip">
-                    ${projects
-                      .map(
-                        (p, idx) => `
-                        <button
-                          type="button"
-                          class="fv-strip-plate fv-reg-frame ${idx === this.activeStripIdx ? 'is-active' : ''}"
-                          data-fv-strip-idx="${idx}"
-                          data-fv-project="${idx}"
-                          data-fv-cursor="INSPECT ↗"
-                          aria-label="Inspect ${esc(p.title)} case study"
-                        >
-                          ${regCornersMarkup()}
-                          <div class="fv-strip-media">
-                            <img src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" decoding="async" />
-                          </div>
-                          <div class="fv-strip-foot">
-                            <span class="fv-strip-title-row">
-                              <span class="fv-strip-num">${esc(p.index)}</span>
-                              <span class="fv-strip-name">${esc(p.title)}</span>
-                            </span>
-                            <span class="fv-strip-meta">${esc(p.category)} · ${esc(p.year)} ↗</span>
-                          </div>
-                        </button>`
-                      )
-                      .join('')}
+
+                  <div class="fv-form-switcher" role="group" aria-label="Morph hero sculpture">
+                    ${MONOLITH_LABELS.map(
+                      (lbl, i) => `
+                      <button
+                        type="button"
+                        class="fv-form-chip ${i === 0 ? 'is-active' : ''}"
+                        data-fv-form="${i}"
+                        aria-pressed="${i === 0 ? 'true' : 'false'}"
+                      >${esc(lbl)}</button>`
+                    ).join('')}
                   </div>
                 </div>
               </div>
@@ -552,7 +560,7 @@ export class FastView {
               </div>
             </section>
 
-            <!-- ── 03 / Lab & Experiments (Details.so border-beam spotlight + Bayer Proof) ── -->
+            <!-- ── 03 / Lab & Experiments ── -->
             <section class="fv-section" id="fv-lab">
               <div class="fv-shell">
                 <div class="fv-section-head">
@@ -621,8 +629,8 @@ export class FastView {
                           <h3 class="fv-lab-title">${esc(b.title)}</h3>
                           <p class="fv-lab-text">${esc(b.body)}</p>
                           <div class="fv-lab-actions">
-                            ${b.liveUrl ? `<a class="fv-hbtn fv-hbtn--ink fv-hbtn--sm" href="${esc(b.liveUrl)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('Open Live ↗', esc)}</a>` : ''}
-                            ${b.repoUrl ? `<a class="fv-hbtn fv-hbtn--hair fv-hbtn--sm" href="${esc(b.repoUrl)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('GitHub ↗', esc)}</a>` : ''}
+                            ${b.liveUrl ? `<span class="fv-shape-wrap"><a class="fv-dogear fv-dogear--sm" href="${esc(b.liveUrl)}" target="_blank" rel="noreferrer">Open Live ↗</a></span>` : ''}
+                            ${b.repoUrl ? `<span class="fv-shape-wrap"><a class="fv-hangtag fv-hangtag--sm" href="${esc(b.repoUrl)}" target="_blank" rel="noreferrer">GitHub ↗</a></span>` : ''}
                           </div>
                         </div>
                       </article>`;
@@ -750,33 +758,36 @@ export class FastView {
                 </div>
                 <div>
                   <div class="fv-footer-head">Interactive Edition</div>
-                  <p class="fv-section-sub" style="margin-bottom:0.95rem;">Step inside the moonlit cedar log cabin in real-time WebGL2 with spatial ambience.</p>
-                  <button type="button" class="fv-hbtn fv-hbtn--ink fv-magnetic" data-fv-enter3d data-fv-cursor="3D WORLD ↗">
-                    ${hankoBtnMarkup('Launch 3D Cabin ↗', esc)}
-                  </button>
+                  <p class="fv-section-sub" style="margin-bottom:1rem;">Step inside the moonlit cedar log cabin in real-time WebGL2 with spatial ambience.</p>
+                  <span class="fv-shape-wrap">
+                    <button type="button" class="fv-ticket fv-magnetic" data-fv-enter3d data-fv-cursor="3D WORLD ↗">
+                      <span>Launch 3D Cabin</span>
+                      <span class="fv-ticket-sep" aria-hidden="true"></span>
+                      <span aria-hidden="true">↗</span>
+                    </button>
+                  </span>
                 </div>
               </div>
 
-              <!-- Printer's Colophon: Braille Seal + 12-Cell ASCII Gauge + Coordinate Whisper -->
+              <!-- Printer's Colophon -->
               <div class="fv-colophon">
                 <div class="fv-colophon-left">
                   <pre class="fv-braille-seal" aria-hidden="true">${esc(BRAILLE_COLOPHON_MARK)}</pre>
                   <div>
                     <div class="fv-colophon-title">Kyoto Washi Folio · © ${new Date().getFullYear()} ${esc(owner.name)}</div>
-                    <div class="fv-colophon-sub">Canvas 2D Plotter · Zero WebGL · 8×8 Bayer Proof</div>
+                    <div class="fv-colophon-sub">WebGL2 Bayer SDF · Zero Three.js · Fold / Punch / Seal</div>
                   </div>
                 </div>
 
                 <div class="fv-colophon-mid">
-                  <button type="button" class="fv-ascii-toggle" data-fv-ascii-toggle aria-label="Toggle plotter ASCII glyph mode">
-                    <span class="fv-ascii-kome" aria-hidden="true">※</span>
-                    <span data-fv-ascii-label>DOTS</span>
-                  </button>
                   <span class="fv-ascii-gauge" id="fv-ascii-gauge" aria-hidden="true">◆···········</span>
-                  <span class="fv-colophon-coords" id="fv-colophon-coords" aria-hidden="true">X 000 · Y 000</span>
+                  <span class="fv-colophon-coords" aria-hidden="true">17.38°N · 78.48°E</span>
                 </div>
 
-                <button type="button" class="fv-top-btn" id="fv-back-top">Back to top ↑</button>
+                <button type="button" class="fv-bracket-btn" id="fv-back-top">
+                  ${bracketCornersMarkup()}
+                  Top ↑
+                </button>
               </div>
             </div>
           </footer>
@@ -795,18 +806,11 @@ export class FastView {
     `;
 
     this.motion = new FastViewMotion(this.root);
-    const asciiCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-ascii-canvas');
+    const monolithCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-monolith-canvas');
     const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
-    if (asciiCanvas && heroHost) {
-      this.asciiField = new PlotterAsciiField(asciiCanvas, heroHost, {
-        theme: this.theme,
-        mode: 'dots',
-        onCellMove: (col, row) => {
-          const readout = this.root?.querySelector('#fv-colophon-coords');
-          if (readout) {
-            readout.textContent = `X ${String(col).padStart(3, '0')} · Y ${String(row).padStart(3, '0')}`;
-          }
-        },
+    if (monolithCanvas && heroHost) {
+      this.monolith = new MonolithHero(monolithCanvas, heroHost, this.theme, (form) => {
+        this.syncFormChips(form);
       });
     }
 
@@ -823,6 +827,43 @@ export class FastView {
     this.bindStaticEvents();
     this.bindWorkEvents();
     this.bindProofToggles(this.root);
+    this.bindSilkTether();
+  }
+
+  private syncFormChips(form: MonolithForm): void {
+    this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-form]').forEach((b) => {
+      const active = Number(b.dataset.fvForm) === form;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  private bindSilkTether(): void {
+    const tether = this.root?.querySelector<HTMLElement>('#fv-hero-tether');
+    const pathEl = this.root?.querySelector<SVGPathElement>('#fv-tether-line');
+    if (!tether || !pathEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let cy = 10;
+    let targetY = 10;
+    let vy = 0;
+    const step = () => {
+      this.tetherRaf = 0;
+      vy += (targetY - cy) * 0.16;
+      vy *= 0.78;
+      cy += vy;
+      pathEl.setAttribute('d', `M 0,10 Q 24,${cy.toFixed(2)} 46,10`);
+      if (Math.abs(targetY - cy) > 0.05 || Math.abs(vy) > 0.05) {
+        this.tetherRaf = requestAnimationFrame(step);
+      }
+    };
+    tether.addEventListener('pointermove', (e) => {
+      const r = tether.getBoundingClientRect();
+      targetY = 10 + Math.max(-10, Math.min(10, (e.clientY - (r.top + r.height * 0.5)) * 0.7));
+      if (!this.tetherRaf) this.tetherRaf = requestAnimationFrame(step);
+    });
+    tether.addEventListener('pointerleave', () => {
+      targetY = 10;
+      if (!this.tetherRaf) this.tetherRaf = requestAnimationFrame(step);
+    });
   }
 
   private renderWork(projects: ProjectItem[]): string {
@@ -881,8 +922,8 @@ export class FastView {
                     .join('')}
                 </div>
                 <div class="fv-plate-actions">
-                  <button type="button" class="fv-hbtn fv-hbtn--ink fv-hbtn--sm" data-fv-project="${idx}">${hankoBtnMarkup('Read Case Study →', esc)}</button>
-                  ${p.links.live ? `<a class="fv-hbtn fv-hbtn--hair fv-hbtn--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('Open Live ↗', esc)}</a>` : ''}
+                  <span class="fv-shape-wrap"><button type="button" class="fv-dogear fv-dogear--sm" data-fv-project="${idx}">Case Study →</button></span>
+                  ${p.links.live ? `<span class="fv-shape-wrap"><a class="fv-hangtag fv-hangtag--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live ↗</a></span>` : ''}
                   ${p.links.source ? `<a class="fv-hbtn fv-hbtn--hair fv-hbtn--sm" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('GitHub ↗', esc)}</a>` : ''}
                 </div>
               </div>
@@ -990,18 +1031,18 @@ export class FastView {
       });
     });
 
-    // ASCII glyph mode toggle (※ DOTS <-> STROKES)
-    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-ascii-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextMode = this.asciiField?.toggleMode() ?? 'dots';
-        const txt = nextMode === 'dots' ? 'DOTS' : 'STROKES';
-        this.root?.querySelectorAll('[data-fv-ascii-label]').forEach((el) => {
-          el.textContent = txt;
-        });
+    // Hero Monolith click-to-morph + direct form chips
+    this.root.querySelector('#fv-monolith-canvas')?.addEventListener('click', () => {
+      this.monolith?.cycleForm();
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-form]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const idx = Number(chip.dataset.fvForm) as MonolithForm;
+        if (idx === 0 || idx === 1 || idx === 2) this.monolith?.setForm(idx);
       });
     });
 
-    // Shoji Curtain Menu triggers & hover preview swapping
+    // Shoji Curtain Menu triggers
     this.root.querySelector('#fv-menu-toggle')?.addEventListener('click', () => this.setShojiMenu(!this.menuOpen));
     this.root.querySelector('#fv-shoji-close')?.addEventListener('click', () => this.setShojiMenu(false));
     this.root.querySelector('#fv-shoji-backdrop')?.addEventListener('click', () => this.setShojiMenu(false));
@@ -1018,25 +1059,10 @@ export class FastView {
       });
     });
 
-    // Hero 4-Plate Expandable Contact Strip
-    const stripStatus = this.root.querySelector('#fv-strip-status');
-    const activateStrip = (idx: number) => {
-      this.activeStripIdx = idx;
-      this.root?.querySelectorAll<HTMLElement>('[data-fv-strip-idx]').forEach((el) => {
-        el.classList.toggle('is-active', Number(el.dataset.fvStripIdx) === idx);
-      });
-      if (stripStatus) stripStatus.textContent = `0${idx + 1} ACTIVE`;
-    };
-    this.root.querySelectorAll<HTMLElement>('[data-fv-strip-idx]').forEach((plate) => {
-      const idx = Number(plate.dataset.fvStripIdx);
-      plate.addEventListener('mouseenter', () => activateStrip(idx));
-      plate.addEventListener('focus', () => activateStrip(idx));
-      plate.addEventListener('click', () => this.overlays?.openProject(idx, plate));
-    });
-
     // Tactile Hanko COPIED Stamp
     const emailBtn = this.root.querySelector<HTMLElement>('#fv-copy-email');
     emailBtn?.addEventListener('click', () => {
+      this.motion?.clearCursorPill();
       this.cb.onCopyEmail(PORTFOLIO.owner.email);
       emailBtn.classList.remove('is-copied');
       void emailBtn.offsetWidth;
@@ -1158,9 +1184,7 @@ export class FastView {
     if (this.menuOpen && e.key === 'Tab') {
       const panel = this.root?.querySelector<HTMLElement>('#fv-shoji-menu');
       if (panel) {
-        const focusables = Array.from(
-          panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
-        );
+        const focusables = Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
         if (focusables.length > 0) {
           const first = focusables[0]!;
           const last = focusables[focusables.length - 1]!;

@@ -73,57 +73,21 @@
     <div class="blend-veil" id="blend-veil" aria-hidden="true"></div>
     <div class="cut-veil" id="cut-veil" aria-hidden="true"></div>
 
-    <!-- Swinging Brass Lantern Preloader (pure midnight backdrop; zero JS rAF) -->
+    <!-- Architectural Plotter Elevation Preloader (zero lamp; GPU-composited transform/opacity/stroke) -->
     <div id="preloader" class="preloader" role="status" aria-live="polite" aria-label="Loading portfolio scene" hidden>
+      <div class="preloader-crop preloader-crop--tl" aria-hidden="true"></div>
+      <div class="preloader-crop preloader-crop--tr" aria-hidden="true"></div>
+      <div class="preloader-crop preloader-crop--bl" aria-hidden="true"></div>
+      <div class="preloader-crop preloader-crop--br" aria-hidden="true"></div>
+
       <div class="preloader-center">
-        <div class="preloader-lantern-stage" aria-hidden="true">
-          <div class="preloader-embers">
-            <span class="ember ember-1"></span>
-            <span class="ember ember-2"></span>
-            <span class="ember ember-3"></span>
-            <span class="ember ember-4"></span>
-            <span class="ember ember-5"></span>
-            <span class="ember ember-6"></span>
-            <span class="ember ember-7"></span>
-          </div>
-          <svg class="preloader-lantern-svg" width="84" height="120" viewBox="0 0 84 120" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <radialGradient id="lanternGlowCore" cx="50%" cy="54%" r="52%">
-                <stop offset="0%" stop-color="#FEF3C7" stop-opacity="0.98" />
-                <stop offset="48%" stop-color="#F59E0B" stop-opacity="0.88" />
-                <stop offset="100%" stop-color="#92400E" stop-opacity="0.08" />
-              </radialGradient>
-              <linearGradient id="brassMetal" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#8C6830" />
-                <stop offset="42%" stop-color="#D6A85A" />
-                <stop offset="72%" stop-color="#F2D492" />
-                <stop offset="100%" stop-color="#7A5A26" />
-              </linearGradient>
-            </defs>
-            <!-- Top hook & chain -->
-            <path d="M42 2 C37 2 35 6 38 10 C40 12 42 13 42 16" stroke="url(#brassMetal)" stroke-width="2.4" stroke-linecap="round" />
-            <ellipse cx="42" cy="21" rx="3.2" ry="5" stroke="url(#brassMetal)" stroke-width="2" />
-            <ellipse cx="42" cy="29" rx="3.2" ry="5" stroke="url(#brassMetal)" stroke-width="2" />
-            <!-- Lantern bail handle -->
-            <path d="M22 50 C20 35 64 35 62 50" stroke="#8C6830" stroke-width="2.2" stroke-linecap="round" />
-            <!-- Hood / chimney cap -->
-            <rect x="34" y="34" width="16" height="6" rx="2" fill="url(#brassMetal)" />
-            <path d="M24 48 L31 40 H53 L60 48 Z" fill="url(#brassMetal)" />
-            <rect x="20" y="48" width="44" height="5" rx="2.5" fill="url(#brassMetal)" />
-            <!-- Glowing 2500K inner glass chamber -->
-            <rect x="25" y="53" width="34" height="40" rx="8" fill="#1C140D" fill-opacity="0.72" stroke="#8C6830" stroke-width="1.6" />
-            <g class="lantern-flame-group">
-              <ellipse cx="42" cy="73" rx="14" ry="18" fill="url(#lanternGlowCore)" />
-              <path d="M42 61 C47 68 47 77 42 82 C37 77 37 68 42 61 Z" fill="#FEF3C7" fill-opacity="0.92" />
-              <path d="M42 68 C44.5 72 44.5 77 42 80 C39.5 77 39.5 72 42 68 Z" fill="#FFFFFF" fill-opacity="0.88" />
-            </g>
-            <!-- Wire cage bars -->
-            <path d="M32 53 V93 M52 53 V93" stroke="#8C6830" stroke-width="1.5" stroke-opacity="0.85" />
-            <path d="M25 73 H59" stroke="#8C6830" stroke-width="1.3" stroke-opacity="0.65" />
-            <!-- Stepped brass base -->
-            <rect x="21" y="92" width="42" height="6" rx="2.5" fill="url(#brassMetal)" />
-            <path d="M25 98 H59 L63 107 C63 110 21 110 21 107 Z" fill="url(#brassMetal)" />
-            <rect x="20" y="107" width="44" height="3.5" rx="1.75" fill="#7A5A26" />
+        <div class="preloader-plotter-stage" aria-hidden="true">
+          <svg class="preloader-plotter-svg" width="164" height="108" viewBox="0 0 164 108" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path class="plotter-stroke plotter-stroke--datum" d="M12 90 H152" stroke="#F0EBE1" stroke-opacity="0.32" stroke-width="1" />
+            <path class="plotter-stroke plotter-stroke--arch" d="M38 90 V52 L82 18 L126 52 V90" stroke="#F0EBE1" stroke-width="1.3" />
+            <path class="plotter-stroke plotter-stroke--tick" d="M82 6 V18 M24 52 H38 M126 52 H140" stroke="#F0EBE1" stroke-opacity="0.45" stroke-width="1" />
+            <circle class="plotter-stroke plotter-stroke--ring" cx="82" cy="60" r="12" stroke="#E55A42" stroke-width="1.4" />
+            <circle class="plotter-core-dot" cx="82" cy="60" r="4" fill="#E55A42" />
           </svg>
         </div>
 
@@ -136,8 +100,8 @@
         <div class="preloader-pct mono-label"><span id="preloader-count">00</span>%</div>
 
         <div class="preloader-enter-actions" id="preloader-enter-actions" hidden>
-          <button type="button" class="preloader-enter-btn liquid-glass-pill" id="preloader-enter-btn">
-            Enter Cabin
+          <button type="button" class="preloader-enter-btn" id="preloader-enter-btn">
+            Enter Cabin ↗
           </button>
           <button type="button" class="preloader-enter-muted" id="preloader-enter-muted">
             Enter muted
@@ -146,7 +110,7 @@
       </div>
 
       <button type="button" class="preloader-fast-2d" id="preloader-fast-2d">
-        In a hurry? Fast 2D View →
+        Fast 2D Folio →
       </button>
     </div>
 
