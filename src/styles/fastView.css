@@ -1751,15 +1751,15 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 /* ── Facts Ledger & Velocity-Skewed Ticker ─────────────────────────── */
 
 .fv-facts-band {
-  border-bottom: 1px solid var(--fv-line);
   background: var(--fv-bg);
+  padding-bottom: clamp(0.45rem, 0.9vw, 0.85rem);
 }
 
 .fv-hero-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem 1.75rem;
-  padding-block: 1.35rem;
+  padding-block: 1.35rem 1.5rem;
 }
 
 /* ── Dispatch Stamp Strip (High-Visibility GitHub · LinkedIn · Email) ── */
@@ -1769,8 +1769,7 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   background: var(--fv-line);
-  border-top: 1px solid var(--fv-line);
-  border-inline: 1px solid var(--fv-line);
+  border: 1px solid var(--fv-line);
 }
 
 .fv-dispatch-card {
@@ -1944,10 +1943,16 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 }
 
 .fv-marquee {
+  border-top: 1px solid var(--fv-line);
   border-bottom: 1px solid var(--fv-line);
+  margin-block: clamp(1.1rem, 2vw, 1.85rem) 0;
   overflow: hidden;
   background: var(--fv-surface);
-  padding-block: 0.9rem;
+  padding-block: 0.92rem;
+}
+
+#fv-about {
+  padding-top: clamp(3.2rem, 5.8vw, 5.1rem);
 }
 
 .fv-marquee-rail {

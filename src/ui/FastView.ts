@@ -562,11 +562,11 @@ export class FastView {
                         >
                           <span class="fv-dispatch-top">
                             <span class="fv-dispatch-code">03 / DIRECT MAIL</span>
-                            <span class="fv-dispatch-stamp fv-dispatch-stamp--copy" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
+                            <span class="fv-dispatch-pulse" aria-hidden="true"></span>
                           </span>
                           <span class="fv-dispatch-mid">
                             <span class="fv-dispatch-name">Email</span>
-                            <span class="fv-dispatch-pulse" aria-hidden="true"></span>
+                            <span class="fv-dispatch-stamp fv-dispatch-stamp--copy" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
                           </span>
                           <span class="fv-dispatch-handle">${esc(owner.email)}</span>
                         </button>
