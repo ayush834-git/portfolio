@@ -110,11 +110,11 @@ export const PORTFOLIO: PortfolioConfig = {
     name: 'Ayush',
     wordmark: 'Ayush',
     monogram: 'AY',
-    role: 'AI-Assisted Product Builder & CS Student',
+    role: 'CSE Student · Software Engineering',
     school: 'B.Tech CSE (2nd Year) · Geethanjali College of Engineering and Technology',
     location: 'Hyderabad, Telangana, India',
     coordinates: '17.3850° N · 78.4867° E',
-    availability: 'Open for Internships & AI Evaluation Roles',
+    availability: 'Open for Software Engineering Internships',
     email: 'ayushchill01@gmail.com',
     resumeUrl: '/resume.pdf',
     socials: [
@@ -124,11 +124,11 @@ export const PORTFOLIO: PortfolioConfig = {
     ],
   },
   hero: {
-    eyebrow: 'HYDERABAD · CS & AI ENGINEERING',
-    headlinePrefix: 'Typed strict.',
-    headlineItalic: 'Shipped live.',
+    eyebrow: 'B.TECH CSE · HYDERABAD · OPEN FOR SDE INTERNSHIPS',
+    headlinePrefix: 'From DSA',
+    headlineItalic: 'to live URLs.',
     subline:
-      'Live AI web apps, CS builds, and a moonlit 3D cabin. Engineered by Ayush Singh in Hyderabad.',
+      'Computer Science student open for software engineering internships — building reliable APIs, relational schemas, live web products, and a real-time 3D cabin.',
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',
@@ -339,8 +339,8 @@ export const PORTFOLIO: PortfolioConfig = {
     },
     {
       index: '03',
-      title: 'Evaluation, Visual QA & Infra',
-      description: 'Auditing AI-generated outputs for visual, functional, and frame-rate defects; profiling real viewports, diagnosing root causes, and polishing until every interaction holds up.',
+      title: 'Testing, Visual QA & Performance',
+      description: 'Debugging root causes across APIs, builds, and browser runtimes; profiling frame budgets, verifying responsive viewports, and tightening every interaction before shipping.',
       tools: ['Visual QA', 'FPS Profiling', 'Chrome DevTools', 'Ollama / MCP', 'Build Logs'],
     },
   ],
@@ -363,9 +363,9 @@ export const PORTFOLIO: PortfolioConfig = {
   ],
   contact: {
     eyebrow: '02 / PORCH · CONTACT',
-    headlinePrefix: 'Pull up a chair,',
-    headlineItalic: 'let us build something lasting.',
-    note: 'Open for internships, AI evaluation roles, hackathons, and thoughtful product collaborations.',
+    headlinePrefix: 'Open for SDE',
+    headlineItalic: 'internships.',
+    note: 'Looking for software engineering internships at product teams — happy to walk through schemas, trade-offs, code decisions, and live deployments.',
   },
   sceneOptions: {
     cabinModelUrl: undefined,

@@ -404,7 +404,7 @@ export class FastView {
                   </div>
                   <div>
                     <span class="fv-fact-k">Availability</span>
-                    <span class="fv-fact-v">Internships &amp; AI Eval</span>
+                    <span class="fv-fact-v">Software Eng. Internships</span>
                   </div>
                 </div>
               </div>

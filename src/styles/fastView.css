@@ -2022,13 +2022,13 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   height: 100%;
   object-fit: cover;
   display: block;
-  filter: grayscale(0.24) contrast(0.98);
+  filter: contrast(1.03) saturate(1.04);
   transition: transform 0.72s var(--fv-ease-osmo), filter 0.36s ease;
 }
 
 .fv-plate-shell:hover .fv-plate-frame img,
 .fv-plate-shell:focus-within .fv-plate-frame img {
-  filter: grayscale(0) contrast(1);
+  filter: contrast(1.05) saturate(1.08);
   transform: scale(1.03);
 }
 
@@ -2616,13 +2616,13 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   object-fit: cover;
   object-position: center 20%;
   display: block;
-  filter: grayscale(0.28) contrast(0.98);
+  filter: contrast(1.02);
   transition: transform 0.7s var(--fv-ease-osmo), filter 0.36s ease;
 }
 
 .fv-archive-btn:hover .fv-archive-inner img,
 .fv-archive-btn:focus-visible .fv-archive-inner img {
-  filter: grayscale(0) contrast(1);
+  filter: contrast(1.04);
   transform: scale(1.03);
 }
 
