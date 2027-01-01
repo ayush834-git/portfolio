@@ -5,6 +5,7 @@ import { PORTFOLIO, type ProjectItem } from '../config/portfolio.ts';
 import {
   BRAILLE_COLOPHON_MARK,
   renderBayerProofCanvas,
+  renderCircularAsciiPortrait,
   type AsciiTheme,
 } from './fastViewAscii.ts';
 import { buildPlotterLoaderMarkup, playPlotterLoader } from './fastViewLoader.ts';
@@ -206,6 +207,7 @@ export class FastView {
         const cv = wrap.querySelector<HTMLCanvasElement>('.fv-proof-canvas');
         if (img && cv) renderBayerProofCanvas(img, cv, next);
       });
+      this.paintAsciiPortrait(next);
     });
   }
 
@@ -224,6 +226,7 @@ export class FastView {
     this.motion?.attach();
     this.motion?.syncModePill(this.workMode);
     this.monolith?.start();
+    this.paintAsciiPortrait(this.theme);
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
       if (clock) clock.textContent = `HYD · ${getHyderabadTime()} IST`;
@@ -595,6 +598,38 @@ export class FastView {
                   <div class="fv-col-4">
                     <span class="fv-eyebrow">※ 01 — Approach</span>
                     <p class="fv-section-sub">${esc(owner.school)}</p>
+
+                    <div class="fv-portrait-card" id="fv-portrait-card">
+                      <button
+                        type="button"
+                        class="fv-portrait-btn"
+                        id="fv-portrait-toggle"
+                        data-fv-cursor="REVEAL PHOTO"
+                        aria-pressed="false"
+                        aria-label="Toggle circular ASCII portrait and studio photograph of Ayush Singh"
+                      >
+                        <svg class="fv-portrait-ring" viewBox="0 0 260 260" fill="none" aria-hidden="true">
+                          <circle cx="130" cy="130" r="126" stroke="var(--fv-line-strong)" stroke-width="1" stroke-dasharray="2 5" />
+                          <circle cx="130" cy="130" r="118" stroke="var(--fv-line)" stroke-width="1" />
+                          <path d="M130 0 V10 M130 250 V260 M0 130 H10 M250 130 H260" stroke="var(--fv-ink-3)" stroke-width="1" />
+                          <circle cx="130" cy="5" r="3" fill="var(--fv-accent)" />
+                        </svg>
+                        <span class="fv-portrait-aperture">
+                          <img
+                            id="fv-portrait-img"
+                            src="/ayush-portrait.webp"
+                            alt="Ayush Singh"
+                            loading="eager"
+                            decoding="async"
+                          />
+                          <canvas id="fv-portrait-canvas" aria-hidden="true"></canvas>
+                        </span>
+                      </button>
+                      <div class="fv-portrait-meta">
+                        <span class="fv-portrait-cap">FIG 01 · AYUSH SINGH</span>
+                        <span class="fv-portrait-mode" id="fv-portrait-mode">ASCII · HOVER / CLICK</span>
+                      </div>
+                    </div>
                   </div>
                   <div class="fv-col-8">
                     <h2 class="fv-manifesto" id="fv-manifesto">${splitWordsMarkup(about.heading, esc)}</h2>
@@ -900,6 +935,7 @@ export class FastView {
     this.bindWorkEvents();
     this.bindArchiveEvents();
     this.bindProofToggles(this.root);
+    this.bindPortrait();
     this.bindSilkTether();
   }
 
@@ -1058,6 +1094,32 @@ export class FastView {
     if (cap) cap.textContent = `ACTIVE PREVIEW · ${item.num} / 06`;
     if (metaA) metaA.textContent = item.metaA;
     if (metaB) metaB.textContent = item.metaB;
+  }
+
+  private paintAsciiPortrait(theme: AsciiTheme = this.theme): void {
+    const img = this.root?.querySelector<HTMLImageElement>('#fv-portrait-img');
+    const cv = this.root?.querySelector<HTMLCanvasElement>('#fv-portrait-canvas');
+    if (!img || !cv) return;
+    if (img.complete && img.naturalWidth > 0) {
+      renderCircularAsciiPortrait(img, cv, theme);
+    } else {
+      img.addEventListener('load', () => renderCircularAsciiPortrait(img, cv, this.theme), { once: true });
+    }
+  }
+
+  private bindPortrait(): void {
+    const btn = this.root?.querySelector<HTMLButtonElement>('#fv-portrait-toggle');
+    const card = this.root?.querySelector<HTMLElement>('#fv-portrait-card');
+    const modeEl = this.root?.querySelector<HTMLElement>('#fv-portrait-mode');
+    this.paintAsciiPortrait();
+    if (!btn || !card) return;
+    btn.addEventListener('click', () => {
+      const showingPhoto = !card.classList.contains('is-photo');
+      card.classList.toggle('is-photo', showingPhoto);
+      btn.setAttribute('aria-pressed', String(showingPhoto));
+      btn.dataset.fvCursor = showingPhoto ? 'SHOW ASCII' : 'REVEAL PHOTO';
+      if (modeEl) modeEl.textContent = showingPhoto ? 'PHOTO · CLICK FOR ASCII' : 'ASCII · HOVER / CLICK';
+    });
   }
 
   private bindProofToggles(scope: HTMLElement): void {

@@ -532,3 +532,118 @@ export function renderBayerProofCanvas(
   }
   return true;
 }
+
+/**
+ * Renders a high-DPI circular ASCII halftone portrait tailored for Kyoto Washi (Light)
+ * and Sumi (Dark) themes. Pure Canvas 2D one-shot draw (0% idle CPU).
+ */
+export function renderCircularAsciiPortrait(
+  img: HTMLImageElement,
+  canvas: HTMLCanvasElement,
+  theme: AsciiTheme
+): boolean {
+  if (!img.complete || img.naturalWidth === 0) return false;
+  const size = Math.max(180, Math.round(canvas.getBoundingClientRect().width || 240));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(size * dpr);
+  canvas.height = Math.round(size * dpr);
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const isLight = theme === 'light';
+  const paper = isLight ? '#f4f0e6' : '#141210';
+  const ink = isLight ? '#1e1c1a' : '#f0ebe1';
+
+  ctx.clearRect(0, 0, size, size);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(size * 0.5, size * 0.5, size * 0.495, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = paper;
+  ctx.fillRect(0, 0, size, size);
+
+  // Fine square-proportioned grid so eyes, glasses, brows, and collar stay razor-sharp
+  const cols = size < 170 ? 50 : 62;
+  const cellW = size / cols;
+  const cellH = cellW * 1.1;
+  const rows = Math.ceil(size / cellH);
+
+  const sample = document.createElement('canvas');
+  sample.width = cols;
+  sample.height = rows;
+  const sCtx = sample.getContext('2d');
+  if (!sCtx) {
+    ctx.restore();
+    return false;
+  }
+
+  // Slight zoom inside the already circular portrait to ensure clean edge-to-edge fill
+  const inset = img.naturalWidth * 0.03;
+  sCtx.drawImage(
+    img,
+    inset,
+    inset,
+    img.naturalWidth - inset * 2,
+    img.naturalHeight - inset * 2,
+    0,
+    0,
+    cols,
+    rows
+  );
+  const data = sCtx.getImageData(0, 0, cols, rows).data;
+
+  // Luminance buffer for smooth edge-contrast sharpening (keeps glasses, brows, collar crisp)
+  const lumBuf = new Float32Array(cols * rows);
+  for (let i = 0; i < cols * rows; i++) {
+    const p = i * 4;
+    const a = (data[p + 3] ?? 255) / 255;
+    const r = data[p] ?? 0;
+    const g = data[p + 1] ?? 0;
+    const b = data[p + 2] ?? 0;
+    const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    lumBuf[i] = a < 0.25 ? (isLight ? 0.98 : 0.04) : l;
+  }
+
+  const ramp = ' .:-=+*#%@';
+  const fontSize = Math.max(4.4, cellH * 1.1);
+  ctx.font = `700 ${fontSize.toFixed(2)}px ${ASCII_FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink;
+
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const maxR = size * 0.478;
+
+  for (let y = 0; y < rows; y++) {
+    const py = y * cellH + cellH * 0.5;
+    for (let x = 0; x < cols; x++) {
+      const px = x * cellW + cellW * 0.5;
+      const dist = Math.hypot(px - cx, py - cy);
+      if (dist > maxR) continue;
+
+      const i = y * cols + x;
+      const l = lumBuf[i] ?? 0;
+      const lR = lumBuf[y * cols + Math.min(cols - 1, x + 1)] ?? l;
+      const lD = lumBuf[Math.min(rows - 1, y + 1) * cols + x] ?? l;
+      const edge = Math.min(1, Math.hypot(l - lR, l - lD) * 2.9);
+
+      // Contrast S-curve calibrated per polarity so face, hair, and glasses separate cleanly from the studio backdrop
+      const norm = Math.max(0, Math.min(1, (l - 0.12) / 0.78));
+      const baseDensity = isLight
+        ? Math.pow(1 - norm, 1.32)
+        : Math.pow(norm, 0.86);
+      const density = Math.max(0, Math.min(1, baseDensity * 0.94 + edge * 0.34));
+      const idx = Math.round(density * (ramp.length - 1));
+      const ch = ramp[idx];
+      if (!ch || ch === ' ') continue;
+
+      ctx.fillText(ch, px, py);
+    }
+  }
+
+  ctx.restore();
+  return true;
+}
