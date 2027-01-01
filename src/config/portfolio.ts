@@ -132,10 +132,10 @@ export const PORTFOLIO: PortfolioConfig = {
   },
   about: {
     eyebrow: '02 / THRESHOLD · ABOUT',
-    heading: 'Half CS fundamentals. Half “why did CSS just move 2 pixels?”',
+    heading: 'Curiosity starts the sketch. Craft brings it online.',
     paragraphs: [
-      'Second-year B.Tech CSE student in Hyderabad turning half-baked midnight ideas into live URLs — pairing core CS fundamentals with AI coding workflows (Claude Code, Codex, Gemini, ChatGPT) to move fast without skipping the thinking.',
-      'I own the parts that actually break in production: relational schemas, strict Zod output contracts, API debugging, frame budgets, and obsessively inspecting screenshots until every pixel stops embarrassing me.',
+      'Second-year B.Tech CSE student in Hyderabad turning late-night sketches into live URLs — pairing core CS fundamentals with AI coding workflows (Claude Code, Codex, Gemini, ChatGPT) to explore faster and ship boldly.',
+      'I care deeply about the details that make software feel alive: clean relational schemas, strict Zod output contracts, calm debugging, smooth frame budgets, and visual polish until every pixel feels right.',
     ],
     highlights: [
       { label: 'Focus', value: 'Product Spec · AI Direction · QA' },
