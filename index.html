@@ -45,6 +45,19 @@
       href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Geist:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('fv_theme');
+          var theme = saved === 'light' || saved === 'dark'
+            ? saved
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.dataset.fvTheme = theme;
+        } catch (e) {
+          document.documentElement.dataset.fvTheme = 'dark';
+        }
+      })();
+    </script>
   </head>
   <body data-theme-mode="dark">
     <a class="skip-link" href="#chapters-root">Skip to portfolio content</a>

@@ -4,7 +4,7 @@ import { GALLERY_ITEMS } from '../config/gallery.ts';
 import { PORTFOLIO, type ProjectItem } from '../config/portfolio.ts';
 import { FastViewMotion, runViewTransition, splitWordsMarkup } from './fastViewMotion.ts';
 import { FastViewOverlays } from './fastViewOverlays.ts';
-import { ShaderHero } from './fastViewShaderHero.ts';
+import { ShaderHero, type HeroThemeMode } from './fastViewShaderHero.ts';
 
 function esc(value: string): string {
   return value
@@ -72,6 +72,7 @@ export class FastView {
   private readonly root: HTMLElement | null;
   private mounted = false;
   private workMode: 'plates' | 'index' = 'plates';
+  private theme: HeroThemeMode = 'dark';
   private mobileMenuOpen = false;
   private clockTimer: number | null = null;
   private motion: FastViewMotion | null = null;
@@ -81,6 +82,26 @@ export class FastView {
 
   constructor(private readonly cb: FastViewCallbacks) {
     this.root = document.getElementById('fast-view-root');
+    const init = document.documentElement.dataset.fvTheme;
+    this.theme = init === 'light' ? 'light' : 'dark';
+  }
+
+  private setTheme(next: HeroThemeMode): void {
+    this.theme = next;
+    document.documentElement.dataset.fvTheme = next;
+    try {
+      localStorage.setItem('fv_theme', next);
+    } catch {
+      /* storage unavailable */
+    }
+    this.centerpiece?.setTheme(next);
+    this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
+      const isLight = next === 'light';
+      btn.setAttribute('aria-pressed', String(isLight));
+      btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+      const label = btn.querySelector('.fv-theme-label');
+      if (label) label.textContent = isLight ? 'Dark' : 'Light';
+    });
   }
 
   public show(): void {
@@ -173,6 +194,16 @@ export class FastView {
 
             <div class="fv-header-right">
               ${owner.resumeUrl ? `<a class="fv-nav-ext" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Resume ↗</a>` : ''}
+              <button
+                type="button"
+                class="fv-theme-toggle"
+                data-fv-theme-toggle
+                aria-pressed="${this.theme === 'light' ? 'true' : 'false'}"
+                aria-label="${this.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}"
+              >
+                <span class="fv-theme-dot" aria-hidden="true"></span>
+                <span class="fv-theme-label">${this.theme === 'light' ? 'Dark' : 'Light'}</span>
+              </button>
               <button type="button" class="fv-btn fv-btn--solid fv-btn--sm fv-magnetic" data-fv-enter3d data-fv-cursor="3D WORLD ↗">
                 ${rollBtnLabel('Enter 3D ↗')}
               </button>
@@ -188,6 +219,15 @@ export class FastView {
             ${navLinks.map((l) => `<a href="#${l.id}" data-fv-mobile-link>${esc(l.label)}<span>${esc(l.num)}</span></a>`).join('')}
           </nav>
           <div style="display:flex;flex-direction:column;gap:0.75rem;">
+            <button
+              type="button"
+              class="fv-btn"
+              data-fv-theme-toggle
+              aria-pressed="${this.theme === 'light' ? 'true' : 'false'}"
+              aria-label="${this.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}"
+            >
+              <span class="fv-theme-label">${this.theme === 'light' ? 'Switch to Dark' : 'Switch to Light'}</span>
+            </button>
             ${owner.resumeUrl ? `<a class="fv-btn" href="${esc(owner.resumeUrl)}" target="_blank" rel="noreferrer">Open Resume PDF ↗</a>` : ''}
             <button type="button" class="fv-btn fv-btn--amber" data-fv-enter3d>Launch 3D Cabin ↗</button>
           </div>
@@ -202,7 +242,7 @@ export class FastView {
               <div class="fv-shell fv-hero-overlay">
                 <div class="fv-hero-toprule">
                   <span><strong>Timber &amp; Code</strong> · ${esc(owner.location)}</span>
-                  <span class="fv-hero-whisper">Move to bend light · Click to ripple</span>
+                  <span class="fv-hero-whisper">Move to swirl</span>
                 </div>
 
                 <div class="fv-hero-bottom">
@@ -319,34 +359,34 @@ export class FastView {
                               <span>HOVER / CLICK NODE</span>
                             </div>
                             <svg class="fv-diagram-svg" viewBox="0 0 420 124" fill="none" role="img" aria-label="Forma local LLM pipeline diagram">
-                              <line x1="88" y1="62" x2="152" y2="62" stroke="rgba(242,239,233,0.2)" stroke-width="1.5" />
-                              <line x1="258" y1="62" x2="314" y2="28" stroke="rgba(242,239,233,0.2)" stroke-width="1.5" />
-                              <line x1="258" y1="62" x2="314" y2="62" stroke="rgba(242,239,233,0.2)" stroke-width="1.5" />
-                              <line x1="258" y1="62" x2="314" y2="96" stroke="rgba(242,239,233,0.2)" stroke-width="1.5" />
-                              <line class="fv-diagram-pulse" x1="88" y1="62" x2="152" y2="62" stroke="#f3a664" stroke-width="1.8" />
-                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="28" stroke="#f3a664" stroke-width="1.6" />
-                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="62" stroke="#f3a664" stroke-width="1.6" />
-                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="96" stroke="#f3a664" stroke-width="1.6" />
+                              <line x1="88" y1="62" x2="152" y2="62" stroke="var(--fv-line-strong)" stroke-width="1.5" />
+                              <line x1="258" y1="62" x2="314" y2="28" stroke="var(--fv-line-strong)" stroke-width="1.5" />
+                              <line x1="258" y1="62" x2="314" y2="62" stroke="var(--fv-line-strong)" stroke-width="1.5" />
+                              <line x1="258" y1="62" x2="314" y2="96" stroke="var(--fv-line-strong)" stroke-width="1.5" />
+                              <line class="fv-diagram-pulse" x1="88" y1="62" x2="152" y2="62" stroke="var(--fv-accent)" stroke-width="1.8" />
+                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="28" stroke="var(--fv-accent)" stroke-width="1.6" />
+                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="62" stroke="var(--fv-accent)" stroke-width="1.6" />
+                              <line class="fv-diagram-pulse" x1="258" y1="62" x2="314" y2="96" stroke="var(--fv-accent)" stroke-width="1.6" />
                               <g class="fv-diagram-node" data-fv-node="prompt" tabindex="0">
-                                <rect x="8" y="42" width="80" height="40" rx="4" fill="#101319" stroke="rgba(242,239,233,0.28)" />
-                                <text x="48" y="66" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="10">PROMPT</text>
+                                <rect x="8" y="42" width="80" height="40" rx="4" fill="var(--fv-surface)" stroke="var(--fv-line-strong)" />
+                                <text x="48" y="66" text-anchor="middle" fill="var(--fv-ink)" font-family="Geist Mono, monospace" font-size="10">PROMPT</text>
                               </g>
                               <g class="fv-diagram-node is-selected" data-fv-node="gemma" tabindex="0">
-                                <rect x="152" y="34" width="106" height="56" rx="4" fill="#141820" stroke="#f3a664" stroke-width="1.4" />
-                                <text x="205" y="59" text-anchor="middle" fill="#f3a664" font-family="Geist Mono, monospace" font-size="10">GEMMA 3 4B</text>
-                                <text x="205" y="75" text-anchor="middle" fill="rgba(242,239,233,0.65)" font-family="Geist Mono, monospace" font-size="8.5">OLLAMA LOCAL</text>
+                                <rect x="152" y="34" width="106" height="56" rx="4" fill="var(--fv-surface-2)" stroke="var(--fv-accent)" stroke-width="1.4" />
+                                <text x="205" y="59" text-anchor="middle" fill="var(--fv-ink)" font-family="Geist Mono, monospace" font-size="10">GEMMA 3 4B</text>
+                                <text x="205" y="75" text-anchor="middle" fill="var(--fv-ink-2)" font-family="Geist Mono, monospace" font-size="8.5">OLLAMA LOCAL</text>
                               </g>
                               <g class="fv-diagram-node" data-fv-node="copilot" tabindex="0">
-                                <rect x="314" y="14" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
-                                <text x="363" y="32" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">COPILOTKIT</text>
+                                <rect x="314" y="14" width="98" height="28" rx="4" fill="var(--fv-surface)" stroke="var(--fv-line-strong)" />
+                                <text x="363" y="32" text-anchor="middle" fill="var(--fv-ink)" font-family="Geist Mono, monospace" font-size="9.5">COPILOTKIT</text>
                               </g>
                               <g class="fv-diagram-node" data-fv-node="mcp" tabindex="0">
-                                <rect x="314" y="48" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
-                                <text x="363" y="66" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">MCP BRIDGE</text>
+                                <rect x="314" y="48" width="98" height="28" rx="4" fill="var(--fv-surface)" stroke="var(--fv-line-strong)" />
+                                <text x="363" y="66" text-anchor="middle" fill="var(--fv-ink)" font-family="Geist Mono, monospace" font-size="9.5">MCP BRIDGE</text>
                               </g>
                               <g class="fv-diagram-node" data-fv-node="ui" tabindex="0">
-                                <rect x="314" y="82" width="98" height="28" rx="4" fill="#101319" stroke="rgba(242,239,233,0.24)" />
-                                <text x="363" y="100" text-anchor="middle" fill="#f2efe9" font-family="Geist Mono, monospace" font-size="9.5">UI SURFACE</text>
+                                <rect x="314" y="82" width="98" height="28" rx="4" fill="var(--fv-surface)" stroke="var(--fv-line-strong)" />
+                                <text x="363" y="100" text-anchor="middle" fill="var(--fv-ink)" font-family="Geist Mono, monospace" font-size="9.5">UI SURFACE</text>
                               </g>
                             </svg>
                             <div class="fv-diagram-readout" id="fv-diagram-readout">
@@ -517,7 +557,7 @@ export class FastView {
     const heroCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-hero-canvas');
     const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
     if (heroCanvas && heroHost) {
-      this.centerpiece = new ShaderHero(heroCanvas, heroHost);
+      this.centerpiece = new ShaderHero(heroCanvas, heroHost, this.theme);
     }
     this.overlays = new FastViewOverlays(this.root, (open) => {
       if (open) this.motion?.setFloatPreview(false, 0);
@@ -603,6 +643,12 @@ export class FastView {
     this.root.querySelectorAll<HTMLElement>('[data-fv-enter3d]').forEach((el) => {
       el.addEventListener('click', () => {
         this.motion?.playPortalWipe(() => this.cb.onEnter3D());
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.setTheme(this.theme === 'dark' ? 'light' : 'dark');
       });
     });
 
