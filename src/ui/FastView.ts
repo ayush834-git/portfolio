@@ -1010,7 +1010,8 @@ export class FastView {
             (p, idx) => `
             <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}">
               <div class="fv-plate-media">
-                <div class="fv-plate-mat fv-proof-wrap" data-fv-proof-host="proj-${idx}">
+                <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
+                  ${regCornersMarkup()}
                   <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
                     <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
                     <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
@@ -1019,31 +1020,16 @@ export class FastView {
                 </div>
               </div>
               <div class="fv-plate-info">
-                <div class="fv-plate-kicker">
-                  <span class="fv-plate-dot" aria-hidden="true"></span>
-                  <span class="fv-plate-idx">${esc(p.index)}</span>
-                  <span class="fv-plate-cat">${esc(p.category)} · ${esc(p.year)}</span>
-                </div>
+                <span class="fv-eyebrow">${esc(p.index)} · ${esc(p.category)} · ${esc(p.year)}</span>
                 <button type="button" class="fv-plate-title" data-fv-project="${idx}">${esc(p.title)}</button>
                 <p class="fv-plate-sub">${esc(p.subtitle)}</p>
                 <p class="fv-plate-desc">${esc(p.summary)}</p>
-
-                <dl class="fv-plate-ledger">
-                  <div class="fv-ledger-row">
-                    <dt>Stack</dt>
-                    <dd>${esc(p.stack.join(' · '))}</dd>
-                  </div>
+                <div class="fv-tags">${p.stack.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
+                <div class="fv-metrics">
                   ${p.metrics
-                    .map(
-                      (m) => `
-                      <div class="fv-ledger-row">
-                        <dt>${esc(m.label)}</dt>
-                        <dd class="fv-ledger-val">${esc(m.value)}</dd>
-                      </div>`
-                    )
+                    .map((m) => `<div><span class="fv-metric-k">${esc(m.label)}</span><span class="fv-metric-v">${esc(m.value)}</span></div>`)
                     .join('')}
-                </dl>
-
+                </div>
                 <div class="fv-plate-actions">
                   <span class="fv-shape-wrap"><button type="button" class="fv-dogear fv-dogear--sm" data-fv-project="${idx}">Case Study →</button></span>
                   ${p.links.live ? `<span class="fv-shape-wrap"><a class="fv-hangtag fv-hangtag--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live ↗</a></span>` : ''}
