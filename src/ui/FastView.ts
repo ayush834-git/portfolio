@@ -20,12 +20,14 @@ import {
 } from './fastViewMotion.ts';
 import { FastViewOverlays } from './fastViewOverlays.ts';
 import {
-  PIGMENTS,
+  PALETTE_SYSTEMS,
   applyPigmentVars,
   applyPigmentWithWipe,
-  getInitialPigment,
-  getPigment,
-  savePigment,
+  getInitialState,
+  resolvePigment,
+  savePaletteState,
+  type PalettePolarity,
+  type PaletteSystemId,
   type Pigment,
 } from './fastViewPigments.ts';
 
@@ -105,7 +107,9 @@ export class FastView {
   private workMode: 'plates' | 'index' = 'plates';
   private archiveMode: 'strip' | 'sheet' = 'strip';
   private activeStripIdx = 3; // Highlight Invenza'26 3rd-place winner frame by default!
-  private pigment: Pigment = getInitialPigment();
+  private systemId: PaletteSystemId = 'S01';
+  private polarity: PalettePolarity = 'dark';
+  private pigment: Pigment = resolvePigment('S01', 'dark');
   private theme: AsciiTheme = 'dark';
   private menuOpen = false;
   private activeShojiIdx = 1;
@@ -176,25 +180,31 @@ export class FastView {
 
   constructor(private readonly cb: FastViewCallbacks) {
     this.root = document.getElementById('fast-view-root');
-    this.pigment = getInitialPigment();
-    this.theme = this.pigment.polarity;
+    const init = getInitialState();
+    this.systemId = init.systemId;
+    this.polarity = init.polarity;
+    this.pigment = resolvePigment(this.systemId, this.polarity);
+    this.theme = this.polarity;
   }
 
-  private setPigment(next: Pigment, triggerEl?: HTMLElement | null): void {
-    if (next.id === this.pigment.id) return;
+  private applyPalette(systemId: PaletteSystemId, polarity: PalettePolarity, triggerEl?: HTMLElement | null): void {
+    if (systemId === this.systemId && polarity === this.polarity) return;
+    const next = resolvePigment(systemId, polarity);
     void applyPigmentWithWipe(triggerEl ?? null, () => {
+      this.systemId = systemId;
+      this.polarity = polarity;
       this.pigment = next;
-      this.theme = next.polarity;
+      this.theme = polarity;
       applyPigmentVars(next);
-      savePigment(next);
+      savePaletteState(systemId, polarity);
       this.monolith?.setPigment(next, true);
-      this.motion?.setTheme(next.polarity, next);
+      this.motion?.setTheme(polarity, next);
       this.syncPigmentUI(next);
       this.root?.querySelectorAll<HTMLElement>('.fv-proof-active').forEach((wrap) => {
         const img = wrap.querySelector<HTMLImageElement>('img');
         const cv = wrap.querySelector<HTMLCanvasElement>('.fv-proof-canvas');
         if (img && cv) {
-          renderBayerProofCanvas(img, cv, next.polarity, {
+          renderBayerProofCanvas(img, cv, polarity, {
             paper: next.hex.bg,
             ink: next.hex.ink,
             accent: next.hex.accent,
@@ -207,11 +217,26 @@ export class FastView {
 
   private syncPigmentUI(p: Pigment): void {
     const dock = this.root?.querySelector<HTMLElement>('#fv-pigment-dock');
-    dock?.querySelectorAll<HTMLButtonElement>('[data-fv-pigment]').forEach((btn) => {
-      const active = btn.dataset.fvPigment === p.id;
+    dock?.querySelectorAll<HTMLButtonElement>('[data-fv-system]').forEach((btn) => {
+      const sid = btn.dataset.fvSystem as PaletteSystemId;
+      const sys = PALETTE_SYSTEMS.find((s) => s.id === sid);
+      if (sys) {
+        const m = sys[p.polarity];
+        btn.style.setProperty('--sw-bg', m.bg);
+        btn.style.setProperty('--sw-acc', m.accent);
+      }
+      const active = sid === p.systemId;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+    const modeBtn = this.root?.querySelector<HTMLButtonElement>('#fv-mode-toggle');
+    if (modeBtn) {
+      const isLight = p.polarity === 'light';
+      modeBtn.setAttribute('aria-pressed', String(isLight));
+      modeBtn.setAttribute('aria-label', isLight ? `Switch ${p.name} to dark mode` : `Switch ${p.name} to light mode`);
+      const lbl = modeBtn.querySelector('.fv-theme-label');
+      if (lbl) lbl.textContent = isLight ? 'Dark' : 'Light';
+    }
     const readout = this.root?.querySelector('#fv-pigment-readout');
     if (readout) readout.textContent = p.shortName;
   }
@@ -315,23 +340,38 @@ export class FastView {
             </div>
 
             <div class="fv-header-right">
-              <div class="fv-pigment-dock" id="fv-pigment-dock" role="group" aria-label="Color pigment presets">
+              <div class="fv-pigment-dock" id="fv-pigment-dock" role="group" aria-label="Color systems (light and dark)">
                 <div class="fv-pigment-strip">
-                  ${PIGMENTS.map(
-                    (p) => `
+                  ${PALETTE_SYSTEMS.map(
+                    (s) => {
+                      const m = s[this.polarity];
+                      const active = s.id === this.systemId;
+                      return `
                     <button
                       type="button"
-                      class="fv-swatch ${p.id === this.pigment.id ? 'is-active' : ''}"
-                      data-fv-pigment="${esc(p.id)}"
-                      style="--sw-bg:${esc(p.hex.bg)};--sw-acc:${esc(p.hex.accent)};"
-                      aria-pressed="${p.id === this.pigment.id ? 'true' : 'false'}"
-                      aria-label="${esc(p.name)} (${esc(p.polarity)})"
-                      title="${esc(p.name)}"
-                    ></button>`
+                      class="fv-swatch ${active ? 'is-active' : ''}"
+                      data-fv-system="${esc(s.id)}"
+                      style="--sw-bg:${esc(m.bg)};--sw-acc:${esc(m.accent)};"
+                      aria-pressed="${active ? 'true' : 'false'}"
+                      aria-label="${esc(s.id)} ${esc(s.name)}"
+                      title="${esc(s.id)} · ${esc(s.name)}"
+                    ></button>`;
+                    }
                   ).join('')}
                 </div>
                 <span class="fv-pigment-readout" id="fv-pigment-readout" aria-hidden="true">${esc(this.pigment.shortName)}</span>
               </div>
+
+              <button
+                type="button"
+                class="fv-quiet-mode"
+                id="fv-mode-toggle"
+                aria-pressed="${this.polarity === 'light' ? 'true' : 'false'}"
+                aria-label="${this.polarity === 'light' ? `Switch ${esc(this.pigment.name)} to dark mode` : `Switch ${esc(this.pigment.name)} to light mode`}"
+                title="Toggle Light / Dark mode (T)"
+              >
+                <span class="fv-theme-label">${this.polarity === 'light' ? 'Dark' : 'Light'}</span>
+              </button>
 
               <button
                 type="button"
@@ -1174,18 +1214,18 @@ export class FastView {
       });
     });
 
-    // Keita-inspired 6-pigment live swatch dock (first tap opens on touch devices, tap swatch picks)
+    // Curated Atlas dual-mode system dock (blends into active palette at rest)
     const pigmentDock = this.root.querySelector<HTMLElement>('#fv-pigment-dock');
     const isCoarse = window.matchMedia('(pointer: coarse)').matches;
-    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-pigment]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-system]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         if (isCoarse && pigmentDock && !pigmentDock.classList.contains('is-open')) {
           e.preventDefault();
           pigmentDock.classList.add('is-open');
           return;
         }
-        const next = getPigment(btn.dataset.fvPigment);
-        this.setPigment(next, btn);
+        const sid = btn.dataset.fvSystem as PaletteSystemId;
+        this.applyPalette(sid, this.polarity, btn);
         pigmentDock?.classList.remove('is-open');
       });
     });
@@ -1196,6 +1236,12 @@ export class FastView {
         }
       });
     }
+
+    // Quiet Light / Dark polarity switch within the active system
+    const modeBtn = this.root.querySelector<HTMLButtonElement>('#fv-mode-toggle');
+    modeBtn?.addEventListener('click', () => {
+      this.applyPalette(this.systemId, this.polarity === 'dark' ? 'light' : 'dark', modeBtn);
+    });
 
     // Hero Monolith click-to-morph + direct form chips
     this.root.querySelector('#fv-monolith-canvas')?.addEventListener('click', () => {
@@ -1512,10 +1558,15 @@ export class FastView {
       return;
     }
     if (e.key === ']' && !this.overlays?.isOpen()) {
-      const idx = PIGMENTS.findIndex((p) => p.id === this.pigment.id);
-      const next = PIGMENTS[(idx + 1) % PIGMENTS.length]!;
-      const btn = this.root?.querySelector<HTMLElement>(`[data-fv-pigment="${next.id}"]`);
-      this.setPigment(next, btn ?? null);
+      const idx = PALETTE_SYSTEMS.findIndex((s) => s.id === this.systemId);
+      const nextSys = PALETTE_SYSTEMS[(idx + 1) % PALETTE_SYSTEMS.length]!;
+      const btn = this.root?.querySelector<HTMLElement>(`[data-fv-system="${nextSys.id}"]`);
+      this.applyPalette(nextSys.id, this.polarity, btn ?? null);
+      return;
+    }
+    if ((e.key === 't' || e.key === 'T') && !this.overlays?.isOpen()) {
+      const btn = this.root?.querySelector<HTMLElement>('#fv-mode-toggle');
+      this.applyPalette(this.systemId, this.polarity === 'dark' ? 'light' : 'dark', btn ?? null);
       return;
     }
     this.overlays?.handleKey(e);

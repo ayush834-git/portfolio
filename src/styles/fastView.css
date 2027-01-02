@@ -1098,6 +1098,40 @@ body.is-fast-2d .cabin-cursor {
   transition: color 200ms ease, opacity 200ms ease;
 }
 
+/* Quiet Light / Dark mode text button blending straight into current palette */
+.fv-quiet-mode {
+  appearance: none;
+  min-height: 32px;
+  padding: 0 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--fv-ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.57rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 200ms ease;
+}
+
+.fv-quiet-mode:hover,
+.fv-quiet-mode:focus-visible {
+  color: var(--fv-accent);
+}
+
+/* Use --fv-seal on Hanko seal SVG & Email copy seal so S07 Indigo & S02 Botanical get their signature red seal! */
+.fv-hanko-seal svg path[fill='var(--fv-accent)'] {
+  fill: var(--fv-seal, var(--fv-accent));
+}
+
+.fv-ch--mail.is-copied .fv-ch-stamp {
+  background: var(--fv-seal, var(--fv-accent));
+  border-color: var(--fv-seal, var(--fv-accent));
+  color: var(--fv-accent-ink);
+  transform: rotate(-5deg) scale(1.08);
+}
+
 .fv-pigment-dock:hover .fv-pigment-readout,
 .fv-pigment-dock:focus-within .fv-pigment-readout,
 .fv-pigment-dock.is-open .fv-pigment-readout {
@@ -1108,6 +1142,13 @@ body.is-fast-2d .cabin-cursor {
 @media (max-width: 760px) {
   .fv-pigment-readout {
     display: none;
+  }
+  #fv-mode-toggle .fv-theme-label {
+    display: inline;
+  }
+  .fv-quiet-mode {
+    padding: 0 0.2rem;
+    font-size: 0.55rem;
   }
   .fv-pigment-dock:hover .fv-pigment-strip,
   .fv-pigment-dock:focus-within .fv-pigment-strip,
@@ -3695,14 +3736,15 @@ html[data-fv-theme='light'] .fv-plate-sheen {
 
 .fv-filmstrip-shell {
   border: 1px solid var(--fv-line-strong);
-  background: #141210;
-  color: #f0ebe1;
+  background: color-mix(in srgb, var(--fv-bg) 82%, #000);
+  color: var(--fv-ink);
   overflow: hidden;
 }
 
 html[data-fv-theme='light'] .fv-filmstrip-shell {
-  background: #1a1816;
-  border-color: rgba(30, 28, 26, 0.24);
+  background: var(--fv-ink);
+  color: var(--fv-bg);
+  border-color: var(--fv-line-strong);
 }
 
 .fv-sprockets {
@@ -3710,8 +3752,12 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   justify-content: space-between;
   gap: 0.7rem;
   padding: 0.48rem 0.9rem;
-  background: #0f0e0c;
+  background: color-mix(in srgb, var(--fv-bg) 68%, #000);
   overflow: hidden;
+}
+
+html[data-fv-theme='light'] .fv-sprockets {
+  background: color-mix(in srgb, var(--fv-ink) 88%, #000);
 }
 
 .fv-sprockets i {
@@ -3719,7 +3765,7 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   height: 9px;
   flex: 0 0 14px;
   border-radius: 2px;
-  background: rgba(244, 240, 230, 0.14);
+  background: rgba(244, 240, 230, 0.16);
   border: 1px solid rgba(244, 240, 230, 0.08);
 }
 
@@ -3728,7 +3774,11 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   gap: 3px;
   height: clamp(320px, 50vh, 470px);
   padding: 4px;
-  background: #0f0e0c;
+  background: color-mix(in srgb, var(--fv-bg) 68%, #000);
+}
+
+html[data-fv-theme='light'] .fv-filmstrip {
+  background: color-mix(in srgb, var(--fv-ink) 88%, #000);
 }
 
 .fv-strip-slice {
@@ -3739,7 +3789,7 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   border: 0;
   padding: 0;
   margin: 0;
-  background: #1c1916;
+  background: var(--fv-surface);
   overflow: hidden;
   cursor: pointer;
   text-align: left;
@@ -3795,7 +3845,7 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.12em;
-  color: #e55a42;
+  color: var(--fv-accent);
 }
 
 .fv-strip-vname {
@@ -3831,7 +3881,7 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
   font-family: var(--font-mono);
   font-size: 0.6rem;
   letter-spacing: 0.14em;
-  color: #e55a42;
+  color: var(--fv-accent);
 }
 
 .fv-strip-title {
@@ -4369,8 +4419,8 @@ html.fv-has-reticle .fast-view select {
   position: fixed;
   inset: 0;
   z-index: 260;
-  background: radial-gradient(circle at 50% 45%, #1e1b18 0%, #0b0a09 72%);
-  color: #f0ebe1;
+  background: radial-gradient(circle at 50% 45%, var(--fv-surface) 0%, color-mix(in srgb, var(--fv-bg) 78%, #000) 76%);
+  color: var(--fv-ink);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4382,7 +4432,7 @@ html.fv-has-reticle .fast-view select {
 }
 
 .fv-portal-curtain .fv-eyebrow {
-  color: rgba(240, 235, 225, 0.88);
+  color: var(--fv-ink-2);
 }
 
 .fv-portal-curtain[hidden] {
@@ -4396,7 +4446,7 @@ html.fv-has-reticle .fast-view select {
 .fv-portal-line {
   width: 64px;
   height: 1.5px;
-  background: #e55a42;
+  background: var(--fv-accent);
 }
 
 /* ── Washi Folio Case-Study Drawer & Darkroom Lightbox ─────────────── */
