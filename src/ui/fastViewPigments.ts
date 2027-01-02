@@ -229,17 +229,17 @@ export const PALETTE_SYSTEMS: readonly PaletteSystem[] = [
     shortName: 'Botanical',
     name: 'Botanical Signal',
     light: {
-      bg: '#F0F8EA',
-      surface: '#E2EEDB',
-      surface2: '#D0E2C5',
-      ink: '#182014',
-      accent: '#C64018',
-      accentInk: '#F7FBF3',
-      seal: '#E4572E',
+      bg: '#E4F0D9',
+      surface: '#D4E4C5',
+      surface2: '#C2D6B0',
+      ink: '#162614',
+      accent: '#365B1A',
+      accentInk: '#F4F9F0',
+      seal: '#AD3413',
       linear: {
-        bg: [0.8714, 0.9387, 0.8228],
-        ink: [0.0091, 0.0144, 0.0070],
-        accent: [0.5647, 0.0513, 0.0091],
+        bg: [0.7758, 0.8714, 0.6939],
+        ink: [0.0080, 0.0194, 0.0070],
+        accent: [0.0369, 0.1046, 0.0103],
       },
     },
     dark: {
@@ -288,7 +288,7 @@ export function resolvePigment(systemId: string | null | undefined, polarity: Pa
 
 export function getInitialState(): { systemId: PaletteSystemId; polarity: PalettePolarity } {
   let systemId: PaletteSystemId = 'S01';
-  let polarity: PalettePolarity = 'dark';
+  let polarity: PalettePolarity = 'light';
   try {
     const savedSys = localStorage.getItem('fv_system');
     if (savedSys && SYSTEM_MAP.has(savedSys as PaletteSystemId)) {
@@ -297,8 +297,6 @@ export function getInitialState(): { systemId: PaletteSystemId; polarity: Palett
     const savedTheme = localStorage.getItem('fv_theme');
     if (savedTheme === 'light' || savedTheme === 'dark') {
       polarity = savedTheme;
-    } else if (window.matchMedia?.('(prefers-color-scheme: light)').matches) {
-      polarity = 'light';
     }
   } catch {
     /* storage unavailable */

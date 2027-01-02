@@ -19,27 +19,6 @@
 /* ── Refined Kyoto Washi & Hanko Dual-Theme Tokens (WCAG AA+/AAA) ──── */
 
 :root,
-html[data-fv-theme='dark'] {
-  --fv-bg: #141210;
-  --fv-surface: #1e1b18;
-  --fv-surface-2: #282420;
-  --fv-ink: #f0ebe1;
-  --fv-ink-2: rgba(240, 235, 225, 0.78);
-  --fv-ink-3: rgba(240, 235, 225, 0.56);
-  --fv-line: rgba(240, 235, 225, 0.13);
-  --fv-line-strong: rgba(240, 235, 225, 0.28);
-  --fv-accent: #e55a42;
-  --fv-accent-ink: #141210;
-  --fv-wash: rgba(240, 235, 225, 0.045);
-  --fv-header-bg: rgba(20, 18, 16, 0.94);
-  --fv-code-bg: #0f0d0c;
-  --fv-code-ink: #f0ebe1;
-  --fv-grain-opacity: 0.036;
-  --fv-grain-blend: screen;
-  --fv-spot-color: rgba(240, 235, 225, 0.28);
-  --fv-backdrop: rgba(8, 7, 6, 0.78);
-}
-
 html[data-fv-theme='light'] {
   --fv-bg: #f4f0e6;
   --fv-surface: #eae4d6;
@@ -59,6 +38,27 @@ html[data-fv-theme='light'] {
   --fv-grain-blend: multiply;
   --fv-spot-color: rgba(166, 47, 27, 0.24);
   --fv-backdrop: rgba(20, 18, 16, 0.52);
+}
+
+html[data-fv-theme='dark'] {
+  --fv-bg: #141210;
+  --fv-surface: #1e1b18;
+  --fv-surface-2: #282420;
+  --fv-ink: #f0ebe1;
+  --fv-ink-2: rgba(240, 235, 225, 0.78);
+  --fv-ink-3: rgba(240, 235, 225, 0.56);
+  --fv-line: rgba(240, 235, 225, 0.13);
+  --fv-line-strong: rgba(240, 235, 225, 0.28);
+  --fv-accent: #e55a42;
+  --fv-accent-ink: #141210;
+  --fv-wash: rgba(240, 235, 225, 0.045);
+  --fv-header-bg: rgba(20, 18, 16, 0.94);
+  --fv-code-bg: #0f0d0c;
+  --fv-code-ink: #f0ebe1;
+  --fv-grain-opacity: 0.036;
+  --fv-grain-blend: screen;
+  --fv-spot-color: rgba(240, 235, 225, 0.28);
+  --fv-backdrop: rgba(8, 7, 6, 0.78);
 }
 
 /* Rauno zero-smear theme snap */
@@ -2166,7 +2166,8 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 }
 
 #fv-about {
-  padding-block: clamp(4.2rem, 7.6vw, 6.8rem);
+  padding-top: clamp(3rem, 5.2vw, 4.4rem);
+  padding-bottom: clamp(2.1rem, 3.2vw, 2.85rem);
   content-visibility: visible;
 }
 
@@ -2208,7 +2209,7 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 
 .fv-section {
   position: relative;
-  padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
+  padding-block: clamp(2.1rem, 3.4vw, 3rem);
   background: transparent;
   content-visibility: auto;
   contain-intrinsic-size: auto 760px;
@@ -2236,8 +2237,8 @@ html.fv-motion-ready [data-focus] {
   justify-content: space-between;
   align-items: flex-end;
   gap: 1.25rem 1.5rem;
-  padding-bottom: clamp(1.75rem, 3vw, 2.5rem);
-  margin-bottom: clamp(1.75rem, 3.2vw, 2.6rem);
+  padding-bottom: 0;
+  margin-bottom: clamp(1.65rem, 2.6vw, 2.25rem);
 }
 
 .fv-section-head > * {
@@ -2283,7 +2284,8 @@ html.fv-motion-ready [data-focus] {
 /* ── 01 / Open Borderless Approach (Zero sidebar, zero boxes, generous ma) ── */
 
 .fv-open-about {
-  padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
+  padding-top: clamp(3rem, 5.2vw, 4.4rem);
+  padding-bottom: clamp(2.1rem, 3.2vw, 2.85rem);
   content-visibility: visible;
 }
 
@@ -2324,7 +2326,7 @@ html.fv-motion-ready [data-focus] {
 
 /* Open role metadata row beneath portrait + manifesto */
 .fv-about-meta-row {
-  margin-top: clamp(2.8rem, 5vw, 4.1rem);
+  margin-top: clamp(2.2rem, 3.6vw, 2.9rem);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.5rem 2.5rem;
@@ -2340,7 +2342,7 @@ html.fv-motion-ready [data-focus] {
 }
 
 .fv-dispatch-trio {
-  margin-top: clamp(2.1rem, 3.8vw, 3rem);
+  margin-top: clamp(1.5rem, 2.4vw, 2rem);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.15rem;
@@ -3015,13 +3017,13 @@ html.fv-motion-ready [data-focus] {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(1.5rem, 3.2vw, 3rem);
   align-items: start;
-  padding-block: clamp(2.5rem, 5vw, 4.25rem);
+  padding-block: clamp(2.25rem, 4vw, 3.25rem);
   border-bottom: 1px solid var(--fv-line);
   transition: opacity 0.34s var(--fv-ease-enter);
 }
 
 .fv-plate:first-child {
-  padding-top: 0.5rem;
+  padding-top: 0.25rem;
 }
 
 .fv-plate:last-child {
@@ -3674,7 +3676,7 @@ html.fv-motion-ready [data-focus] {
 }
 
 .fv-process-wrap {
-  margin-top: clamp(2.8rem, 5vw, 4.2rem);
+  margin-top: clamp(2rem, 3.5vw, 2.9rem);
   width: 100%;
 }
 
@@ -4045,7 +4047,7 @@ html[data-fv-theme='light'] .fv-filmstrip {
 
 .fv-contact {
   position: relative;
-  padding-top: clamp(4.5rem, 9vw, 7.5rem);
+  padding-top: clamp(2.6rem, 4.2vw, 3.75rem);
   padding-bottom: 2.2rem;
   background: transparent;
 }
@@ -4119,7 +4121,7 @@ html[data-fv-theme='light'] .fv-filmstrip {
 }
 
 .fv-footer-cols {
-  margin-top: clamp(3.5rem, 7vw, 5rem);
+  margin-top: clamp(2.6rem, 4.8vw, 3.6rem);
   padding-top: 2rem;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4165,7 +4167,7 @@ html[data-fv-theme='light'] .fv-filmstrip {
 
 /* Printer's Colophon Footer Bar (Braille Seal + ASCII Gauge + Coords) */
 .fv-colophon {
-  margin-top: clamp(3rem, 5.5vw, 4rem);
+  margin-top: clamp(2.2rem, 4vw, 3rem);
   padding-top: 1.5rem;
   display: flex;
   flex-wrap: wrap;

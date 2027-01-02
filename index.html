@@ -53,15 +53,13 @@
           S09: { light: ['#F0F5F3', '#0C2124', '#BE3128'], dark: ['#061A1D', '#E2F2EE', '#F06356'] },
           S04: { light: ['#F9F9F6', '#101622', '#0044EE'], dark: ['#0B0F17', '#F2F4F8', '#5D92FF'] },
           S10: { light: ['#F7F6F3', '#111111', '#111111'], dark: ['#0C0C0C', '#F3F2EE', '#F3F2EE'] },
-          S02: { light: ['#F0F8EA', '#182014', '#C64018'], dark: ['#11160F', '#ECF4E6', '#F0F66E'] }
+          S02: { light: ['#E4F0D9', '#162614', '#365B1A'], dark: ['#11160F', '#ECF4E6', '#F0F66E'] }
         };
         try {
           var sid = localStorage.getItem('fv_system');
           if (!sid || !SYS[sid]) sid = 'S01';
           var saved = localStorage.getItem('fv_theme');
-          var pol = (saved === 'light' || saved === 'dark')
-            ? saved
-            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          var pol = (saved === 'light' || saved === 'dark') ? saved : 'light';
           var c = SYS[sid][pol];
           var r = document.documentElement;
           r.dataset.fvSystem = sid;
@@ -72,7 +70,7 @@
           r.style.setProperty('--fv-accent', c[2]);
         } catch (e) {
           document.documentElement.dataset.fvSystem = 'S01';
-          document.documentElement.dataset.fvTheme = 'dark';
+          document.documentElement.dataset.fvTheme = 'light';
         }
       })();
     </script>
