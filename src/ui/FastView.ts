@@ -14,7 +14,6 @@ import {
   FastViewMotion,
   applyThemeSnap,
   get2dPlateUrl,
-  hankoBtnMarkup,
   runViewTransition,
   slotLinkMarkup,
   splitWordsMarkup,
@@ -1008,46 +1007,46 @@ export class FastView {
         ${projects
           .map(
             (p, idx) => `
-            <div class="fv-plate-anchor" id="fv-plate-anchor-${idx}" aria-hidden="true"></div>
-            <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}" style="--stack-i:${idx};">
-              <button type="button" class="fv-plate-tab" data-fv-stack-jump="${idx}" aria-label="Jump to ${esc(p.title)}">
-                <span class="fv-plate-tab-left">
-                  <span class="fv-plate-tab-num">${esc(p.index)}</span>
-                  <span class="fv-plate-tab-name">${esc(p.title)}</span>
-                </span>
-                <span class="fv-plate-tab-right">
-                  <span>${esc(p.category)} · ${esc(p.year)}</span>
-                  <span class="fv-plate-tab-mark" aria-hidden="true">§ 0${idx + 1}</span>
-                </span>
-              </button>
-              <span class="fv-plate-ghost" aria-hidden="true">${esc(p.index)}</span>
-              <div class="fv-plate-grid">
-                <div class="fv-plate-media">
-                  <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
-                    ${regCornersMarkup()}
-                    <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
-                      <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
-                      <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
-                    </button>
-                    <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
-                  </div>
+            <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}">
+              <div class="fv-plate-media">
+                <div class="fv-plate-mat fv-proof-wrap" data-fv-proof-host="proj-${idx}">
+                  <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
+                    <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
+                    <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
+                  </button>
+                  <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
                 </div>
-                <div class="fv-plate-info">
-                  <span class="fv-eyebrow">${esc(p.index)} · ${esc(p.category)} · ${esc(p.year)}</span>
-                  <button type="button" class="fv-plate-title" data-fv-project="${idx}">${esc(p.title)}</button>
-                  <p class="fv-plate-sub">${esc(p.subtitle)}</p>
-                  <p class="fv-plate-desc">${esc(p.summary)}</p>
-                  <div class="fv-tags">${p.stack.map((t) => `<span class="fv-tag">${esc(t)}</span>`).join('')}</div>
-                  <div class="fv-metrics">
-                    ${p.metrics
-                      .map((m) => `<div><span class="fv-metric-k">${esc(m.label)}</span><span class="fv-metric-v">${esc(m.value)}</span></div>`)
-                      .join('')}
+              </div>
+              <div class="fv-plate-info">
+                <div class="fv-plate-kicker">
+                  <span class="fv-plate-dot" aria-hidden="true"></span>
+                  <span class="fv-plate-idx">${esc(p.index)}</span>
+                  <span class="fv-plate-cat">${esc(p.category)} · ${esc(p.year)}</span>
+                </div>
+                <button type="button" class="fv-plate-title" data-fv-project="${idx}">${esc(p.title)}</button>
+                <p class="fv-plate-sub">${esc(p.subtitle)}</p>
+                <p class="fv-plate-desc">${esc(p.summary)}</p>
+
+                <dl class="fv-plate-ledger">
+                  <div class="fv-ledger-row">
+                    <dt>Stack</dt>
+                    <dd>${esc(p.stack.join(' · '))}</dd>
                   </div>
-                  <div class="fv-plate-actions">
-                    <span class="fv-shape-wrap"><button type="button" class="fv-dogear fv-dogear--sm" data-fv-project="${idx}">Case Study →</button></span>
-                    ${p.links.live ? `<span class="fv-shape-wrap"><a class="fv-hangtag fv-hangtag--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live ↗</a></span>` : ''}
-                    ${p.links.source ? `<a class="fv-hbtn fv-hbtn--hair fv-hbtn--sm" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('GitHub ↗', esc)}</a>` : ''}
-                  </div>
+                  ${p.metrics
+                    .map(
+                      (m) => `
+                      <div class="fv-ledger-row">
+                        <dt>${esc(m.label)}</dt>
+                        <dd class="fv-ledger-val">${esc(m.value)}</dd>
+                      </div>`
+                    )
+                    .join('')}
+                </dl>
+
+                <div class="fv-plate-actions">
+                  <button type="button" class="fv-plate-link fv-plate-link--primary" data-fv-project="${idx}">View Case Study <span aria-hidden="true">→</span></button>
+                  ${p.links.live ? `<a class="fv-plate-link" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live <span aria-hidden="true">↗</span></a>` : ''}
+                  ${p.links.source ? `<a class="fv-plate-link" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>` : ''}
                 </div>
               </div>
             </article>`
@@ -1436,19 +1435,6 @@ export class FastView {
         this.motion?.setFloatPreview(false, 0);
         const idx = Number(el.dataset.fvProject);
         if (Number.isFinite(idx)) this.overlays?.openProject(idx, el);
-      });
-    });
-
-    // Clicking a visible stepped binder tab spine smoothly scrolls back to reveal that sheet
-    container.querySelectorAll<HTMLElement>('[data-fv-stack-jump]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.fvStackJump);
-        const anchor = container.querySelector<HTMLElement>(`#fv-plate-anchor-${idx}`);
-        if (anchor) {
-          const offset = idx * 38 + 68;
-          const y = Math.max(0, anchor.getBoundingClientRect().top + window.scrollY - offset);
-          window.scrollTo({ top: y, behavior: 'smooth' });
-        }
       });
     });
 
