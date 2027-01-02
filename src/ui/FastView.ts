@@ -8,7 +8,6 @@ import {
   renderCircularAsciiPortrait,
   type AsciiTheme,
 } from './fastViewAscii.ts';
-import { UnspoolingGlyphField } from './fastViewGlyphField.ts';
 import { buildPlotterLoaderMarkup, playPlotterLoader } from './fastViewLoader.ts';
 import { MONOLITH_LABELS, MonolithHero, type MonolithForm } from './fastViewMonolith.ts';
 import {
@@ -115,7 +114,6 @@ export class FastView {
   private motion: FastViewMotion | null = null;
   private overlays: FastViewOverlays | null = null;
   private monolith: MonolithHero | null = null;
-  private glyphField: UnspoolingGlyphField | null = null;
   private stopLoader: (() => void) | null = null;
   private tetherRaf = 0;
   private readonly shojiItems: ShojiItem[] = [
@@ -190,7 +188,6 @@ export class FastView {
       applyPigmentVars(next);
       savePigment(next);
       this.monolith?.setPigment(next, true);
-      this.glyphField?.setPigment(next, true);
       this.motion?.setTheme(next.polarity, next);
       this.syncPigmentUI(next);
       this.root?.querySelectorAll<HTMLElement>('.fv-proof-active').forEach((wrap) => {
@@ -237,7 +234,6 @@ export class FastView {
     this.motion?.syncModePill(this.workMode);
     this.syncPigmentUI(this.pigment);
     this.monolith?.start();
-    this.glyphField?.start();
     this.paintAsciiPortrait(this.pigment);
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
@@ -266,7 +262,6 @@ export class FastView {
     window.removeEventListener('keydown', this.onKeyDownBound);
     this.motion?.detach();
     this.monolith?.destroy();
-    this.glyphField?.destroy();
     if (this.clockTimer !== null) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
@@ -300,8 +295,6 @@ export class FastView {
 
     this.root.innerHTML = `
       <div class="fast-view" data-lenis-prevent>
-        <div class="fv-ambient-bleed" id="fv-ambient-bleed" aria-hidden="true"></div>
-        <canvas class="fv-glyph-canvas" id="fv-glyph-canvas" aria-hidden="true"></canvas>
         <div class="fv-edge-mask fv-edge-mask--top" aria-hidden="true"></div>
         <div class="fv-edge-mask fv-edge-mask--bottom" aria-hidden="true"></div>
         <div class="fv-grain" aria-hidden="true"></div>
@@ -558,8 +551,8 @@ export class FastView {
                   </div>
                 </div>
 
-                <!-- Calm open unboxed baseline: facts + direct channels separated purely by air -->
-                <div class="fv-about-meta-row" aria-label="Profile details and direct links">
+                <!-- Open borderless role facts + prominent interactive contact channels -->
+                <div class="fv-about-meta-row" aria-label="Profile details">
                   <div class="fv-ameta">
                     <span class="fv-fact-k">Role</span>
                     <span class="fv-ameta-v">${esc(owner.role)}</span>
@@ -572,23 +565,75 @@ export class FastView {
                     <span class="fv-fact-k">Status</span>
                     <span class="fv-ameta-v"><span class="fv-avail-dot" aria-hidden="true"></span>Open for SDE Internships</span>
                   </div>
-                  <div class="fv-ameta fv-ameta--channels">
-                    <span class="fv-fact-k">Direct</span>
-                    <div class="fv-achannels">
-                      <button
-                        type="button"
-                        class="fv-inline-copy"
-                        id="fv-dispatch-copy-email"
-                        data-fv-cursor="COPY EMAIL"
-                        aria-label="Copy email address ${esc(owner.email)}"
-                      >
-                        <span>Email</span>
-                        <span class="fv-hanko-mini" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
-                      </button>
-                      <a class="fv-inline-link" href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}" target="_blank" rel="noreferrer" data-fv-cursor="GITHUB ↗">GitHub ↗</a>
-                      <a class="fv-inline-link" href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}" target="_blank" rel="noreferrer" data-fv-cursor="LINKEDIN ↗">LinkedIn ↗</a>
-                    </div>
+                </div>
+
+                <div class="fv-channels" aria-label="Direct contact links">
+                  <div class="fv-ch fv-ch--mail fv-reg-frame" data-fv-dir-row>
+                    ${regCornersMarkup()}
+                    <span class="fv-dir-bg" aria-hidden="true"></span>
+                    <button
+                      type="button"
+                      class="fv-ch-mail-btn"
+                      id="fv-dispatch-copy-email"
+                      data-fv-cursor="COPY EMAIL"
+                      aria-label="Copy email address ${esc(owner.email)}"
+                    >
+                      <span class="fv-ch-top">
+                        <span class="fv-ch-k">01 / Direct Mail</span>
+                        <span class="fv-ch-stamp" id="fv-dispatch-stamp" aria-live="polite">Copy</span>
+                      </span>
+                      <span class="fv-ch-main">
+                        <span class="fv-ch-title">Email</span>
+                        <span class="fv-ch-sub">${esc(owner.email)}</span>
+                      </span>
+                    </button>
+                    <a
+                      class="fv-ch-mailto"
+                      href="mailto:${esc(owner.email)}"
+                      data-fv-cursor="OPEN MAIL ↗"
+                      aria-label="Open mail client to ${esc(owner.email)}"
+                    >↗</a>
                   </div>
+
+                  <a
+                    class="fv-ch fv-reg-frame"
+                    data-fv-dir-row
+                    href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
+                    target="_blank"
+                    rel="noreferrer"
+                    data-fv-cursor="GITHUB ↗"
+                  >
+                    ${regCornersMarkup()}
+                    <span class="fv-dir-bg" aria-hidden="true"></span>
+                    <span class="fv-ch-top">
+                      <span class="fv-ch-k">02 / Source Code</span>
+                      <span class="fv-ch-stamp">Repo ↗</span>
+                    </span>
+                    <span class="fv-ch-main">
+                      <span class="fv-ch-title">GitHub</span>
+                      <span class="fv-ch-sub">${esc(gh?.handle ?? '@ayush834-git')} · live commits &amp; builds</span>
+                    </span>
+                  </a>
+
+                  <a
+                    class="fv-ch fv-reg-frame"
+                    data-fv-dir-row
+                    href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
+                    target="_blank"
+                    rel="noreferrer"
+                    data-fv-cursor="LINKEDIN ↗"
+                  >
+                    ${regCornersMarkup()}
+                    <span class="fv-dir-bg" aria-hidden="true"></span>
+                    <span class="fv-ch-top">
+                      <span class="fv-ch-k">03 / Profile</span>
+                      <span class="fv-ch-stamp">Connect ↗</span>
+                    </span>
+                    <span class="fv-ch-main">
+                      <span class="fv-ch-title">LinkedIn</span>
+                      <span class="fv-ch-sub">in/${esc(li?.handle ?? 'ayush-singh')} · SDE internships</span>
+                    </span>
+                  </a>
                 </div>
               </div>
             </section>
@@ -864,10 +909,6 @@ export class FastView {
     `;
 
     this.motion = new FastViewMotion(this.root);
-    const glyphCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-glyph-canvas');
-    if (glyphCanvas) {
-      this.glyphField = new UnspoolingGlyphField(glyphCanvas, this.pigment);
-    }
     const monolithCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-monolith-canvas');
     const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
     if (monolithCanvas && heroHost) {
@@ -968,7 +1009,6 @@ export class FastView {
             (p, idx) => `
             <article
               class="fv-plate fv-plate--slot-${idx % 4}"
-              data-bleed="${esc(p.accentHex)}"
               style="--proj-tint:${esc(p.accentHex)};"
             >
               <div class="fv-plate-media">
@@ -1206,9 +1246,9 @@ export class FastView {
     const dispatchCopyBtn = this.root.querySelector<HTMLElement>('#fv-dispatch-copy-email');
     dispatchCopyBtn?.addEventListener('click', () => {
       triggerEmailCopy(
-        dispatchCopyBtn,
+        dispatchCopyBtn.closest<HTMLElement>('.fv-ch--mail'),
         this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null,
-        'COPY'
+        'Copy'
       );
     });
 

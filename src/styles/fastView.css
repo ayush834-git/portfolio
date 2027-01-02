@@ -311,37 +311,6 @@ body.is-fast-2d .cabin-cursor {
   transform-origin: center top;
 }
 
-/* Continuous Unspooling Colophon glyph river & soft per-project ambient color-bleed */
-.fv-ambient-bleed {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0;
-  background:
-    radial-gradient(62vmax circle at 24% 48%, var(--fv-bleed-color, transparent), transparent 68%),
-    radial-gradient(50vmax circle at 82% 58%, var(--fv-bleed-color, transparent), transparent 72%);
-  transition: opacity 920ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.fv-ambient-bleed.is-on {
-  opacity: 0.14;
-}
-
-html[data-fv-theme='light'] .fv-ambient-bleed.is-on {
-  opacity: 0.085;
-}
-
-.fv-glyph-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
-  display: block;
-}
-
 /* Soft atmospheric edge masks (p5aholic.me scroll dissolve — zero hard viewport clipping) */
 .fv-edge-mask {
   position: fixed;
@@ -2205,7 +2174,7 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 
 .fv-section {
   position: relative;
-  padding-block: clamp(5.2rem, 10vw, 8.8rem);
+  padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
   background: transparent;
   content-visibility: auto;
   contain-intrinsic-size: auto 760px;
@@ -2233,8 +2202,8 @@ html.fv-motion-ready [data-focus] {
   justify-content: space-between;
   align-items: flex-end;
   gap: 1.25rem 1.5rem;
-  padding-bottom: clamp(1rem, 2vw, 1.5rem);
-  margin-bottom: clamp(2.6rem, 4.8vw, 4rem);
+  padding-bottom: clamp(1.75rem, 3vw, 2.5rem);
+  margin-bottom: clamp(1.75rem, 3.2vw, 2.6rem);
 }
 
 .fv-section-head > * {
@@ -2280,7 +2249,7 @@ html.fv-motion-ready [data-focus] {
 /* ── 01 / Open Borderless Approach (Zero sidebar, zero boxes, generous ma) ── */
 
 .fv-open-about {
-  padding-block: clamp(5.8rem, 11vw, 9.6rem);
+  padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
   content-visibility: visible;
 }
 
@@ -2319,13 +2288,177 @@ html.fv-motion-ready [data-focus] {
   width: clamp(188px, 16.5vw, 224px);
 }
 
-/* Open borderless baseline row beneath portrait + manifesto */
+/* Open role metadata row beneath portrait + manifesto */
 .fv-about-meta-row {
-  margin-top: clamp(3.4rem, 6.2vw, 5.2rem);
+  margin-top: clamp(2.8rem, 5vw, 4.1rem);
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.15fr) minmax(0, 1.05fr) minmax(0, 1.25fr);
-  gap: 1.75rem 2.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem 2.5rem;
   align-items: start;
+}
+
+/* Prominent Interactive Contact Channels (directional ink-wipe + corner locks + Hanko stamp) */
+.fv-channels {
+  margin-top: clamp(2rem, 3.6vw, 2.8rem);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.fv-ch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.35rem;
+  min-height: 122px;
+  padding: 1.15rem 1.3rem 1.2rem;
+  border-radius: 2px;
+  border: 1px solid var(--fv-line-strong);
+  background: var(--fv-surface);
+  color: var(--fv-ink);
+  text-decoration: none;
+  overflow: hidden;
+  transition: border-color 240ms ease, color 260ms ease, transform 240ms var(--fv-ease-osmo);
+}
+
+.fv-ch:hover,
+.fv-ch:focus-within {
+  border-color: var(--fv-accent);
+  color: var(--fv-bg);
+  transform: translate3d(0, -2px, 0);
+}
+
+.fv-ch > .fv-dir-bg {
+  background: var(--fv-ink);
+}
+
+.fv-ch:focus-visible > .fv-dir-bg {
+  transform: translate3d(0, 0, 0);
+}
+
+.fv-ch > *:not(.fv-dir-bg):not(.fv-reg) {
+  position: relative;
+  z-index: 2;
+}
+
+.fv-ch--mail {
+  padding: 0;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+}
+
+.fv-ch-mail-btn {
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 1.15rem 1rem 1.2rem 1.3rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.35rem;
+  cursor: pointer;
+}
+
+.fv-ch-mailto {
+  width: 3.1rem;
+  flex: 0 0 3.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px dashed var(--fv-line-strong);
+  color: inherit;
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  transition: border-color 240ms ease, color 240ms ease, background-color 240ms ease;
+}
+
+.fv-ch--mail:hover .fv-ch-mailto,
+.fv-ch--mail:focus-within .fv-ch-mailto {
+  border-left-color: color-mix(in srgb, var(--fv-bg) 28%, transparent);
+}
+
+.fv-ch-mailto:hover {
+  color: var(--fv-accent);
+  background: color-mix(in srgb, var(--fv-accent) 12%, transparent);
+}
+
+.fv-ch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fv-ch-k {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.fv-ch-stamp {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 0.24rem 0.52rem;
+  border: 1px solid var(--fv-line-strong);
+  border-radius: 1px;
+  color: inherit;
+  white-space: nowrap;
+  transition: border-color 220ms ease, background-color 220ms ease, color 220ms ease, transform 240ms var(--fv-spring-detent);
+}
+
+.fv-ch:hover .fv-ch-stamp,
+.fv-ch:focus-within .fv-ch-stamp {
+  border-color: var(--fv-accent);
+  color: var(--fv-accent);
+}
+
+.fv-ch--mail.is-copied .fv-ch-stamp {
+  background: var(--fv-accent);
+  border-color: var(--fv-accent);
+  color: var(--fv-accent-ink);
+  transform: rotate(-5deg) scale(1.08);
+}
+
+.fv-ch-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.fv-ch-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.38rem, 2.2vw, 1.85rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.028em;
+}
+
+.fv-ch-sub {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 960px) {
+  .fv-channels {
+    grid-template-columns: 1fr;
+  }
 }
 
 .fv-ameta {
@@ -2707,12 +2840,12 @@ html.fv-motion-ready [data-focus] {
   color: var(--fv-bg);
 }
 
-/* ── 02 / Selected Work — Borderless Asymmetric Stage + Ambient Bleed + Tonal Matte ── */
+/* ── 02 / Selected Work — Clean Full-Width Asymmetric Plates + Tonal Matte ── */
 
 .fv-plates {
   display: flex;
   flex-direction: column;
-  gap: clamp(5.5rem, 10vw, 8.8rem);
+  gap: clamp(3.8rem, 6.6vw, 5.6rem);
 }
 
 .fv-plate {
@@ -2739,18 +2872,30 @@ html.fv-motion-ready .fv-plates .fv-plate:not(.is-spotlight):not(:hover):not(:fo
   opacity: 1;
 }
 
-/* Asymmetric gallery cadence across invisible 12-col grid (zero divider lines!) */
-.fv-plate--slot-0 .fv-plate-media { grid-column: 1 / span 8; }
-.fv-plate--slot-0 .fv-plate-info  { grid-column: 9 / span 4; }
-
-.fv-plate--slot-1 .fv-plate-info  { grid-column: 1 / span 4; order: 1; }
-.fv-plate--slot-1 .fv-plate-media { grid-column: 5 / span 8; order: 2; }
-
-.fv-plate--slot-2 .fv-plate-media { grid-column: 2 / span 7; }
+/* Clean symmetric full-width alternating cadence (Velora flush left like VaaniLedger!) */
+.fv-plate--slot-0 .fv-plate-media,
+.fv-plate--slot-2 .fv-plate-media { grid-column: 1 / span 8; }
+.fv-plate--slot-0 .fv-plate-info,
 .fv-plate--slot-2 .fv-plate-info  { grid-column: 9 / span 4; }
 
+.fv-plate--slot-1 .fv-plate-info,
 .fv-plate--slot-3 .fv-plate-info  { grid-column: 1 / span 4; order: 1; }
+.fv-plate--slot-1 .fv-plate-media,
 .fv-plate--slot-3 .fv-plate-media { grid-column: 5 / span 8; order: 2; }
+
+/* Crop tiny dark corner badge on Velora's right edge cleanly */
+.fv-plate--slot-2 .fv-plate-frame img {
+  object-position: left center;
+  transform-origin: left center;
+  scale: 1.12;
+}
+html.fv-motion-ready .fv-plate--slot-2.is-revealed .fv-plate-frame img {
+  scale: 1.12;
+}
+html.fv-motion-ready .fv-plate--slot-2.is-revealed .fv-plate-shell:hover .fv-plate-frame img,
+html.fv-motion-ready .fv-plate--slot-2.is-revealed .fv-plate-shell:focus-within .fv-plate-frame img {
+  scale: 1.15;
+}
 
 .fv-plate-info {
   position: sticky;
@@ -2806,6 +2951,10 @@ html[data-fv-theme='light'] .fv-plate:hover .fv-plate-matte {
     order: initial;
     position: static;
   }
+}
+
+.fv-plate-matte .fv-reg {
+  pointer-events: none;
 }
 
 .fv-plate-shell {
@@ -3865,8 +4014,8 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
 
 .fv-contact {
   position: relative;
-  padding-top: clamp(5.5rem, 11vw, 9rem);
-  padding-bottom: 2.5rem;
+  padding-top: clamp(4.5rem, 9vw, 7.5rem);
+  padding-bottom: 2.2rem;
   background: transparent;
 }
 
@@ -4799,8 +4948,7 @@ html.fv-has-reticle .fast-view select {
     transition: none !important;
   }
   .fv-plate-reveal-canvas,
-  .fv-plate-sheen,
-  .fv-ambient-bleed {
+  .fv-plate-sheen {
     display: none !important;
   }
   .fv-stage-wrap,

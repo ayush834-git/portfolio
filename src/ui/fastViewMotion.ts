@@ -160,6 +160,7 @@ export class FastViewMotion {
 
     this.bindTickerHover();
     this.bindPlateMicroTilt();
+    this.bindDirectionalRows(this.root);
     this.observeSections();
     this.observeProcessLine();
     this.refreshPlates();
@@ -465,7 +466,6 @@ export class FastViewMotion {
         if (bestIdx >= 0 && bestH > 40) {
           plates.forEach((p, idx) => p.classList.toggle('is-spotlight', idx === bestIdx));
           this.setWorkOdom(bestIdx);
-          this.syncAmbientBleed(plates[bestIdx]?.dataset.bleed ?? null);
         }
       },
       { threshold: [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1], rootMargin: '-22% 0px -22% 0px' }
@@ -483,17 +483,6 @@ export class FastViewMotion {
       this.plateFocusObserver?.observe(p);
     });
     this.setWorkOdom(0);
-  }
-
-  private syncAmbientBleed(hex: string | null): void {
-    const bleed = this.root.querySelector<HTMLElement>('#fv-ambient-bleed');
-    if (!bleed) return;
-    if (!hex) {
-      bleed.classList.remove('is-on');
-      return;
-    }
-    bleed.style.setProperty('--fv-bleed-color', hex);
-    bleed.classList.add('is-on');
   }
 
   private setWorkOdom(idx: number): void {
@@ -549,13 +538,9 @@ export class FastViewMotion {
           el.dataset.focus = el === bestEl ? 'active' : 'ambient';
         });
         if (bestEl.id !== 'fv-work') {
-          this.syncAmbientBleed(null);
           if (bestEl.id === 'fv-about' || bestEl.id === 'fv-hero-stage') {
             this.setWorkOdom(0);
           }
-        } else {
-          const spot = this.root.querySelector<HTMLElement>('.fv-plate.is-spotlight');
-          this.syncAmbientBleed(spot?.dataset.bleed ?? null);
         }
         const nextIdx = idxMap[bestEl.id];
         if (nextIdx && nextIdx !== this.activeSectionIdx) {
