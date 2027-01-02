@@ -5,6 +5,7 @@
  */
 
 import { renderBayerProofCanvas, type AsciiTheme } from './fastViewAscii.ts';
+import type { Pigment } from './fastViewPigments.ts';
 
 export const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
 
@@ -125,6 +126,7 @@ export class FastViewMotion {
 
   private activeSectionIdx = '01';
   private currentTheme: AsciiTheme = 'dark';
+  private currentPigment: Pigment | null = null;
   private sectionObserver: IntersectionObserver | null = null;
   private revealObserver: IntersectionObserver | null = null;
   private plateRevealObserver: IntersectionObserver | null = null;
@@ -157,6 +159,7 @@ export class FastViewMotion {
     }
 
     this.bindTickerHover();
+    this.bindPlateMicroTilt();
     this.observeSections();
     this.observeProcessLine();
     this.refreshPlates();
@@ -332,9 +335,35 @@ export class FastViewMotion {
     this.cleanupFns.push(() => grid.removeEventListener('pointermove', onMove));
   }
 
-  /** Keeps theme polarity synced for one-shot Bayer halftone plate reveals. */
-  public setTheme(theme: AsciiTheme): void {
+  /** Keeps active pigment polarity & exact ink colors synced for one-shot Bayer reveals. */
+  public setTheme(theme: AsciiTheme, pigment?: Pigment): void {
     this.currentTheme = theme;
+    if (pigment) this.currentPigment = pigment;
+  }
+
+  /** Subtle damped micro-tilt (±1.6deg) on Work plates for tactile physical depth. */
+  private bindPlateMicroTilt(): void {
+    if (!isFinePointer() || prefersReducedMotion()) return;
+    const onMove = (e: PointerEvent) => {
+      const shell = (e.target as HTMLElement | null)?.closest<HTMLElement>('.fv-plate-matte');
+      if (!shell) return;
+      const r = shell.getBoundingClientRect();
+      const nx = ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+      const ny = ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
+      shell.style.transform = `perspective(1100px) rotateY(${(nx * 1.65).toFixed(2)}deg) rotateX(${(-ny * 1.35).toFixed(2)}deg)`;
+    };
+    const onOut = (e: PointerEvent) => {
+      const shell = (e.target as HTMLElement | null)?.closest<HTMLElement>('.fv-plate-matte');
+      if (shell && !shell.contains(e.relatedTarget as Node | null)) {
+        shell.style.transform = '';
+      }
+    };
+    this.root.addEventListener('pointermove', onMove, { passive: true });
+    this.root.addEventListener('pointerout', onOut, { passive: true });
+    this.cleanupFns.push(() => {
+      this.root.removeEventListener('pointermove', onMove);
+      this.root.removeEventListener('pointerout', onOut);
+    });
   }
 
   private triggerPlateReveal(plate: HTMLElement): void {
@@ -352,7 +381,14 @@ export class FastViewMotion {
       // One-shot halftone render (0% ongoing GPU loop): draw Bayer ink proof, then shutter-wipe it away
       if (img && cv && img.complete && img.naturalWidth > 0) {
         cv.hidden = false;
-        renderBayerProofCanvas(img, cv, this.currentTheme);
+        renderBayerProofCanvas(
+          img,
+          cv,
+          this.currentTheme,
+          this.currentPigment
+            ? { paper: this.currentPigment.hex.bg, ink: this.currentPigment.hex.ink, accent: this.currentPigment.hex.accent }
+            : undefined
+        );
         void cv.offsetWidth;
       }
       plate.classList.add('is-revealed');
@@ -429,6 +465,7 @@ export class FastViewMotion {
         if (bestIdx >= 0 && bestH > 40) {
           plates.forEach((p, idx) => p.classList.toggle('is-spotlight', idx === bestIdx));
           this.setWorkOdom(bestIdx);
+          this.syncAmbientBleed(plates[bestIdx]?.dataset.bleed ?? null);
         }
       },
       { threshold: [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1], rootMargin: '-22% 0px -22% 0px' }
@@ -446,6 +483,17 @@ export class FastViewMotion {
       this.plateFocusObserver?.observe(p);
     });
     this.setWorkOdom(0);
+  }
+
+  private syncAmbientBleed(hex: string | null): void {
+    const bleed = this.root.querySelector<HTMLElement>('#fv-ambient-bleed');
+    if (!bleed) return;
+    if (!hex) {
+      bleed.classList.remove('is-on');
+      return;
+    }
+    bleed.style.setProperty('--fv-bleed-color', hex);
+    bleed.classList.add('is-on');
   }
 
   private setWorkOdom(idx: number): void {
@@ -500,6 +548,15 @@ export class FastViewMotion {
         targets.forEach((el) => {
           el.dataset.focus = el === bestEl ? 'active' : 'ambient';
         });
+        if (bestEl.id !== 'fv-work') {
+          this.syncAmbientBleed(null);
+          if (bestEl.id === 'fv-about' || bestEl.id === 'fv-hero-stage') {
+            this.setWorkOdom(0);
+          }
+        } else {
+          const spot = this.root.querySelector<HTMLElement>('.fv-plate.is-spotlight');
+          this.syncAmbientBleed(spot?.dataset.bleed ?? null);
+        }
         const nextIdx = idxMap[bestEl.id];
         if (nextIdx && nextIdx !== this.activeSectionIdx) {
           this.activeSectionIdx = nextIdx;

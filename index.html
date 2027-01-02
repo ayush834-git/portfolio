@@ -47,13 +47,31 @@
     />
     <script>
       (function () {
+        var MAP = {
+          'washi-cinnabar': { pol: 'light', bg: '#F4F0E6', ink: '#1E1510', acc: '#BA271E' },
+          'matcha-cedar':   { pol: 'light', bg: '#E9EFDC', ink: '#162010', acc: '#824421' },
+          'linen-forest':   { pol: 'light', bg: '#F4EDE0', ink: '#112416', acc: '#2B6842' },
+          'sumi-vermilion': { pol: 'dark',  bg: '#110E0B', ink: '#EBE6DA', acc: '#F46043' },
+          'cyanotype-bone': { pol: 'dark',  bg: '#0B233C', ink: '#F0ECE0', acc: '#81CDDD' },
+          'cobalt-saffron': { pol: 'dark',  bg: '#08132F', ink: '#F1EADA', acc: '#F1BC30' }
+        };
         try {
-          var saved = localStorage.getItem('fv_theme');
-          var theme = saved === 'light' || saved === 'dark'
-            ? saved
-            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-          document.documentElement.dataset.fvTheme = theme;
+          var pid = localStorage.getItem('fv_pigment');
+          if (!pid || !MAP[pid]) {
+            var legacy = localStorage.getItem('fv_theme');
+            var preferLight = legacy === 'light' || (!legacy && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+            pid = preferLight ? 'washi-cinnabar' : 'sumi-vermilion';
+          }
+          var p = MAP[pid];
+          var r = document.documentElement;
+          r.dataset.fvPigment = pid;
+          r.dataset.fvTheme = p.pol;
+          r.style.colorScheme = p.pol;
+          r.style.setProperty('--fv-bg', p.bg);
+          r.style.setProperty('--fv-ink', p.ink);
+          r.style.setProperty('--fv-accent', p.acc);
         } catch (e) {
+          document.documentElement.dataset.fvPigment = 'sumi-vermilion';
           document.documentElement.dataset.fvTheme = 'dark';
         }
       })();

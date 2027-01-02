@@ -8,11 +8,11 @@ import {
   renderCircularAsciiPortrait,
   type AsciiTheme,
 } from './fastViewAscii.ts';
+import { UnspoolingGlyphField } from './fastViewGlyphField.ts';
 import { buildPlotterLoaderMarkup, playPlotterLoader } from './fastViewLoader.ts';
 import { MONOLITH_LABELS, MonolithHero, type MonolithForm } from './fastViewMonolith.ts';
 import {
   FastViewMotion,
-  applyThemeSnap,
   get2dPlateUrl,
   hankoBtnMarkup,
   runViewTransition,
@@ -20,6 +20,15 @@ import {
   splitWordsMarkup,
 } from './fastViewMotion.ts';
 import { FastViewOverlays } from './fastViewOverlays.ts';
+import {
+  PIGMENTS,
+  applyPigmentVars,
+  applyPigmentWithWipe,
+  getInitialPigment,
+  getPigment,
+  savePigment,
+  type Pigment,
+} from './fastViewPigments.ts';
 
 function esc(value: string): string {
   return value
@@ -61,20 +70,6 @@ export interface FastViewCallbacks {
   onCopyEmail: (email: string) => void;
 }
 
-const TICKER_ITEMS = [
-  'THREE.JS & WEBGL2',
-  'GLSL RAYMARCH',
-  'BAYER 8×8 DITHER',
-  'BLENDER CYCLES GI',
-  'TYPESCRIPT',
-  'NEXT.JS',
-  'SUPABASE',
-  'GROQ / LLAMA',
-  'TWILIO WEBHOOKS',
-  'ZOD CONTRACTS',
-  'VISUAL QA',
-];
-
 const FORMA_NODES: Record<string, { title: string; detail: string }> = {
   prompt: { title: 'USER PROMPT', detail: 'Natural language intent passed to local runtime without cloud API keys.' },
   gemma: { title: 'GEMMA 3 4B · OLLAMA', detail: 'On-device 4B model running locally with strict JSON schema guidance.' },
@@ -111,6 +106,7 @@ export class FastView {
   private workMode: 'plates' | 'index' = 'plates';
   private archiveMode: 'strip' | 'sheet' = 'strip';
   private activeStripIdx = 3; // Highlight Invenza'26 3rd-place winner frame by default!
+  private pigment: Pigment = getInitialPigment();
   private theme: AsciiTheme = 'dark';
   private menuOpen = false;
   private activeShojiIdx = 1;
@@ -119,6 +115,7 @@ export class FastView {
   private motion: FastViewMotion | null = null;
   private overlays: FastViewOverlays | null = null;
   private monolith: MonolithHero | null = null;
+  private glyphField: UnspoolingGlyphField | null = null;
   private stopLoader: (() => void) | null = null;
   private tetherRaf = 0;
   private readonly shojiItems: ShojiItem[] = [
@@ -181,39 +178,50 @@ export class FastView {
 
   constructor(private readonly cb: FastViewCallbacks) {
     this.root = document.getElementById('fast-view-root');
-    const init = document.documentElement.dataset.fvTheme;
-    this.theme = init === 'light' ? 'light' : 'dark';
+    this.pigment = getInitialPigment();
+    this.theme = this.pigment.polarity;
   }
 
-  private setTheme(next: AsciiTheme): void {
-    applyThemeSnap(() => {
-      this.theme = next;
-      document.documentElement.dataset.fvTheme = next;
-      try {
-        localStorage.setItem('fv_theme', next);
-      } catch {
-        /* storage unavailable */
-      }
-      this.monolith?.setTheme(next);
-      this.motion?.setTheme(next);
-      this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
-        const isLight = next === 'light';
-        btn.setAttribute('aria-pressed', String(isLight));
-        btn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
-        const label = btn.querySelector('.fv-theme-label');
-        if (label) label.textContent = isLight ? 'Dark' : 'Light';
-      });
+  private setPigment(next: Pigment, triggerEl?: HTMLElement | null): void {
+    if (next.id === this.pigment.id) return;
+    void applyPigmentWithWipe(triggerEl ?? null, () => {
+      this.pigment = next;
+      this.theme = next.polarity;
+      applyPigmentVars(next);
+      savePigment(next);
+      this.monolith?.setPigment(next, true);
+      this.glyphField?.setPigment(next, true);
+      this.motion?.setTheme(next.polarity, next);
+      this.syncPigmentUI(next);
       this.root?.querySelectorAll<HTMLElement>('.fv-proof-active').forEach((wrap) => {
         const img = wrap.querySelector<HTMLImageElement>('img');
         const cv = wrap.querySelector<HTMLCanvasElement>('.fv-proof-canvas');
-        if (img && cv) renderBayerProofCanvas(img, cv, next);
+        if (img && cv) {
+          renderBayerProofCanvas(img, cv, next.polarity, {
+            paper: next.hex.bg,
+            ink: next.hex.ink,
+            accent: next.hex.accent,
+          });
+        }
       });
       this.paintAsciiPortrait(next);
     });
   }
 
+  private syncPigmentUI(p: Pigment): void {
+    const dock = this.root?.querySelector<HTMLElement>('#fv-pigment-dock');
+    dock?.querySelectorAll<HTMLButtonElement>('[data-fv-pigment]').forEach((btn) => {
+      const active = btn.dataset.fvPigment === p.id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const readout = this.root?.querySelector('#fv-pigment-readout');
+    if (readout) readout.textContent = p.shortName;
+  }
+
   public show(): void {
     if (!this.root) return;
+    applyPigmentVars(this.pigment);
     if (!this.mounted) {
       this.render();
       this.mounted = true;
@@ -224,11 +232,13 @@ export class FastView {
     document.body.style.overflow = '';
     this.root.hidden = false;
     window.addEventListener('keydown', this.onKeyDownBound);
-    this.motion?.setTheme(this.theme);
+    this.motion?.setTheme(this.theme, this.pigment);
     this.motion?.attach();
     this.motion?.syncModePill(this.workMode);
+    this.syncPigmentUI(this.pigment);
     this.monolith?.start();
-    this.paintAsciiPortrait(this.theme);
+    this.glyphField?.start();
+    this.paintAsciiPortrait(this.pigment);
     this.clockTimer = window.setInterval(() => {
       const clock = this.root?.querySelector('#fv-clock');
       if (clock) clock.textContent = `HYD · ${getHyderabadTime()} IST`;
@@ -256,6 +266,7 @@ export class FastView {
     window.removeEventListener('keydown', this.onKeyDownBound);
     this.motion?.detach();
     this.monolith?.destroy();
+    this.glyphField?.destroy();
     if (this.clockTimer !== null) {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
@@ -269,7 +280,8 @@ export class FastView {
     if (!this.root) return;
     const { owner, hero, about, projects, capabilities, process, contact } = PORTFOLIO;
     const bonusEntries = BLOG_ENTRIES.filter((b) => b.tag === 'AniSpin' || b.tag === 'Forma');
-    const marqueeHalf = TICKER_ITEMS.map((item) => `<span class="fv-marquee-item">${esc(item)}</span>`).join('');
+    const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
+    const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
 
     const socialLinks = owner.socials
       .map((s) => `<a class="fv-footer-link" href="${esc(s.href)}" target="_blank" rel="noreferrer">${esc(s.label)} ↗</a>`)
@@ -288,6 +300,10 @@ export class FastView {
 
     this.root.innerHTML = `
       <div class="fast-view" data-lenis-prevent>
+        <div class="fv-ambient-bleed" id="fv-ambient-bleed" aria-hidden="true"></div>
+        <canvas class="fv-glyph-canvas" id="fv-glyph-canvas" aria-hidden="true"></canvas>
+        <div class="fv-edge-mask fv-edge-mask--top" aria-hidden="true"></div>
+        <div class="fv-edge-mask fv-edge-mask--bottom" aria-hidden="true"></div>
         <div class="fv-grain" aria-hidden="true"></div>
         ${buildPlotterLoaderMarkup()}
         <a class="fv-skip-link" href="#fv-work">Skip to selected work</a>
@@ -306,16 +322,23 @@ export class FastView {
             </div>
 
             <div class="fv-header-right">
-              <button
-                type="button"
-                class="fv-theme-toggle"
-                data-fv-theme-toggle
-                aria-pressed="${this.theme === 'light' ? 'true' : 'false'}"
-                aria-label="${this.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}"
-              >
-                <span class="fv-theme-dot" aria-hidden="true"></span>
-                <span class="fv-theme-label">${this.theme === 'light' ? 'Dark' : 'Light'}</span>
-              </button>
+              <div class="fv-pigment-dock" id="fv-pigment-dock" role="group" aria-label="Color pigment presets">
+                <div class="fv-pigment-strip">
+                  ${PIGMENTS.map(
+                    (p) => `
+                    <button
+                      type="button"
+                      class="fv-swatch ${p.id === this.pigment.id ? 'is-active' : ''}"
+                      data-fv-pigment="${esc(p.id)}"
+                      style="--sw-bg:${esc(p.hex.bg)};--sw-acc:${esc(p.hex.accent)};"
+                      aria-pressed="${p.id === this.pigment.id ? 'true' : 'false'}"
+                      aria-label="${esc(p.name)} (${esc(p.polarity)})"
+                      title="${esc(p.name)}"
+                    ></button>`
+                  ).join('')}
+                </div>
+                <span class="fv-pigment-readout" id="fv-pigment-readout" aria-hidden="true">${esc(this.pigment.shortName)}</span>
+              </div>
 
               <button
                 type="button"
@@ -488,13 +511,11 @@ export class FastView {
               </div>
             </section>
 
-            <!-- ── 01 / Unified Washi Monograph Spread (Facts + Links + Portrait + Approach) ── -->
-            <section class="fv-section fv-monograph" id="fv-about">
-              <div class="fv-sec-rule" aria-hidden="true"></div>
+            <!-- ── 01 / Open Borderless Approach (Zero sidebar, zero boxes, generous ma air) ── -->
+            <section class="fv-section fv-open-about" id="fv-about">
               <div class="fv-shell">
-                <div class="fv-monograph-grid">
-                  <!-- Sticky Hashira Left Rail (Zero boxes — hairlines + ma whitespace only) -->
-                  <aside class="fv-hashira" aria-label="Profile facts and direct contact links">
+                <div class="fv-about-spread">
+                  <div class="fv-about-portrait">
                     <div class="fv-portrait-card" id="fv-portrait-card">
                       <button
                         type="button"
@@ -522,117 +543,58 @@ export class FastView {
                         </span>
                       </button>
                       <div class="fv-portrait-meta">
-                        <span class="fv-portrait-cap">FIG 01 · AYUSH SINGH</span>
+                        <span class="fv-portrait-cap">AYUSH SINGH</span>
                         <span class="fv-portrait-mode" id="fv-portrait-mode">ASCII · HOVER / CLICK</span>
                       </div>
                     </div>
+                  </div>
 
-                    <dl class="fv-hashira-facts">
-                      <div class="fv-hfact">
-                        <dt>Role</dt>
-                        <dd>${esc(owner.role)}</dd>
-                      </div>
-                      <div class="fv-hfact">
-                        <dt>Education</dt>
-                        <dd>B.Tech CSE · GCET Hyderabad</dd>
-                      </div>
-                      <div class="fv-hfact">
-                        <dt>Availability</dt>
-                        <dd><span class="fv-avail-dot" aria-hidden="true"></span>${esc(owner.availability)}</dd>
-                      </div>
-                    </dl>
-
-                    <div class="fv-hashira-links" aria-label="Direct contact channels">
-                      ${(() => {
-                        const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
-                        const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
-                        return `
-                          <div class="fv-hlink fv-hlink--mail">
-                            <button
-                              type="button"
-                              class="fv-hlink-copy"
-                              id="fv-dispatch-copy-email"
-                              data-fv-cursor="COPY EMAIL"
-                              aria-label="Copy email address ${esc(owner.email)}"
-                            >
-                              <span class="fv-hlink-main">
-                                <span class="fv-hanko-dot" aria-hidden="true"></span>
-                                <span class="fv-hlink-label">Email</span>
-                              </span>
-                              <span class="fv-hanko-stamp" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
-                            </button>
-                            <a
-                              class="fv-hlink-sub"
-                              href="mailto:${esc(owner.email)}"
-                              data-fv-cursor="OPEN MAIL ↗"
-                              aria-label="Send email to ${esc(owner.email)}"
-                            >${esc(owner.email)} ↗</a>
-                          </div>
-
-                          <a
-                            class="fv-hlink"
-                            href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
-                            target="_blank"
-                            rel="noreferrer"
-                            data-fv-cursor="GITHUB ↗"
-                          >
-                            <span class="fv-hlink-row">
-                              <span class="fv-hlink-label">GitHub</span>
-                              <span class="fv-hlink-meta">${esc(gh?.handle ?? '@ayush834-git')} ↗</span>
-                            </span>
-                          </a>
-
-                          <a
-                            class="fv-hlink"
-                            href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
-                            target="_blank"
-                            rel="noreferrer"
-                            data-fv-cursor="LINKEDIN ↗"
-                          >
-                            <span class="fv-hlink-row">
-                              <span class="fv-hlink-label">LinkedIn</span>
-                              <span class="fv-hlink-meta">in/${esc(li?.handle ?? 'ayush-singh')} ↗</span>
-                            </span>
-                          </a>
-                        `;
-                      })()}
-                    </div>
-                  </aside>
-
-                  <!-- Open Manifesto Canvas (Col 5 stays intentionally empty ma void on desktop) -->
                   <div class="fv-manifesto-col">
-                    <span class="fv-eyebrow">※ 01 — Approach · ${esc(owner.school)}</span>
+                    <span class="fv-eyebrow">01 · Approach</span>
                     <h2 class="fv-manifesto" id="fv-manifesto">${splitWordsMarkup(about.heading, esc)}</h2>
                     <div class="fv-two-col-copy">
                       ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
                     </div>
-                    <div class="fv-kv-grid">
-                      ${about.highlights
-                        .map(
-                          (h) => `
-                          <div class="fv-kv-cell">
-                            <span class="fv-fact-k">${esc(h.label)}</span>
-                            <span class="fv-fact-v" style="margin-top:0.32rem;">${esc(h.value)}</span>
-                          </div>`
-                        )
-                        .join('')}
+                  </div>
+                </div>
+
+                <!-- Calm open unboxed baseline: facts + direct channels separated purely by air -->
+                <div class="fv-about-meta-row" aria-label="Profile details and direct links">
+                  <div class="fv-ameta">
+                    <span class="fv-fact-k">Role</span>
+                    <span class="fv-ameta-v">${esc(owner.role)}</span>
+                  </div>
+                  <div class="fv-ameta">
+                    <span class="fv-fact-k">Education</span>
+                    <span class="fv-ameta-v">B.Tech CSE · GCET Hyderabad</span>
+                  </div>
+                  <div class="fv-ameta">
+                    <span class="fv-fact-k">Status</span>
+                    <span class="fv-ameta-v"><span class="fv-avail-dot" aria-hidden="true"></span>Open for SDE Internships</span>
+                  </div>
+                  <div class="fv-ameta fv-ameta--channels">
+                    <span class="fv-fact-k">Direct</span>
+                    <div class="fv-achannels">
+                      <button
+                        type="button"
+                        class="fv-inline-copy"
+                        id="fv-dispatch-copy-email"
+                        data-fv-cursor="COPY EMAIL"
+                        aria-label="Copy email address ${esc(owner.email)}"
+                      >
+                        <span>Email</span>
+                        <span class="fv-hanko-mini" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
+                      </button>
+                      <a class="fv-inline-link" href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}" target="_blank" rel="noreferrer" data-fv-cursor="GITHUB ↗">GitHub ↗</a>
+                      <a class="fv-inline-link" href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}" target="_blank" rel="noreferrer" data-fv-cursor="LINKEDIN ↗">LinkedIn ↗</a>
                     </div>
                   </div>
                 </div>
               </div>
             </section>
 
-            <!-- Quiet transparent hairline marquee doorway into Selected Work -->
-            <div class="fv-marquee fv-marquee--seam" id="fv-marquee" aria-label="Technical stack marquee">
-              <div class="fv-marquee-rail" id="fv-marquee-rail">
-                <div>${marqueeHalf}</div>
-                <div aria-hidden="true">${marqueeHalf}</div>
-              </div>
-            </div>
-
             <!-- ── 02 / Selected Work ── -->
             <section class="fv-section" id="fv-work">
-              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
@@ -662,7 +624,6 @@ export class FastView {
 
             <!-- ── 03 / Lab & Experiments ── -->
             <section class="fv-section" id="fv-lab">
-              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
@@ -743,7 +704,6 @@ export class FastView {
 
             <!-- ── 04 / Capabilities ── -->
             <section class="fv-section" id="fv-process">
-              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
@@ -797,7 +757,6 @@ export class FastView {
 
             <!-- ── 05 / Field Moments Archive (Filmstrip Accordion ↔ 35mm Contact Sheet) ── -->
             <section class="fv-section" id="fv-archive">
-              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div class="fv-section-head-left">
@@ -821,7 +780,6 @@ export class FastView {
 
           <!-- ── 06 / Monumental Contact & Printer's Colophon Footer ── -->
           <footer class="fv-contact" id="fv-contact">
-            <div class="fv-sec-rule" aria-hidden="true"></div>
             <div class="fv-shell">
               <span class="fv-eyebrow">※ 06 — Contact · ${esc(owner.availability)}</span>
               <h2 class="fv-contact-display">
@@ -906,10 +864,14 @@ export class FastView {
     `;
 
     this.motion = new FastViewMotion(this.root);
+    const glyphCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-glyph-canvas');
+    if (glyphCanvas) {
+      this.glyphField = new UnspoolingGlyphField(glyphCanvas, this.pigment);
+    }
     const monolithCanvas = this.root.querySelector<HTMLCanvasElement>('#fv-monolith-canvas');
     const heroHost = this.root.querySelector<HTMLElement>('#fv-hero-stage');
     if (monolithCanvas && heroHost) {
-      this.monolith = new MonolithHero(monolithCanvas, heroHost, this.theme, (form) => {
+      this.monolith = new MonolithHero(monolithCanvas, heroHost, this.pigment, (form) => {
         this.syncFormChips(form);
       });
     }
@@ -985,7 +947,10 @@ export class FastView {
               >
                 <span class="fv-dir-bg" aria-hidden="true"></span>
                 <span class="fv-index-num">${esc(p.index)}</span>
-                <span class="fv-index-title">${esc(p.title)}</span>
+                <span class="fv-index-title-cell">
+                  <span class="fv-index-title">${esc(p.title)}</span>
+                  <span class="fv-index-leader" aria-hidden="true"></span>
+                </span>
                 <span class="fv-index-meta">${esc(p.category)}</span>
                 <span class="fv-index-meta">${esc(p.year)}</span>
                 <span class="fv-index-metric">${esc(p.metrics[0]?.value ?? '')}</span>
@@ -1001,18 +966,23 @@ export class FastView {
         ${projects
           .map(
             (p, idx) => `
-            <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}">
-              <span class="fv-plate-toprule" aria-hidden="true"></span>
+            <article
+              class="fv-plate fv-plate--slot-${idx % 4}"
+              data-bleed="${esc(p.accentHex)}"
+              style="--proj-tint:${esc(p.accentHex)};"
+            >
               <div class="fv-plate-media">
-                <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
-                  ${regCornersMarkup()}
-                  <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
-                    <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
-                    <canvas class="fv-plate-reveal-canvas" aria-hidden="true" hidden></canvas>
-                    <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
-                    <span class="fv-plate-sheen" aria-hidden="true"></span>
-                  </button>
-                  <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
+                <div class="fv-plate-matte">
+                  <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
+                    ${regCornersMarkup()}
+                    <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
+                      <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
+                      <canvas class="fv-plate-reveal-canvas" aria-hidden="true" hidden></canvas>
+                      <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
+                      <span class="fv-plate-sheen" aria-hidden="true"></span>
+                    </button>
+                    <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
+                  </div>
                 </div>
               </div>
               <div class="fv-plate-info">
@@ -1092,14 +1062,19 @@ export class FastView {
     if (metaB) metaB.textContent = item.metaB;
   }
 
-  private paintAsciiPortrait(theme: AsciiTheme = this.theme): void {
+  private paintAsciiPortrait(pigment: Pigment = this.pigment): void {
     const img = this.root?.querySelector<HTMLImageElement>('#fv-portrait-img');
     const cv = this.root?.querySelector<HTMLCanvasElement>('#fv-portrait-canvas');
     if (!img || !cv) return;
+    const cols = { paper: pigment.hex.bg, ink: pigment.hex.ink };
     if (img.complete && img.naturalWidth > 0) {
-      renderCircularAsciiPortrait(img, cv, theme);
+      renderCircularAsciiPortrait(img, cv, pigment.polarity, cols);
     } else {
-      img.addEventListener('load', () => renderCircularAsciiPortrait(img, cv, this.theme), { once: true });
+      img.addEventListener(
+        'load',
+        () => renderCircularAsciiPortrait(img, cv, this.pigment.polarity, { paper: this.pigment.hex.bg, ink: this.pigment.hex.ink }),
+        { once: true }
+      );
     }
   }
 
@@ -1130,7 +1105,11 @@ export class FastView {
         const willShow = !wrap.classList.contains('fv-proof-active');
         if (willShow) {
           const run = () => {
-            renderBayerProofCanvas(img, cv, this.theme);
+            renderBayerProofCanvas(img, cv, this.pigment.polarity, {
+              paper: this.pigment.hex.bg,
+              ink: this.pigment.hex.ink,
+              accent: this.pigment.hex.accent,
+            });
             wrap.classList.add('fv-proof-active');
           };
           if (img.complete && img.naturalWidth > 0) run();
@@ -1155,12 +1134,28 @@ export class FastView {
       });
     });
 
-    // Zero-smear Dual-Theme switch
-    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.setTheme(this.theme === 'dark' ? 'light' : 'dark');
+    // Keita-inspired 6-pigment live swatch dock (first tap opens on touch devices, tap swatch picks)
+    const pigmentDock = this.root.querySelector<HTMLElement>('#fv-pigment-dock');
+    const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-fv-pigment]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        if (isCoarse && pigmentDock && !pigmentDock.classList.contains('is-open')) {
+          e.preventDefault();
+          pigmentDock.classList.add('is-open');
+          return;
+        }
+        const next = getPigment(btn.dataset.fvPigment);
+        this.setPigment(next, btn);
+        pigmentDock?.classList.remove('is-open');
       });
     });
+    if (isCoarse && pigmentDock) {
+      document.addEventListener('click', (e) => {
+        if (!pigmentDock.contains(e.target as Node)) {
+          pigmentDock.classList.remove('is-open');
+        }
+      });
+    }
 
     // Hero Monolith click-to-morph + direct form chips
     this.root.querySelector('#fv-monolith-canvas')?.addEventListener('click', () => {
@@ -1211,7 +1206,7 @@ export class FastView {
     const dispatchCopyBtn = this.root.querySelector<HTMLElement>('#fv-dispatch-copy-email');
     dispatchCopyBtn?.addEventListener('click', () => {
       triggerEmailCopy(
-        dispatchCopyBtn.closest<HTMLElement>('.fv-hlink--mail'),
+        dispatchCopyBtn,
         this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null,
         'COPY'
       );
@@ -1474,6 +1469,13 @@ export class FastView {
     }
     if ((e.key === 'm' || e.key === 'M') && !this.overlays?.isOpen()) {
       this.setShojiMenu(!this.menuOpen);
+      return;
+    }
+    if (e.key === ']' && !this.overlays?.isOpen()) {
+      const idx = PIGMENTS.findIndex((p) => p.id === this.pigment.id);
+      const next = PIGMENTS[(idx + 1) % PIGMENTS.length]!;
+      const btn = this.root?.querySelector<HTMLElement>(`[data-fv-pigment="${next.id}"]`);
+      this.setPigment(next, btn ?? null);
       return;
     }
     this.overlays?.handleKey(e);

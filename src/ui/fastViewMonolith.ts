@@ -10,6 +10,8 @@
  * - Graceful Canvas 2D ASCII torus fallback when WebGL2 is unavailable.
  */
 
+import type { Pigment } from './fastViewPigments.ts';
+
 export type MonolithTheme = 'light' | 'dark';
 export type MonolithForm = 0 | 1 | 2;
 
@@ -31,6 +33,9 @@ precision highp float;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uTheme;
+uniform vec3 uBg;
+uniform vec3 uInk;
+uniform vec3 uAccent;
 uniform float uFormA;
 uniform float uFormB;
 uniform float uMorph;
@@ -39,6 +44,12 @@ uniform float uScroll;
 uniform float uLayout; // 0 = desktop right-offset, 1 = mobile/tablet lower-center
 
 out vec4 fragColor;
+
+vec3 linearToSrgb(vec3 c) {
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
 
 float bayer8(ivec2 c) {
   int m[64] = int[64](
@@ -190,22 +201,14 @@ void main() {
     if (t > 10.5) break;
   }
 
-  vec3 paperLight = vec3(0.957, 0.941, 0.902);
-  vec3 inkLight   = vec3(0.118, 0.110, 0.102);
-  vec3 accLight   = vec3(0.651, 0.184, 0.106);
-
-  vec3 paperDark = vec3(0.078, 0.071, 0.063);
-  vec3 inkDark   = vec3(0.941, 0.922, 0.882);
-  vec3 accDark   = vec3(0.898, 0.353, 0.259);
-
-  vec3 paper = mix(paperLight, paperDark, uTheme);
-  vec3 ink   = mix(inkLight, inkDark, uTheme);
-  vec3 acc   = mix(accLight, accDark, uTheme);
+  vec3 paper = uBg;
+  vec3 ink   = uInk;
+  vec3 acc   = uAccent;
 
   ivec2 cell = ivec2(gl_FragCoord.xy);
   float thr = bayer8(cell);
-  // Subtle fade-out into clean paper as user scrolls past the hero
-  float scrollFade = clamp(1.0 - uScroll * 0.85, 0.0, 1.0);
+  // Smooth Bayer-dithered dissolve as the monolith unspools into the persistent glyph stream
+  float scrollFade = clamp(1.0 - uScroll * 1.05, 0.0, 1.0);
   vec3 col = paper;
 
   if (matId >= 0.0) {
@@ -238,7 +241,7 @@ void main() {
     if (tick > 0.5 && scrollFade > 0.2) col = mix(paper, ink, 0.34);
   }
 
-  fragColor = vec4(col, 1.0);
+  fragColor = vec4(linearToSrgb(col), 1.0);
 }`;
 
 export class MonolithHero {
@@ -254,6 +257,13 @@ export class MonolithHero {
   private time = 0.4;
   private themeVal: number;
   private themeTarget: number;
+  private bgCur: [number, number, number] = [0.0056, 0.0044, 0.0033];
+  private inkCur: [number, number, number] = [0.8308, 0.7913, 0.7011];
+  private accCur: [number, number, number] = [0.9047, 0.1170, 0.0561];
+  private bgHex = '#110E0B';
+  private inkHex = '#EBE6DA';
+  private accHex = '#F46043';
+  private pigmentTarget: Pigment | null = null;
   private formA: MonolithForm = 1;
   private formB: MonolithForm = 1;
   private morph = 1;
@@ -275,11 +285,18 @@ export class MonolithHero {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly host: HTMLElement,
-    initialTheme: MonolithTheme,
+    initialPigment: Pigment,
     onFormChange?: (form: MonolithForm) => void
   ) {
-    this.themeVal = initialTheme === 'dark' ? 1 : 0;
+    this.themeVal = initialPigment.polarity === 'dark' ? 1 : 0;
     this.themeTarget = this.themeVal;
+    this.pigmentTarget = initialPigment;
+    this.bgCur = [...initialPigment.linear.bg];
+    this.inkCur = [...initialPigment.linear.ink];
+    this.accCur = [...initialPigment.linear.accent];
+    this.bgHex = initialPigment.hex.bg;
+    this.inkHex = initialPigment.hex.ink;
+    this.accHex = initialPigment.hex.accent;
     this.onFormChange = onFormChange;
   }
 
@@ -337,6 +354,23 @@ export class MonolithHero {
     this.gl = null;
   }
 
+  public setPigment(next: Pigment, snap = false): void {
+    this.pigmentTarget = next;
+    this.themeTarget = next.polarity === 'dark' ? 1 : 0;
+    this.bgHex = next.hex.bg;
+    this.inkHex = next.hex.ink;
+    this.accHex = next.hex.accent;
+    if (snap || prefersReduced()) {
+      this.themeVal = this.themeTarget;
+      this.bgCur = [...next.linear.bg];
+      this.inkCur = [...next.linear.ink];
+      this.accCur = [...next.linear.accent];
+      this.drawOnce();
+    } else {
+      this.ensureLoop();
+    }
+  }
+
   public setTheme(next: MonolithTheme): void {
     this.themeTarget = next === 'dark' ? 1 : 0;
     if (prefersReduced()) {
@@ -372,11 +406,12 @@ export class MonolithHero {
 
   private initRenderer(): void {
     try {
-      const gl = this.canvas.getContext('webgl2', {
+      const gl = this.gl = this.canvas.getContext('webgl2', {
         alpha: false,
         antialias: false,
         depth: false,
         stencil: false,
+        preserveDrawingBuffer: true,
         powerPreference: 'default',
       });
       if (!gl) throw new Error('WebGL2 unavailable');
@@ -399,7 +434,7 @@ export class MonolithHero {
       gl.enableVertexAttribArray(aPos);
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-      for (const name of ['uRes', 'uTime', 'uTheme', 'uFormA', 'uFormB', 'uMorph', 'uLook', 'uScroll', 'uLayout']) {
+      for (const name of ['uRes', 'uTime', 'uTheme', 'uBg', 'uInk', 'uAccent', 'uFormA', 'uFormB', 'uMorph', 'uLook', 'uScroll', 'uLayout']) {
         this.uniforms[name] = gl.getUniformLocation(prog, name);
       }
       this.gl = gl;
@@ -479,7 +514,15 @@ export class MonolithHero {
     const aLook = 1 - Math.exp(-5.5 * dt);
     this.lookX += (this.lookTx - this.lookX) * aLook;
     this.lookY += (this.lookTy - this.lookY) * aLook;
-    this.themeVal += (this.themeTarget - this.themeVal) * (1 - Math.exp(-10 * dt));
+    const aPig = 1 - Math.exp(-10 * dt);
+    this.themeVal += (this.themeTarget - this.themeVal) * aPig;
+    if (this.pigmentTarget) {
+      for (let i = 0; i < 3; i++) {
+        this.bgCur[i] = this.bgCur[i]! + (this.pigmentTarget.linear.bg[i]! - this.bgCur[i]!) * aPig;
+        this.inkCur[i] = this.inkCur[i]! + (this.pigmentTarget.linear.ink[i]! - this.inkCur[i]!) * aPig;
+        this.accCur[i] = this.accCur[i]! + (this.pigmentTarget.linear.accent[i]! - this.accCur[i]!) * aPig;
+      }
+    }
     if (this.morph < 1) {
       this.morph = Math.min(1, this.morph + dt * 1.15);
     }
@@ -495,6 +538,9 @@ export class MonolithHero {
       gl.uniform2f(this.uniforms.uRes ?? null, this.canvas.width, this.canvas.height);
       gl.uniform1f(this.uniforms.uTime ?? null, this.time);
       gl.uniform1f(this.uniforms.uTheme ?? null, this.themeVal);
+      gl.uniform3f(this.uniforms.uBg ?? null, this.bgCur[0], this.bgCur[1], this.bgCur[2]);
+      gl.uniform3f(this.uniforms.uInk ?? null, this.inkCur[0], this.inkCur[1], this.inkCur[2]);
+      gl.uniform3f(this.uniforms.uAccent ?? null, this.accCur[0], this.accCur[1], this.accCur[2]);
       gl.uniform1f(this.uniforms.uFormA ?? null, this.formA);
       gl.uniform1f(this.uniforms.uFormB ?? null, this.formB);
       gl.uniform1f(this.uniforms.uMorph ?? null, easedMorph);
@@ -510,10 +556,10 @@ export class MonolithHero {
     if (!ctx) return;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const isDark = this.themeTarget > 0.5;
-    ctx.fillStyle = isDark ? '#141210' : '#f4f0e6';
+    ctx.fillStyle = this.bgHex;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = isDark ? 'rgba(240,235,225,0.68)' : 'rgba(30,28,26,0.72)';
+    ctx.fillStyle = this.inkHex;
+    ctx.globalAlpha = 0.72;
     const cx = this.isCompact ? W * 0.5 : W * 0.72;
     const cy = this.isCompact ? H * 0.72 : H * 0.5;
     const r = Math.min(W, H) * 0.24;
@@ -523,7 +569,8 @@ export class MonolithHero {
       const ang = (i / 42) * Math.PI * 2 + this.time * 0.82;
       ctx.fillText('◇', cx + Math.cos(ang) * r, cy + Math.sin(ang) * r * 0.85);
     }
-    ctx.fillStyle = isDark ? '#e55a42' : '#a62f1b';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = this.accHex;
     ctx.beginPath();
     ctx.arc(cx, cy, r * 0.28, 0, Math.PI * 2);
     ctx.fill();

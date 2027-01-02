@@ -430,7 +430,8 @@ export class PlotterAsciiField {
 export function renderBayerProofCanvas(
   img: HTMLImageElement,
   canvas: HTMLCanvasElement,
-  theme: AsciiTheme
+  theme: AsciiTheme,
+  colors?: { paper: string; ink: string; accent: string }
 ): boolean {
   if (!img.complete || img.naturalWidth === 0) return false;
   const rect = canvas.getBoundingClientRect();
@@ -445,9 +446,9 @@ export function renderBayerProofCanvas(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const isLight = theme === 'light';
-  const paper = isLight ? '#f4f0e6' : '#141210';
-  const ink = isLight ? '#1e1c1a' : '#f0ebe1';
-  const spot = isLight ? '#a62f1b' : '#e55a42';
+  const paper = colors?.paper ?? (isLight ? '#f4f0e6' : '#141210');
+  const ink = colors?.ink ?? (isLight ? '#1e1c1a' : '#f0ebe1');
+  const spot = colors?.accent ?? (isLight ? '#a62f1b' : '#e55a42');
 
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, cssW, cssH);
@@ -540,7 +541,8 @@ export function renderBayerProofCanvas(
 export function renderCircularAsciiPortrait(
   img: HTMLImageElement,
   canvas: HTMLCanvasElement,
-  theme: AsciiTheme
+  theme: AsciiTheme,
+  colors?: { paper: string; ink: string }
 ): boolean {
   if (!img.complete || img.naturalWidth === 0) return false;
   const size = Math.max(180, Math.round(canvas.getBoundingClientRect().width || 240));
@@ -553,8 +555,8 @@ export function renderCircularAsciiPortrait(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const isLight = theme === 'light';
-  const paper = isLight ? '#f4f0e6' : '#141210';
-  const ink = isLight ? '#1e1c1a' : '#f0ebe1';
+  const paper = colors?.paper ?? (isLight ? '#f4f0e6' : '#141210');
+  const ink = colors?.ink ?? (isLight ? '#1e1c1a' : '#f0ebe1');
 
   ctx.clearRect(0, 0, size, size);
   ctx.save();
