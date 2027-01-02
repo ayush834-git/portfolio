@@ -4,7 +4,7 @@
  * Rauno Freiberg, Emil Kowalski, Obys, and Keita Yamada — 0 KB GSAP / Lenis / Three.js.
  */
 
-import { renderBayerProofCanvas, type AsciiTheme } from './fastViewAscii.ts';
+import { type AsciiTheme } from './fastViewAscii.ts';
 import type { Pigment } from './fastViewPigments.ts';
 
 export const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
@@ -125,14 +125,9 @@ export class FastViewMotion {
   private floatSlideIdx = 0;
 
   private activeSectionIdx = '01';
-  private currentTheme: AsciiTheme = 'dark';
-  private currentPigment: Pigment | null = null;
   private sectionObserver: IntersectionObserver | null = null;
   private revealObserver: IntersectionObserver | null = null;
-  private plateRevealObserver: IntersectionObserver | null = null;
-  private plateFocusObserver: IntersectionObserver | null = null;
   private processObserver: IntersectionObserver | null = null;
-  private readonly plateRatios = new Map<HTMLElement, number>();
   private readonly sectionRatios = new Map<HTMLElement, number>();
   private readonly cleanupFns: Array<() => void> = [];
 
@@ -159,11 +154,9 @@ export class FastViewMotion {
     }
 
     this.bindTickerHover();
-    this.bindPlateMicroTilt();
     this.bindDirectionalRows(this.root);
     this.observeSections();
     this.observeProcessLine();
-    this.refreshPlates();
     this.updateScrollDerived(this.lastScrollY);
 
     if (!prefersReducedMotion()) {
@@ -190,13 +183,8 @@ export class FastViewMotion {
     this.sectionObserver = null;
     this.revealObserver?.disconnect();
     this.revealObserver = null;
-    this.plateRevealObserver?.disconnect();
-    this.plateRevealObserver = null;
-    this.plateFocusObserver?.disconnect();
-    this.plateFocusObserver = null;
     this.processObserver?.disconnect();
     this.processObserver = null;
-    this.plateRatios.clear();
     this.sectionRatios.clear();
     this.setFloatPreview(false, 0);
     this.hideCursor();
@@ -336,160 +324,9 @@ export class FastViewMotion {
     this.cleanupFns.push(() => grid.removeEventListener('pointermove', onMove));
   }
 
-  /** Keeps active pigment polarity & exact ink colors synced for one-shot Bayer reveals. */
-  public setTheme(theme: AsciiTheme, pigment?: Pigment): void {
-    this.currentTheme = theme;
-    if (pigment) this.currentPigment = pigment;
-  }
-
-  /** Subtle damped micro-tilt (±1.6deg) on Work plates for tactile physical depth. */
-  private bindPlateMicroTilt(): void {
-    if (!isFinePointer() || prefersReducedMotion()) return;
-    const onMove = (e: PointerEvent) => {
-      const shell = (e.target as HTMLElement | null)?.closest<HTMLElement>('.fv-plate-matte');
-      if (!shell) return;
-      const r = shell.getBoundingClientRect();
-      const nx = ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
-      const ny = ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1;
-      shell.style.transform = `perspective(1100px) rotateY(${(nx * 1.65).toFixed(2)}deg) rotateX(${(-ny * 1.35).toFixed(2)}deg)`;
-    };
-    const onOut = (e: PointerEvent) => {
-      const shell = (e.target as HTMLElement | null)?.closest<HTMLElement>('.fv-plate-matte');
-      if (shell && !shell.contains(e.relatedTarget as Node | null)) {
-        shell.style.transform = '';
-      }
-    };
-    this.root.addEventListener('pointermove', onMove, { passive: true });
-    this.root.addEventListener('pointerout', onOut, { passive: true });
-    this.cleanupFns.push(() => {
-      this.root.removeEventListener('pointermove', onMove);
-      this.root.removeEventListener('pointerout', onOut);
-    });
-  }
-
-  private triggerPlateReveal(plate: HTMLElement): void {
-    if (plate.dataset.fvRevealed === '1') return;
-    plate.dataset.fvRevealed = '1';
-    if (prefersReducedMotion()) {
-      plate.classList.add('is-revealed');
-      return;
-    }
-
-    const img = plate.querySelector<HTMLImageElement>('.fv-plate-frame img');
-    const cv = plate.querySelector<HTMLCanvasElement>('.fv-plate-reveal-canvas');
-
-    const startWipe = () => {
-      // One-shot halftone render (0% ongoing GPU loop): draw Bayer ink proof, then shutter-wipe it away
-      if (img && cv && img.complete && img.naturalWidth > 0) {
-        cv.hidden = false;
-        renderBayerProofCanvas(
-          img,
-          cv,
-          this.currentTheme,
-          this.currentPigment
-            ? { paper: this.currentPigment.hex.bg, ink: this.currentPigment.hex.ink, accent: this.currentPigment.hex.accent }
-            : undefined
-        );
-        void cv.offsetWidth;
-      }
-      plate.classList.add('is-revealed');
-      if (cv) {
-        window.setTimeout(() => {
-          cv.hidden = true;
-        }, 1120);
-      }
-    };
-
-    if (!img || (img.complete && img.naturalWidth > 0)) {
-      startWipe();
-    } else {
-      // Safety timer ensures wipe never stalls if an image loads slowly
-      let fired = false;
-      const runOnce = () => {
-        if (fired) return;
-        fired = true;
-        startWipe();
-      };
-      img.addEventListener('load', runOnce, { once: true });
-      img.addEventListener('error', runOnce, { once: true });
-      window.setTimeout(runOnce, 900);
-    }
-  }
-
-  /** Re-binds press-wipe reveal & Obys equator spotlight on .fv-plate elements (call after view toggle). */
-  public refreshPlates(scope: HTMLElement = this.root): void {
-    this.plateRevealObserver?.disconnect();
-    this.plateFocusObserver?.disconnect();
-    this.plateRatios.clear();
-
-    const plates = Array.from(scope.querySelectorAll<HTMLElement>('.fv-plate'));
-    if (!plates.length) return;
-
-    if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
-      plates.forEach((p, idx) => {
-        p.classList.add('is-revealed');
-        p.classList.toggle('is-spotlight', idx === 0);
-      });
-      this.setWorkOdom(0);
-      return;
-    }
-
-    // Observe the UNCLIPPED outer .fv-plate wrapper (prevents clip-path IntersectionObserver stuck bugs)
-    this.plateRevealObserver = new IntersectionObserver(
-      (entries) => {
-        for (const en of entries) {
-          if (en.isIntersecting) {
-            const p = en.target as HTMLElement;
-            this.triggerPlateReveal(p);
-            this.plateRevealObserver?.unobserve(p);
-          }
-        }
-      },
-      { threshold: 0, rootMargin: '0px 0px -10% 0px' }
-    );
-
-    // Center-equator spotlight observer (Obys [ ] pattern: 1 active vivid plate, siblings gently yield)
-    this.plateFocusObserver = new IntersectionObserver(
-      (entries) => {
-        for (const en of entries) {
-          this.plateRatios.set(en.target as HTMLElement, en.intersectionRect.height);
-        }
-        let bestIdx = -1;
-        let bestH = 0;
-        plates.forEach((p, idx) => {
-          const h = this.plateRatios.get(p) ?? 0;
-          if (h > bestH) {
-            bestH = h;
-            bestIdx = idx;
-          }
-        });
-        if (bestIdx >= 0 && bestH > 40) {
-          plates.forEach((p, idx) => p.classList.toggle('is-spotlight', idx === bestIdx));
-          this.setWorkOdom(bestIdx);
-        }
-      },
-      { threshold: [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1], rootMargin: '-22% 0px -22% 0px' }
-    );
-
-    const vh = window.innerHeight || 900;
-    plates.forEach((p, idx) => {
-      if (idx === 0) p.classList.add('is-spotlight');
-      const rect = p.getBoundingClientRect();
-      if (rect.top < vh * 0.92 && rect.bottom > 0) {
-        this.triggerPlateReveal(p);
-      } else {
-        this.plateRevealObserver?.observe(p);
-      }
-      this.plateFocusObserver?.observe(p);
-    });
-    this.setWorkOdom(0);
-  }
-
-  private setWorkOdom(idx: number): void {
-    const track = this.root.querySelector<HTMLElement>('#fv-work-odom-track');
-    if (track) {
-      track.style.transform = `translate3d(0, ${-(idx * 100)}%, 0)`;
-    }
+  /** Theme sync hook retained for API compatibility. */
+  public setTheme(_theme: AsciiTheme, _pigment?: Pigment): void {
+    /* Selected Work renders direct crisp plates; portrait & proofs read pigment in FastView. */
   }
 
   private observeSections(): void {
@@ -537,11 +374,6 @@ export class FastViewMotion {
         targets.forEach((el) => {
           el.dataset.focus = el === bestEl ? 'active' : 'ambient';
         });
-        if (bestEl.id !== 'fv-work') {
-          if (bestEl.id === 'fv-about' || bestEl.id === 'fv-hero-stage') {
-            this.setWorkOdom(0);
-          }
-        }
         const nextIdx = idxMap[bestEl.id];
         if (nextIdx && nextIdx !== this.activeSectionIdx) {
           this.activeSectionIdx = nextIdx;

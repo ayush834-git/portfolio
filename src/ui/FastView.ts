@@ -607,71 +607,72 @@ export class FastView {
                   </div>
                 </div>
 
-                <div class="fv-channels" aria-label="Direct contact links">
-                  <div class="fv-ch fv-ch--mail fv-reg-frame" data-fv-dir-row>
-                    ${regCornersMarkup()}
-                    <span class="fv-dir-bg" aria-hidden="true"></span>
+                <div class="fv-dispatch-trio" aria-label="Direct contact links">
+                  <!-- 01 · Perforated Correspondence Stamp Ticket (Click copies w/ Hanko seal slam, right stub opens mail) -->
+                  <div class="fv-dp fv-dp--mail">
                     <button
                       type="button"
-                      class="fv-ch-mail-btn"
+                      class="fv-dp-mail-btn"
                       id="fv-dispatch-copy-email"
                       data-fv-cursor="COPY EMAIL"
                       aria-label="Copy email address ${esc(owner.email)}"
                     >
-                      <span class="fv-ch-top">
-                        <span class="fv-ch-k">01 / Direct Mail</span>
-                        <span class="fv-ch-stamp" id="fv-dispatch-stamp" aria-live="polite">Copy</span>
+                      <span class="fv-dp-top">
+                        <span class="fv-dp-k">01 / Correspondence</span>
+                        <span class="fv-dp-seal" id="fv-dispatch-stamp" aria-live="polite">Copy</span>
                       </span>
-                      <span class="fv-ch-main">
-                        <span class="fv-ch-title">Email</span>
-                        <span class="fv-ch-sub">${esc(owner.email)}</span>
+                      <span class="fv-dp-bottom">
+                        <span class="fv-dp-title">Email</span>
+                        <span class="fv-dp-sub">${esc(owner.email)}</span>
                       </span>
                     </button>
                     <a
-                      class="fv-ch-mailto"
+                      class="fv-dp-stub"
                       href="mailto:${esc(owner.email)}"
                       data-fv-cursor="OPEN MAIL ↗"
                       aria-label="Open mail client to ${esc(owner.email)}"
-                    >↗</a>
+                    >
+                      <span class="fv-dp-stub-arrow" aria-hidden="true">↗</span>
+                      <span class="fv-dp-stub-lbl">Mail</span>
+                    </a>
                   </div>
 
+                  <!-- 02 · Origami Dog-Ear Source Plate w/ animated 7x3 commit-matrix ripple -->
                   <a
-                    class="fv-ch fv-reg-frame"
-                    data-fv-dir-row
+                    class="fv-dp fv-dp--git"
                     href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
                     target="_blank"
                     rel="noreferrer"
                     data-fv-cursor="GITHUB ↗"
                   >
-                    ${regCornersMarkup()}
-                    <span class="fv-dir-bg" aria-hidden="true"></span>
-                    <span class="fv-ch-top">
-                      <span class="fv-ch-k">02 / Source Code</span>
-                      <span class="fv-ch-stamp">Repo ↗</span>
+                    <span class="fv-dp-top">
+                      <span class="fv-dp-k">02 / Source Code</span>
+                      <span class="fv-dp-matrix" aria-hidden="true">${Array.from(
+                        { length: 21 },
+                        (_, i) => `<i style="--d:${(i % 7) * 32 + Math.floor(i / 7) * 28}ms;--lvl:${(i * 7 + 3) % 4};"></i>`
+                      ).join('')}</span>
                     </span>
-                    <span class="fv-ch-main">
-                      <span class="fv-ch-title">GitHub</span>
-                      <span class="fv-ch-sub">${esc(gh?.handle ?? '@ayush834-git')} · live commits &amp; builds</span>
+                    <span class="fv-dp-bottom">
+                      <span class="fv-dp-title">GitHub</span>
+                      <span class="fv-dp-sub">${esc(gh?.handle ?? '@ayush834-git')} · Repo ↗</span>
                     </span>
                   </a>
 
+                  <!-- 03 · Punched Ema / Studio Pass (swings gently from its lanyard hole!) -->
                   <a
-                    class="fv-ch fv-reg-frame"
-                    data-fv-dir-row
+                    class="fv-dp fv-dp--li"
                     href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
                     target="_blank"
                     rel="noreferrer"
                     data-fv-cursor="LINKEDIN ↗"
                   >
-                    ${regCornersMarkup()}
-                    <span class="fv-dir-bg" aria-hidden="true"></span>
-                    <span class="fv-ch-top">
-                      <span class="fv-ch-k">03 / Profile</span>
-                      <span class="fv-ch-stamp">Connect ↗</span>
+                    <span class="fv-dp-top">
+                      <span class="fv-dp-k">03 / Studio Pass</span>
+                      <span class="fv-dp-open"><span class="fv-avail-dot" aria-hidden="true"></span>Open</span>
                     </span>
-                    <span class="fv-ch-main">
-                      <span class="fv-ch-title">LinkedIn</span>
-                      <span class="fv-ch-sub">in/${esc(li?.handle ?? 'ayush-singh')} · SDE internships</span>
+                    <span class="fv-dp-bottom">
+                      <span class="fv-dp-title">LinkedIn</span>
+                      <span class="fv-dp-sub">in/${esc(li?.handle ?? 'ayush-singh')} · Connect ↗</span>
                     </span>
                   </a>
                 </div>
@@ -684,17 +685,7 @@ export class FastView {
                 <div class="fv-section-head">
                   <div>
                     <span class="fv-eyebrow">※ 02 — Shipped Builds</span>
-                    <h2 class="fv-h2">
-                      Selected Work
-                      <span class="fv-work-odom" aria-hidden="true">
-                        <span class="fv-odom-window">
-                          <span class="fv-odom-track" id="fv-work-odom-track">
-                            ${projects.map((p) => `<span>${esc(p.index)}</span>`).join('')}
-                          </span>
-                        </span>
-                        <span class="fv-odom-total">/0${projects.length}</span>
-                      </span>
-                    </h2>
+                    <h2 class="fv-h2">Selected Work<span class="fv-h2-count">0${projects.length}</span></h2>
                   </div>
                   <div class="fv-mode-switch" role="group" aria-label="Project view layout">
                     <span class="fv-mode-thumb" id="fv-mode-thumb" aria-hidden="true"></span>
@@ -1028,10 +1019,7 @@ export class FastView {
               >
                 <span class="fv-dir-bg" aria-hidden="true"></span>
                 <span class="fv-index-num">${esc(p.index)}</span>
-                <span class="fv-index-title-cell">
-                  <span class="fv-index-title">${esc(p.title)}</span>
-                  <span class="fv-index-leader" aria-hidden="true"></span>
-                </span>
+                <span class="fv-index-title">${esc(p.title)}</span>
                 <span class="fv-index-meta">${esc(p.category)}</span>
                 <span class="fv-index-meta">${esc(p.year)}</span>
                 <span class="fv-index-metric">${esc(p.metrics[0]?.value ?? '')}</span>
@@ -1047,22 +1035,15 @@ export class FastView {
         ${projects
           .map(
             (p, idx) => `
-            <article
-              class="fv-plate fv-plate--slot-${idx % 4}"
-              style="--proj-tint:${esc(p.accentHex)};"
-            >
+            <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''} ${idx === 2 ? 'fv-plate--velora' : ''}">
               <div class="fv-plate-media">
-                <div class="fv-plate-matte">
-                  <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
-                    ${regCornersMarkup()}
-                    <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
-                      <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
-                      <canvas class="fv-plate-reveal-canvas" aria-hidden="true" hidden></canvas>
-                      <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
-                      <span class="fv-plate-sheen" aria-hidden="true"></span>
-                    </button>
-                    <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
-                  </div>
+                <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
+                  ${regCornersMarkup()}
+                  <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
+                    <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
+                    <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
+                  </button>
+                  <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
                 </div>
               </div>
               <div class="fv-plate-info">
@@ -1291,11 +1272,22 @@ export class FastView {
 
     const dispatchCopyBtn = this.root.querySelector<HTMLElement>('#fv-dispatch-copy-email');
     dispatchCopyBtn?.addEventListener('click', () => {
-      triggerEmailCopy(
-        dispatchCopyBtn.closest<HTMLElement>('.fv-ch--mail'),
-        this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null,
-        'Copy'
-      );
+      const host = dispatchCopyBtn.closest<HTMLElement>('.fv-dp--mail');
+      const stamp = this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null;
+      this.motion?.clearCursorPill();
+      this.cb.onCopyEmail(PORTFOLIO.owner.email);
+      host?.classList.remove('is-copied');
+      if (host) void host.offsetWidth;
+      host?.classList.add('is-copied');
+      if (stamp) {
+        stamp.textContent = 'COPIED';
+        window.setTimeout(() => {
+          if (stamp.isConnected) {
+            host?.classList.remove('is-copied');
+            stamp.textContent = 'Copy';
+          }
+        }, 2200);
+      }
     });
 
     const emailBtn = this.root.querySelector<HTMLElement>('#fv-copy-email');
@@ -1326,7 +1318,6 @@ export class FastView {
             this.motion?.setFloatPreview(false, 0);
             this.bindWorkEvents();
             this.bindProofToggles(container);
-            this.motion?.refreshPlates(container);
           });
         }
       });
