@@ -132,12 +132,23 @@ html.fv-theme-snap *::after {
 
 /* ── Guaranteed Native Document Scrolling & 3D Isolation ───────────── */
 
-html.is-fast-2d,
-body.is-fast-2d {
+html.is-fast-2d {
   height: auto !important;
   min-height: 100% !important;
   overflow-x: clip !important;
   overflow-y: auto !important;
+  background: var(--fv-bg);
+  color: var(--fv-ink);
+  cursor: auto !important;
+  overscroll-behavior-y: auto;
+  touch-action: pan-y;
+}
+
+/* Keep body overflow visible so position: sticky pins cleanly to the viewport */
+body.is-fast-2d {
+  height: auto !important;
+  min-height: 100% !important;
+  overflow: visible !important;
   background: var(--fv-bg);
   color: var(--fv-ink);
   cursor: auto !important;
@@ -2264,41 +2275,162 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   color: var(--fv-bg);
 }
 
+/* Disable content-visibility containment here so sticky folio sheets stack flawlessly */
+#fv-work {
+  content-visibility: visible;
+  overflow: visible;
+}
+
 .fv-plates {
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
+.fv-plate-anchor {
+  height: 0;
+  pointer-events: none;
+}
+
+/* Archival Stacked Specimen Sheet (blueprint binder feel, zero scroll hijacking) */
 .fv-plate {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: clamp(1.5rem, 3.2vw, 3rem);
-  align-items: start;
-  padding-block: clamp(2.5rem, 5vw, 4.25rem);
-  border-bottom: 1px solid var(--fv-line);
+  position: relative;
+  background: var(--fv-bg);
+  border: 1px solid var(--fv-line-strong);
+  border-radius: var(--fv-radius-plate);
+  margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
+  overflow: hidden;
+  box-shadow: 0 -10px 26px rgba(14, 12, 10, 0.14);
+  transition: border-color 0.24s ease;
 }
 
-.fv-plate:first-child {
-  padding-top: 0.5rem;
+html[data-fv-theme='light'] .fv-plate {
+  box-shadow: 0 -10px 26px rgba(30, 28, 26, 0.08);
 }
 
 .fv-plate:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
+  margin-bottom: 0;
 }
 
-/* Subtle Obys editorial stagger rhythm */
+.fv-plate:hover,
+.fv-plate:focus-within {
+  border-color: color-mix(in srgb, var(--fv-accent) 55%, var(--fv-line-strong));
+}
+
+@media (min-width: 1025px) {
+  .fv-plate {
+    position: sticky;
+    top: calc(3.8rem + var(--stack-i, 0) * 38px);
+    z-index: calc(1 + var(--stack-i, 0));
+  }
+}
+
+.fv-plate-tab {
+  appearance: none;
+  width: 100%;
+  height: 38px;
+  padding: 0 clamp(1rem, 2.2vw, 1.85rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 0;
+  border-bottom: 1px solid var(--fv-line);
+  background: var(--fv-surface);
+  color: var(--fv-ink);
+  cursor: pointer;
+  text-align: left;
+  position: relative;
+  z-index: 2;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.fv-plate-tab:hover {
+  background: var(--fv-surface-2);
+}
+
+.fv-plate-tab-left,
+.fv-plate-tab-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.fv-plate-tab-num {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--fv-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.fv-plate-tab-name {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fv-plate-tab-right {
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--fv-ink-3);
+  white-space: nowrap;
+}
+
+.fv-plate-tab-mark {
+  color: var(--fv-ink-2);
+  padding-left: 0.55rem;
+  border-left: 1px solid var(--fv-line-strong);
+}
+
+/* Ghost magazine-spread index numeral tucked behind sheet content */
+.fv-plate-ghost {
+  position: absolute;
+  right: 1.25rem;
+  bottom: -0.22em;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(6rem, 11vw, 9.5rem);
+  line-height: 0.85;
+  letter-spacing: -0.06em;
+  color: var(--fv-ink);
+  opacity: 0.045;
+  pointer-events: none;
+  user-select: none;
+  z-index: 0;
+}
+
+html[data-fv-theme='light'] .fv-plate-ghost {
+  opacity: 0.055;
+}
+
+.fv-plate-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(1.35rem, 2.8vw, 2.5rem);
+  align-items: center;
+  padding: clamp(1.15rem, 2.4vw, 1.95rem);
+}
+
 .fv-plate-media {
   grid-column: span 7;
 }
 
 .fv-plate-info {
   grid-column: span 5;
-  position: sticky;
-  top: 5.5rem;
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.82rem;
 }
 
 .fv-plate--flip .fv-plate-media {
@@ -3431,9 +3563,9 @@ html.fv-has-reticle .fast-view select {
   position: fixed;
   top: 0;
   left: 0;
-  width: 5px;
-  height: 5px;
-  margin: -2.5px 0 0 -2.5px;
+  width: 6.5px;
+  height: 6.5px;
+  margin: -3.25px 0 0 -3.25px;
   border-radius: 50%;
   background: var(--fv-accent);
   will-change: transform;
@@ -3443,36 +3575,36 @@ html.fv-has-reticle .fast-view select {
   position: fixed;
   top: 0;
   left: 0;
-  width: 24px;
-  height: 24px;
-  margin: -12px 0 0 -12px;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
   will-change: transform;
 }
 
 .fv-rc {
   position: absolute;
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
   border-style: solid;
   border-width: 0;
   border-color: var(--fv-ink);
-  opacity: 0.62;
+  opacity: 0.88;
   transition: transform 0.22s var(--fv-ease-osmo), border-color 0.2s ease, opacity 0.2s ease;
 }
 
-.fv-rc--tl { top: 0; left: 0; border-top-width: 1.5px; border-left-width: 1.5px; }
-.fv-rc--tr { top: 0; right: 0; border-top-width: 1.5px; border-right-width: 1.5px; }
-.fv-rc--bl { bottom: 0; left: 0; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-.fv-rc--br { bottom: 0; right: 0; border-bottom-width: 1.5px; border-right-width: 1.5px; }
+.fv-rc--tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; }
+.fv-rc--tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; }
+.fv-rc--bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; }
+.fv-rc--br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; }
 
 .fv-reticle.is-lock .fv-rc {
   border-color: var(--fv-accent);
   opacity: 1;
 }
-.fv-reticle.is-lock .fv-rc--tl { transform: translate3d(-5px, -5px, 0); }
-.fv-reticle.is-lock .fv-rc--tr { transform: translate3d(5px, -5px, 0); }
-.fv-reticle.is-lock .fv-rc--bl { transform: translate3d(-5px, 5px, 0); }
-.fv-reticle.is-lock .fv-rc--br { transform: translate3d(5px, 5px, 0); }
+.fv-reticle.is-lock .fv-rc--tl { transform: translate3d(-6px, -6px, 0); }
+.fv-reticle.is-lock .fv-rc--tr { transform: translate3d(6px, -6px, 0); }
+.fv-reticle.is-lock .fv-rc--bl { transform: translate3d(-6px, 6px, 0); }
+.fv-reticle.is-lock .fv-rc--br { transform: translate3d(6px, 6px, 0); }
 
 .fv-reticle.is-press .fv-rc--tl { transform: translate3d(2px, 2px, 0); }
 .fv-reticle.is-press .fv-rc--tr { transform: translate3d(-2px, 2px, 0); }
@@ -3889,8 +4021,11 @@ html.fv-has-reticle .fast-view select {
   .fv-col-8 {
     grid-column: span 1;
   }
-  .fv-plate {
+  .fv-plate-grid {
     grid-template-columns: 1fr;
+  }
+  .fv-plate-tab-right > span:first-child {
+    display: none;
   }
   .fv-plate-media,
   .fv-plate-info {
