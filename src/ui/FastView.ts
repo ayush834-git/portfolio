@@ -195,6 +195,7 @@ export class FastView {
         /* storage unavailable */
       }
       this.monolith?.setTheme(next);
+      this.motion?.setTheme(next);
       this.root?.querySelectorAll<HTMLButtonElement>('[data-fv-theme-toggle]').forEach((btn) => {
         const isLight = next === 'light';
         btn.setAttribute('aria-pressed', String(isLight));
@@ -217,12 +218,13 @@ export class FastView {
       this.render();
       this.mounted = true;
     }
-    document.documentElement.classList.add('is-fast-2d');
+    document.documentElement.classList.add('is-fast-2d', 'fv-motion-ready');
     document.documentElement.classList.remove('lenis-stopped');
     document.body.classList.add('is-fast-2d');
     document.body.style.overflow = '';
     this.root.hidden = false;
     window.addEventListener('keydown', this.onKeyDownBound);
+    this.motion?.setTheme(this.theme);
     this.motion?.attach();
     this.motion?.syncModePill(this.workMode);
     this.monolith?.start();
@@ -258,7 +260,7 @@ export class FastView {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
     }
-    document.documentElement.classList.remove('is-fast-2d');
+    document.documentElement.classList.remove('is-fast-2d', 'fv-motion-ready');
     document.body.classList.remove('is-fast-2d');
     this.root.hidden = true;
   }
@@ -486,119 +488,13 @@ export class FastView {
               </div>
             </section>
 
-            <!-- Hairline Facts Ledger + High-Visibility Dispatch Stamps (GitHub · LinkedIn · Email) -->
-            <div class="fv-facts-band">
+            <!-- ── 01 / Unified Washi Monograph Spread (Facts + Links + Portrait + Approach) ── -->
+            <section class="fv-section fv-monograph" id="fv-about">
+              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
-                <div class="fv-hero-facts">
-                  <div>
-                    <span class="fv-fact-k">Role</span>
-                    <span class="fv-fact-v">${esc(owner.role)}</span>
-                  </div>
-                  <div>
-                    <span class="fv-fact-k">Education</span>
-                    <span class="fv-fact-v">B.Tech CSE · GCET Hyderabad</span>
-                  </div>
-                  <div>
-                    <span class="fv-fact-k">Stack</span>
-                    <span class="fv-fact-v">TypeScript · Three.js · Supabase · Groq</span>
-                  </div>
-                  <div>
-                    <span class="fv-fact-k">Availability</span>
-                    <span class="fv-fact-v">${esc(owner.availability)}</span>
-                  </div>
-                </div>
-
-                <div class="fv-dispatch-strip" aria-label="Direct contact channels">
-                  ${(() => {
-                    const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
-                    const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
-                    return `
-                      <a
-                        class="fv-dispatch-card"
-                        href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
-                        target="_blank"
-                        rel="noreferrer"
-                        data-fv-cursor="OPEN GITHUB ↗"
-                      >
-                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
-                        <span class="fv-dispatch-top">
-                          <span class="fv-dispatch-code">01 / SOURCE</span>
-                          <span class="fv-dispatch-spark" aria-hidden="true">·:+=#+=:·</span>
-                        </span>
-                        <span class="fv-dispatch-mid">
-                          <span class="fv-dispatch-name">GitHub</span>
-                          <span class="fv-dispatch-stamp">REPO ↗</span>
-                        </span>
-                        <span class="fv-dispatch-handle">${esc(gh?.handle ?? '@ayush834-git')} · commits &amp; live source</span>
-                      </a>
-
-                      <a
-                        class="fv-dispatch-card"
-                        href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
-                        target="_blank"
-                        rel="noreferrer"
-                        data-fv-cursor="LINKEDIN ↗"
-                      >
-                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
-                        <span class="fv-dispatch-top">
-                          <span class="fv-dispatch-code">02 / PROFILE</span>
-                          <span class="fv-dispatch-notch" aria-hidden="true">HYD · IST</span>
-                        </span>
-                        <span class="fv-dispatch-mid">
-                          <span class="fv-dispatch-name">LinkedIn</span>
-                          <span class="fv-dispatch-stamp">CONNECT ↗</span>
-                        </span>
-                        <span class="fv-dispatch-handle">in/${esc(li?.handle ?? 'ayush-singh')} · open for SDE internships</span>
-                      </a>
-
-                      <div class="fv-dispatch-card fv-dispatch-card--mail">
-                        <span class="fv-dispatch-wipe" aria-hidden="true"></span>
-                        <button
-                          type="button"
-                          class="fv-dispatch-mail-btn"
-                          id="fv-dispatch-copy-email"
-                          data-fv-cursor="COPY ADDRESS"
-                          aria-label="Copy email address ${esc(owner.email)}"
-                        >
-                          <span class="fv-dispatch-top">
-                            <span class="fv-dispatch-code">03 / DIRECT MAIL</span>
-                            <span class="fv-dispatch-pulse" aria-hidden="true"></span>
-                          </span>
-                          <span class="fv-dispatch-mid">
-                            <span class="fv-dispatch-name">Email</span>
-                            <span class="fv-dispatch-stamp fv-dispatch-stamp--copy" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
-                          </span>
-                          <span class="fv-dispatch-handle">${esc(owner.email)}</span>
-                        </button>
-                        <a
-                          class="fv-dispatch-mailto"
-                          href="mailto:${esc(owner.email)}"
-                          data-fv-cursor="OPEN MAIL ↗"
-                          aria-label="Send email to ${esc(owner.email)}"
-                        >↗</a>
-                      </div>
-                    `;
-                  })()}
-                </div>
-              </div>
-            </div>
-
-            <!-- Velocity-Skewed Reversible Ticker -->
-            <div class="fv-marquee" id="fv-marquee" aria-label="Technical stack marquee">
-              <div class="fv-marquee-rail" id="fv-marquee-rail">
-                <div>${marqueeHalf}</div>
-                <div aria-hidden="true">${marqueeHalf}</div>
-              </div>
-            </div>
-
-            <!-- ── 01 / Approach ── -->
-            <section class="fv-section" id="fv-about">
-              <div class="fv-shell">
-                <div class="fv-split-12">
-                  <div class="fv-col-4">
-                    <span class="fv-eyebrow">※ 01 — Approach</span>
-                    <p class="fv-section-sub">${esc(owner.school)}</p>
-
+                <div class="fv-monograph-grid">
+                  <!-- Sticky Hashira Left Rail (Zero boxes — hairlines + ma whitespace only) -->
+                  <aside class="fv-hashira" aria-label="Profile facts and direct contact links">
                     <div class="fv-portrait-card" id="fv-portrait-card">
                       <button
                         type="button"
@@ -630,8 +526,82 @@ export class FastView {
                         <span class="fv-portrait-mode" id="fv-portrait-mode">ASCII · HOVER / CLICK</span>
                       </div>
                     </div>
-                  </div>
-                  <div class="fv-col-8">
+
+                    <dl class="fv-hashira-facts">
+                      <div class="fv-hfact">
+                        <dt>Role</dt>
+                        <dd>${esc(owner.role)}</dd>
+                      </div>
+                      <div class="fv-hfact">
+                        <dt>Education</dt>
+                        <dd>B.Tech CSE · GCET Hyderabad</dd>
+                      </div>
+                      <div class="fv-hfact">
+                        <dt>Availability</dt>
+                        <dd><span class="fv-avail-dot" aria-hidden="true"></span>${esc(owner.availability)}</dd>
+                      </div>
+                    </dl>
+
+                    <div class="fv-hashira-links" aria-label="Direct contact channels">
+                      ${(() => {
+                        const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
+                        const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
+                        return `
+                          <div class="fv-hlink fv-hlink--mail">
+                            <button
+                              type="button"
+                              class="fv-hlink-copy"
+                              id="fv-dispatch-copy-email"
+                              data-fv-cursor="COPY EMAIL"
+                              aria-label="Copy email address ${esc(owner.email)}"
+                            >
+                              <span class="fv-hlink-main">
+                                <span class="fv-hanko-dot" aria-hidden="true"></span>
+                                <span class="fv-hlink-label">Email</span>
+                              </span>
+                              <span class="fv-hanko-stamp" id="fv-dispatch-stamp" aria-live="polite">COPY</span>
+                            </button>
+                            <a
+                              class="fv-hlink-sub"
+                              href="mailto:${esc(owner.email)}"
+                              data-fv-cursor="OPEN MAIL ↗"
+                              aria-label="Send email to ${esc(owner.email)}"
+                            >${esc(owner.email)} ↗</a>
+                          </div>
+
+                          <a
+                            class="fv-hlink"
+                            href="${esc(gh?.href ?? 'https://github.com/ayush834-git')}"
+                            target="_blank"
+                            rel="noreferrer"
+                            data-fv-cursor="GITHUB ↗"
+                          >
+                            <span class="fv-hlink-row">
+                              <span class="fv-hlink-label">GitHub</span>
+                              <span class="fv-hlink-meta">${esc(gh?.handle ?? '@ayush834-git')} ↗</span>
+                            </span>
+                          </a>
+
+                          <a
+                            class="fv-hlink"
+                            href="${esc(li?.href ?? 'https://linkedin.com/in/ayush-singh-214030380')}"
+                            target="_blank"
+                            rel="noreferrer"
+                            data-fv-cursor="LINKEDIN ↗"
+                          >
+                            <span class="fv-hlink-row">
+                              <span class="fv-hlink-label">LinkedIn</span>
+                              <span class="fv-hlink-meta">in/${esc(li?.handle ?? 'ayush-singh')} ↗</span>
+                            </span>
+                          </a>
+                        `;
+                      })()}
+                    </div>
+                  </aside>
+
+                  <!-- Open Manifesto Canvas (Col 5 stays intentionally empty ma void on desktop) -->
+                  <div class="fv-manifesto-col">
+                    <span class="fv-eyebrow">※ 01 — Approach · ${esc(owner.school)}</span>
                     <h2 class="fv-manifesto" id="fv-manifesto">${splitWordsMarkup(about.heading, esc)}</h2>
                     <div class="fv-two-col-copy">
                       ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
@@ -652,13 +622,32 @@ export class FastView {
               </div>
             </section>
 
+            <!-- Quiet transparent hairline marquee doorway into Selected Work -->
+            <div class="fv-marquee fv-marquee--seam" id="fv-marquee" aria-label="Technical stack marquee">
+              <div class="fv-marquee-rail" id="fv-marquee-rail">
+                <div>${marqueeHalf}</div>
+                <div aria-hidden="true">${marqueeHalf}</div>
+              </div>
+            </div>
+
             <!-- ── 02 / Selected Work ── -->
             <section class="fv-section" id="fv-work">
+              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
                     <span class="fv-eyebrow">※ 02 — Shipped Builds</span>
-                    <h2 class="fv-h2">Selected Work<span class="fv-h2-count">0${projects.length}</span></h2>
+                    <h2 class="fv-h2">
+                      Selected Work
+                      <span class="fv-work-odom" aria-hidden="true">
+                        <span class="fv-odom-window">
+                          <span class="fv-odom-track" id="fv-work-odom-track">
+                            ${projects.map((p) => `<span>${esc(p.index)}</span>`).join('')}
+                          </span>
+                        </span>
+                        <span class="fv-odom-total">/0${projects.length}</span>
+                      </span>
+                    </h2>
                   </div>
                   <div class="fv-mode-switch" role="group" aria-label="Project view layout">
                     <span class="fv-mode-thumb" id="fv-mode-thumb" aria-hidden="true"></span>
@@ -673,6 +662,7 @@ export class FastView {
 
             <!-- ── 03 / Lab & Experiments ── -->
             <section class="fv-section" id="fv-lab">
+              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
@@ -753,6 +743,7 @@ export class FastView {
 
             <!-- ── 04 / Capabilities ── -->
             <section class="fv-section" id="fv-process">
+              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div>
@@ -806,6 +797,7 @@ export class FastView {
 
             <!-- ── 05 / Field Moments Archive (Filmstrip Accordion ↔ 35mm Contact Sheet) ── -->
             <section class="fv-section" id="fv-archive">
+              <div class="fv-sec-rule" aria-hidden="true"></div>
               <div class="fv-shell">
                 <div class="fv-section-head">
                   <div class="fv-section-head-left">
@@ -829,6 +821,7 @@ export class FastView {
 
           <!-- ── 06 / Monumental Contact & Printer's Colophon Footer ── -->
           <footer class="fv-contact" id="fv-contact">
+            <div class="fv-sec-rule" aria-hidden="true"></div>
             <div class="fv-shell">
               <span class="fv-eyebrow">※ 06 — Contact · ${esc(owner.availability)}</span>
               <h2 class="fv-contact-display">
@@ -1009,12 +1002,15 @@ export class FastView {
           .map(
             (p, idx) => `
             <article class="fv-plate ${idx % 2 === 1 ? 'fv-plate--flip' : ''}">
+              <span class="fv-plate-toprule" aria-hidden="true"></span>
               <div class="fv-plate-media">
                 <div class="fv-plate-shell fv-reg-frame fv-proof-wrap" data-fv-proof-host="proj-${idx}">
                   ${regCornersMarkup()}
                   <button type="button" class="fv-plate-frame" data-fv-project="${idx}" data-fv-cursor="OPEN CASE ↗" aria-label="Open ${esc(p.title)} case study">
                     <img data-fv-vt-proj="${idx}" src="${esc(get2dPlateUrl(p.plateImage))}" alt="${esc(p.plateAlt)}" loading="lazy" decoding="async" />
+                    <canvas class="fv-plate-reveal-canvas" aria-hidden="true" hidden></canvas>
                     <canvas class="fv-proof-canvas" aria-hidden="true"></canvas>
+                    <span class="fv-plate-sheen" aria-hidden="true"></span>
                   </button>
                   <button type="button" class="fv-proof-btn" data-fv-proof-toggle aria-pressed="false" aria-label="Toggle Bayer ASCII Risograph proof for ${esc(p.title)}">Proof</button>
                 </div>
@@ -1215,7 +1211,7 @@ export class FastView {
     const dispatchCopyBtn = this.root.querySelector<HTMLElement>('#fv-dispatch-copy-email');
     dispatchCopyBtn?.addEventListener('click', () => {
       triggerEmailCopy(
-        dispatchCopyBtn.closest<HTMLElement>('.fv-dispatch-card--mail'),
+        dispatchCopyBtn.closest<HTMLElement>('.fv-hlink--mail'),
         this.root?.querySelector<HTMLElement>('#fv-dispatch-stamp') ?? null,
         'COPY'
       );
@@ -1249,6 +1245,7 @@ export class FastView {
             this.motion?.setFloatPreview(false, 0);
             this.bindWorkEvents();
             this.bindProofToggles(container);
+            this.motion?.refreshPlates(container);
           });
         }
       });

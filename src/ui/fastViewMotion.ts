@@ -1,8 +1,10 @@
 /**
  * Lightweight zero-dependency motion engine for the Kyoto Washi & Cinnabar Plotter Folio.
  * Synthesizes verified patterns from Osmo Supply, Smooothy, Details.so, Annnimate,
- * Rauno Freiberg, and Emil Kowalski — 0 KB GSAP / Lenis / Three.js.
+ * Rauno Freiberg, Emil Kowalski, Obys, and Keita Yamada — 0 KB GSAP / Lenis / Three.js.
  */
+
+import { renderBayerProofCanvas, type AsciiTheme } from './fastViewAscii.ts';
 
 export const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/·';
 
@@ -122,8 +124,14 @@ export class FastViewMotion {
   private floatSlideIdx = 0;
 
   private activeSectionIdx = '01';
+  private currentTheme: AsciiTheme = 'dark';
   private sectionObserver: IntersectionObserver | null = null;
+  private revealObserver: IntersectionObserver | null = null;
+  private plateRevealObserver: IntersectionObserver | null = null;
+  private plateFocusObserver: IntersectionObserver | null = null;
   private processObserver: IntersectionObserver | null = null;
+  private readonly plateRatios = new Map<HTMLElement, number>();
+  private readonly sectionRatios = new Map<HTMLElement, number>();
   private readonly cleanupFns: Array<() => void> = [];
 
   private readonly onScrollBound = () => this.handleScroll();
@@ -151,6 +159,7 @@ export class FastViewMotion {
     this.bindTickerHover();
     this.observeSections();
     this.observeProcessLine();
+    this.refreshPlates();
     this.updateScrollDerived(this.lastScrollY);
 
     if (!prefersReducedMotion()) {
@@ -175,8 +184,16 @@ export class FastViewMotion {
     }
     this.sectionObserver?.disconnect();
     this.sectionObserver = null;
+    this.revealObserver?.disconnect();
+    this.revealObserver = null;
+    this.plateRevealObserver?.disconnect();
+    this.plateRevealObserver = null;
+    this.plateFocusObserver?.disconnect();
+    this.plateFocusObserver = null;
     this.processObserver?.disconnect();
     this.processObserver = null;
+    this.plateRatios.clear();
+    this.sectionRatios.clear();
     this.setFloatPreview(false, 0);
     this.hideCursor();
     while (this.cleanupFns.length) {
@@ -315,6 +332,129 @@ export class FastViewMotion {
     this.cleanupFns.push(() => grid.removeEventListener('pointermove', onMove));
   }
 
+  /** Keeps theme polarity synced for one-shot Bayer halftone plate reveals. */
+  public setTheme(theme: AsciiTheme): void {
+    this.currentTheme = theme;
+  }
+
+  private triggerPlateReveal(plate: HTMLElement): void {
+    if (plate.dataset.fvRevealed === '1') return;
+    plate.dataset.fvRevealed = '1';
+    if (prefersReducedMotion()) {
+      plate.classList.add('is-revealed');
+      return;
+    }
+
+    const img = plate.querySelector<HTMLImageElement>('.fv-plate-frame img');
+    const cv = plate.querySelector<HTMLCanvasElement>('.fv-plate-reveal-canvas');
+
+    const startWipe = () => {
+      // One-shot halftone render (0% ongoing GPU loop): draw Bayer ink proof, then shutter-wipe it away
+      if (img && cv && img.complete && img.naturalWidth > 0) {
+        cv.hidden = false;
+        renderBayerProofCanvas(img, cv, this.currentTheme);
+        void cv.offsetWidth;
+      }
+      plate.classList.add('is-revealed');
+      if (cv) {
+        window.setTimeout(() => {
+          cv.hidden = true;
+        }, 1120);
+      }
+    };
+
+    if (!img || (img.complete && img.naturalWidth > 0)) {
+      startWipe();
+    } else {
+      // Safety timer ensures wipe never stalls if an image loads slowly
+      let fired = false;
+      const runOnce = () => {
+        if (fired) return;
+        fired = true;
+        startWipe();
+      };
+      img.addEventListener('load', runOnce, { once: true });
+      img.addEventListener('error', runOnce, { once: true });
+      window.setTimeout(runOnce, 900);
+    }
+  }
+
+  /** Re-binds press-wipe reveal & Obys equator spotlight on .fv-plate elements (call after view toggle). */
+  public refreshPlates(scope: HTMLElement = this.root): void {
+    this.plateRevealObserver?.disconnect();
+    this.plateFocusObserver?.disconnect();
+    this.plateRatios.clear();
+
+    const plates = Array.from(scope.querySelectorAll<HTMLElement>('.fv-plate'));
+    if (!plates.length) return;
+
+    if (prefersReducedMotion() || !('IntersectionObserver' in window)) {
+      plates.forEach((p, idx) => {
+        p.classList.add('is-revealed');
+        p.classList.toggle('is-spotlight', idx === 0);
+      });
+      this.setWorkOdom(0);
+      return;
+    }
+
+    // Observe the UNCLIPPED outer .fv-plate wrapper (prevents clip-path IntersectionObserver stuck bugs)
+    this.plateRevealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (en.isIntersecting) {
+            const p = en.target as HTMLElement;
+            this.triggerPlateReveal(p);
+            this.plateRevealObserver?.unobserve(p);
+          }
+        }
+      },
+      { threshold: 0, rootMargin: '0px 0px -10% 0px' }
+    );
+
+    // Center-equator spotlight observer (Obys [ ] pattern: 1 active vivid plate, siblings gently yield)
+    this.plateFocusObserver = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          this.plateRatios.set(en.target as HTMLElement, en.intersectionRect.height);
+        }
+        let bestIdx = -1;
+        let bestH = 0;
+        plates.forEach((p, idx) => {
+          const h = this.plateRatios.get(p) ?? 0;
+          if (h > bestH) {
+            bestH = h;
+            bestIdx = idx;
+          }
+        });
+        if (bestIdx >= 0 && bestH > 40) {
+          plates.forEach((p, idx) => p.classList.toggle('is-spotlight', idx === bestIdx));
+          this.setWorkOdom(bestIdx);
+        }
+      },
+      { threshold: [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1], rootMargin: '-22% 0px -22% 0px' }
+    );
+
+    const vh = window.innerHeight || 900;
+    plates.forEach((p, idx) => {
+      if (idx === 0) p.classList.add('is-spotlight');
+      const rect = p.getBoundingClientRect();
+      if (rect.top < vh * 0.92 && rect.bottom > 0) {
+        this.triggerPlateReveal(p);
+      } else {
+        this.plateRevealObserver?.observe(p);
+      }
+      this.plateFocusObserver?.observe(p);
+    });
+    this.setWorkOdom(0);
+  }
+
+  private setWorkOdom(idx: number): void {
+    const track = this.root.querySelector<HTMLElement>('#fv-work-odom-track');
+    if (track) {
+      track.style.transform = `translate3d(0, ${-(idx * 100)}%, 0)`;
+    }
+  }
+
   private observeSections(): void {
     if (!('IntersectionObserver' in window)) return;
     const idxMap: Record<string, string> = {
@@ -326,19 +466,60 @@ export class FastViewMotion {
       'fv-archive': '05',
       'fv-contact': '06',
     };
+
+    const targets = Array.from(this.root.querySelectorAll<HTMLElement>('section[id], footer[id]'));
+
+    // One-shot section reveal (draws hairline rule scaleX 0->1 before unveiling section head)
+    this.revealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          if (en.isIntersecting) {
+            (en.target as HTMLElement).classList.add('is-inview');
+            this.revealObserver?.unobserve(en.target);
+          }
+        }
+      },
+      { threshold: 0, rootMargin: '0px 0px -8% 0px' }
+    );
+
+    // Center-band active-section spotlight & folio rail number (measure visible px so tall sections win cleanly)
     this.sectionObserver = new IntersectionObserver(
       (entries) => {
-        const hit = entries.find((en) => en.isIntersecting);
-        const id = hit?.target.id ?? '';
-        const nextIdx = idxMap[id];
-        if (!nextIdx || nextIdx === this.activeSectionIdx) return;
-        this.activeSectionIdx = nextIdx;
-        const numEl = this.root.querySelector('#fv-folio-active-num');
-        if (numEl) numEl.textContent = nextIdx;
+        for (const en of entries) {
+          this.sectionRatios.set(en.target as HTMLElement, en.intersectionRect.height);
+        }
+        let bestEl: HTMLElement | null = null;
+        let bestH = 0;
+        for (const [el, h] of this.sectionRatios) {
+          if (h > bestH) {
+            bestH = h;
+            bestEl = el;
+          }
+        }
+        if (!bestEl || bestH <= 0) return;
+        targets.forEach((el) => {
+          el.dataset.focus = el === bestEl ? 'active' : 'ambient';
+        });
+        const nextIdx = idxMap[bestEl.id];
+        if (nextIdx && nextIdx !== this.activeSectionIdx) {
+          this.activeSectionIdx = nextIdx;
+          const numEl = this.root.querySelector('#fv-folio-active-num');
+          if (numEl) numEl.textContent = nextIdx;
+        }
       },
-      { rootMargin: '-36% 0px -48% 0px', threshold: 0 }
+      { rootMargin: '-24% 0px -24% 0px', threshold: [0, 0.05, 0.15, 0.3, 0.5, 0.75, 1] }
     );
-    this.root.querySelectorAll('section[id], footer[id]').forEach((s) => this.sectionObserver?.observe(s));
+
+    const vh = window.innerHeight || 900;
+    targets.forEach((s, i) => {
+      s.dataset.focus = i === 0 ? 'active' : 'ambient';
+      if (s.getBoundingClientRect().top < vh * 0.94 || prefersReducedMotion()) {
+        s.classList.add('is-inview');
+      } else {
+        this.revealObserver?.observe(s);
+      }
+      this.sectionObserver?.observe(s);
+    });
   }
 
   private observeProcessLine(): void {
@@ -456,7 +637,20 @@ export class FastViewMotion {
 
     const rawTarget = e.target as HTMLElement | null;
     const isInput = Boolean(rawTarget?.closest('input, textarea, select'));
-    const contextTarget = rawTarget?.closest<HTMLElement>('[data-fv-cursor]');
+    const rawContext = rawTarget?.closest<HTMLElement>('[data-fv-cursor]');
+    let inHeroChrome = false;
+    if (rawContext?.tagName === 'CANVAS') {
+      const inRect = (el: HTMLElement | null) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.bottom + 8;
+      };
+      inHeroChrome =
+        Boolean(rawTarget?.closest('.fv-hero-foot, .fv-hero-center')) ||
+        inRect(this.root.querySelector<HTMLElement>('.fv-hero-foot')) ||
+        inRect(this.root.querySelector<HTMLElement>('.fv-hero-center'));
+    }
+    const contextTarget = rawContext?.tagName === 'CANVAS' && inHeroChrome ? null : rawContext;
     // Only lock-brake upright on compact buttons/links (let the reticle keep spinning gracefully over full-bleed canvases!)
     const isInteractive = Boolean(
       rawTarget?.closest('a[href], button:not([disabled])') ||
@@ -535,28 +729,36 @@ export class FastViewMotion {
       }
     }
 
-    // 2. Damped drafting reticle frame (smooth idle spin + velocity bearing + 90° lock) & HUD
+    // 2. Damped drafting reticle frame (tight 14px max drift clamp so dot NEVER detaches!) & HUD
     const frame = this.root.querySelector<HTMLElement>('#fv-reticle-frame');
     const hud = this.root.querySelector<HTMLElement>('#fv-reticle-hud');
     if (this.cursorVisible && !this.cursorOverInput) {
-      const lambda = this.cursorInteractive ? 26 : 19;
+      const lambda = this.cursorInteractive ? 40 : 32;
       this.cursorX = damp(this.cursorX, this.cursorTx, lambda, dt);
       this.cursorY = damp(this.cursorY, this.cursorTy, lambda, dt);
+      const dx = this.cursorX - this.cursorTx;
+      const dy = this.cursorY - this.cursorTy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14) {
+        const s = 14 / dist;
+        this.cursorX = this.cursorTx + dx * s;
+        this.cursorY = this.cursorTy + dy * s;
+      }
       this.cursorSpinBoost *= Math.pow(0.06, dt);
       if (this.cursorInteractive) {
         const lockAngle = Math.round(this.cursorAngle / 90) * 90;
-        this.cursorAngle = damp(this.cursorAngle, lockAngle, 10, dt);
+        this.cursorAngle = damp(this.cursorAngle, lockAngle, 12, dt);
       } else {
-        this.cursorAngle += (36 + this.cursorSpinBoost) * dt;
+        this.cursorAngle += (42 + this.cursorSpinBoost) * dt;
         if (this.cursorAngle > 3600) this.cursorAngle -= 3600;
       }
       if (frame) {
         frame.style.transform = `translate3d(${this.cursorX.toFixed(1)}px, ${this.cursorY.toFixed(1)}px, 0) rotate(${this.cursorAngle.toFixed(2)}deg)`;
       }
       if (hud) {
-        const flipX = this.cursorX > window.innerWidth - 148 ? -128 : 18;
-        const flipY = this.cursorY > window.innerHeight - 44 ? -28 : 18;
-        hud.style.transform = `translate3d(${(this.cursorX + flipX).toFixed(1)}px, ${(this.cursorY + flipY).toFixed(1)}px, 0)`;
+        const flipX = this.cursorTx > window.innerWidth - 156 ? -138 : 24;
+        const flipY = this.cursorTy > window.innerHeight - 48 ? -30 : 22;
+        hud.style.transform = `translate3d(${(this.cursorTx + flipX).toFixed(1)}px, ${(this.cursorTy + flipY).toFixed(1)}px, 0)`;
       }
     }
 

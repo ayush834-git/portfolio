@@ -1962,8 +1962,22 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   padding-block: 0.92rem;
 }
 
+/* Transparent hairline filament doorway separating Approach from Selected Work */
+.fv-marquee--seam {
+  background: transparent;
+  margin-block: 0;
+  padding-block: 0.95rem;
+  border-top: 0;
+  border-bottom: 1px solid var(--fv-line);
+}
+
 #fv-about {
-  padding-top: clamp(3.2rem, 5.8vw, 5.1rem);
+  padding-block: clamp(4.2rem, 7.6vw, 6.8rem);
+  content-visibility: visible;
+}
+
+#fv-work {
+  content-visibility: visible;
 }
 
 .fv-marquee-rail {
@@ -1999,11 +2013,52 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 /* ── Editorial Section Spine ───────────────────────────────────────── */
 
 .fv-section {
+  position: relative;
   padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
   border-bottom: 1px solid var(--fv-line);
   background: var(--fv-bg);
   content-visibility: auto;
   contain-intrinsic-size: auto 760px;
+}
+
+/* Signature scroll-drawn cinnabar ink rule across the top edge of every section */
+.fv-sec-rule {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, var(--fv-accent) 0%, color-mix(in srgb, var(--fv-accent) 42%, transparent) 62%, transparent 100%);
+  transform-origin: 0 50%;
+  transform: scaleX(1);
+  pointer-events: none;
+  z-index: 4;
+}
+
+html.fv-motion-ready .fv-section:not(.is-inview) > .fv-sec-rule,
+html.fv-motion-ready .fv-contact:not(.is-inview) > .fv-sec-rule {
+  transform: scaleX(0);
+}
+
+html.fv-motion-ready .fv-section.is-inview > .fv-sec-rule,
+html.fv-motion-ready .fv-contact.is-inview > .fv-sec-rule {
+  transition: transform 860ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Active-section focus yield (desktop reading band — hero always stays 100%) */
+html.fv-motion-ready [data-focus] {
+  transition: opacity 480ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (min-width: 961px) {
+  html.fv-motion-ready [data-focus='ambient']:not(#fv-hero-stage) {
+    opacity: 0.78;
+  }
+  html.fv-motion-ready [data-focus='active'],
+  html.fv-motion-ready [data-focus]:hover,
+  html.fv-motion-ready [data-focus]:focus-within {
+    opacity: 1;
+  }
 }
 
 .fv-section-head {
@@ -2057,7 +2112,272 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   max-width: 44ch;
 }
 
-/* ── 01 / Approach ─────────────────────────────────────────────────── */
+/* ── 01 / Unified Washi Monograph Spread (Sticky Hashira Rail + Ma + Manifesto) ── */
+
+.fv-monograph-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: clamp(1.75rem, 3vw, 2.75rem);
+  align-items: start;
+}
+
+.fv-hashira {
+  grid-column: 1 / span 4;
+  position: sticky;
+  top: 5.2rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 1.45rem;
+}
+
+/* Col 5 stays intentionally empty — architectural ma breathing void */
+.fv-manifesto-col {
+  grid-column: 6 / span 7;
+  min-width: 0;
+}
+
+.fv-hashira .fv-portrait-card {
+  margin-top: 0;
+  gap: 0.65rem;
+}
+
+.fv-hashira .fv-portrait-btn {
+  width: clamp(156px, 13.5vw, 192px);
+}
+
+.fv-hashira-facts {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--fv-line);
+  display: flex;
+  flex-direction: column;
+}
+
+.fv-hfact {
+  padding-block: 0.72rem;
+  border-bottom: 1px solid var(--fv-line);
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.fv-hfact dt {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fv-ink-3);
+}
+
+.fv-hfact dd {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--fv-ink);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.fv-avail-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid var(--fv-accent);
+  flex: none;
+  animation: fvDotBeat 2.4s ease-in-out infinite;
+}
+
+.fv-hashira-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid var(--fv-line);
+}
+
+.fv-hlink {
+  display: flex;
+  flex-direction: column;
+  padding-block: 0.72rem;
+  border-bottom: 1px solid var(--fv-line);
+  color: var(--fv-ink);
+  text-decoration: none;
+  transition: color 200ms ease, padding-left 280ms var(--fv-ease-osmo);
+}
+
+a.fv-hlink:hover,
+a.fv-hlink:focus-visible {
+  color: var(--fv-accent);
+  padding-left: 0.35rem;
+}
+
+.fv-hlink--mail {
+  gap: 0.3rem;
+}
+
+.fv-hlink-copy {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.fv-hlink-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fv-hanko-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  background: var(--fv-accent);
+  flex: none;
+}
+
+/* Sole vermilion Hanko seal on the direct email channel */
+.fv-hanko-stamp {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.24rem 0.52rem;
+  border: 1.5px solid var(--fv-accent);
+  color: var(--fv-accent);
+  border-radius: 1px;
+  white-space: nowrap;
+  transition: background-color 220ms ease, color 220ms ease, transform 240ms var(--fv-spring-detent);
+}
+
+.fv-hlink-copy:hover .fv-hanko-stamp,
+.fv-hlink-copy:focus-visible .fv-hanko-stamp,
+.fv-hlink--mail.is-copied .fv-hanko-stamp {
+  background: var(--fv-accent);
+  color: var(--fv-accent-ink);
+  transform: rotate(-4deg) scale(1.06);
+}
+
+.fv-hlink-sub {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--fv-ink-2);
+  text-decoration: none;
+  word-break: break-all;
+  transition: color 180ms ease;
+}
+
+.fv-hlink-sub:hover,
+.fv-hlink-sub:focus-visible {
+  color: var(--fv-accent);
+}
+
+.fv-hlink-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fv-hlink-label {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--fv-ink);
+}
+
+.fv-hlink-meta {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  color: var(--fv-ink-3);
+  transition: color 180ms ease;
+}
+
+a.fv-hlink:hover .fv-hlink-label,
+a.fv-hlink:hover .fv-hlink-meta,
+a.fv-hlink:focus-visible .fv-hlink-label,
+a.fv-hlink:focus-visible .fv-hlink-meta {
+  color: var(--fv-accent);
+}
+
+@media (max-width: 960px) {
+  .fv-monograph-grid {
+    grid-template-columns: 1fr;
+    gap: 2.5rem;
+  }
+  .fv-hashira,
+  .fv-manifesto-col {
+    grid-column: 1 / -1;
+    position: static;
+  }
+  .fv-hashira .fv-portrait-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 1.15rem;
+  }
+  .fv-hashira .fv-portrait-btn {
+    width: 126px;
+    flex-shrink: 0;
+  }
+}
+
+/* ── Live Vertical Odometer Counter (01..04 /04) on Selected Work ──── */
+
+.fv-work-odom {
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: super;
+  margin-left: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fv-odom-window {
+  display: inline-block;
+  height: 1.05em;
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.fv-odom-track {
+  display: flex;
+  flex-direction: column;
+  color: var(--fv-accent);
+  transition: transform 540ms var(--fv-ease-morph);
+  will-change: transform;
+}
+
+.fv-odom-track > span {
+  display: block;
+  height: 1.05em;
+  line-height: 1.05em;
+}
+
+.fv-odom-total {
+  color: var(--fv-ink-3);
+  margin-left: 0.08em;
+}
+
+/* ── 01 / Approach (legacy split helpers kept for safe reuse) ──────── */
 
 .fv-split-12 {
   display: grid;
@@ -2275,7 +2595,7 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   color: var(--fv-bg);
 }
 
-/* ── 02 / Selected Work — Exact Prod Plate Style + Refined Scroll & Focus Motion ── */
+/* ── 02 / Selected Work — Exact Prod Plate Style + Bayer Shutter Wipe & Obys Spotlight ── */
 
 .fv-plates {
   display: flex;
@@ -2283,17 +2603,18 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 }
 
 .fv-plate {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(1.5rem, 3.2vw, 3rem);
   align-items: start;
-  padding-block: clamp(2.5rem, 5vw, 4.25rem);
+  padding-block: clamp(2.8rem, 5.4vw, 4.6rem);
   border-bottom: 1px solid var(--fv-line);
-  transition: opacity 0.34s var(--fv-ease-enter);
+  transition: opacity 420ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .fv-plate:first-child {
-  padding-top: 0.5rem;
+  padding-top: 1.6rem;
 }
 
 .fv-plate:last-child {
@@ -2301,11 +2622,44 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   padding-bottom: 0;
 }
 
-/* Gallery focus dimming — dims sibling rows softly while keeping layout 100% still */
-@media (hover: hover) and (pointer: fine) {
-  .fv-plates:has(.fv-plate:hover) .fv-plate:not(:hover) {
-    opacity: 0.68;
-  }
+/* Top cinnabar registration rule draws left -> right as plate takes spotlight */
+.fv-plate-toprule {
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  background: var(--fv-accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 720ms var(--fv-ease-morph);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.fv-plate:first-child .fv-plate-toprule {
+  top: 0;
+}
+
+.fv-plate.is-spotlight .fv-plate-toprule,
+.fv-plate:hover .fv-plate-toprule,
+.fv-plate:focus-within .fv-plate-toprule {
+  transform: scaleX(1);
+}
+
+/* Obys active-plate spotlight: vivid active color plate, softly muted monochrome siblings */
+html.fv-motion-ready .fv-plates .fv-plate:not(.is-spotlight):not(:hover):not(:focus-within) {
+  opacity: 0.62;
+}
+
+html.fv-motion-ready .fv-plates .fv-plate:not(.is-spotlight):not(:hover):not(:focus-within) .fv-plate-frame img {
+  filter: grayscale(0.68) contrast(0.95) brightness(0.92);
+}
+
+.fv-plates .fv-plate.is-spotlight,
+.fv-plates .fv-plate:hover,
+.fv-plates .fv-plate:focus-within {
+  opacity: 1;
 }
 
 /* Subtle Obys editorial stagger rhythm */
@@ -2335,19 +2689,26 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   border-radius: var(--fv-radius-plate);
 }
 
-/* Registration corner snap-lock on plate hover */
+/* Registration corner lock on spotlight / hover */
 .fv-plate-shell .fv-reg {
-  transition: transform 0.36s var(--fv-ease-osmo), border-color 0.24s ease;
+  transition: transform 360ms var(--fv-ease-osmo), border-color 240ms ease, opacity 240ms ease;
 }
 
+.fv-plate.is-spotlight .fv-plate-shell .fv-reg,
 .fv-plate:hover .fv-plate-shell .fv-reg,
 .fv-plate:focus-within .fv-plate-shell .fv-reg {
+  opacity: 1;
   border-color: var(--fv-accent);
+  transform: translate3d(0, 0, 0);
 }
-.fv-plate:hover .fv-plate-shell .fv-reg--tl { transform: translate3d(-4px, -4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--tr { transform: translate3d(4px, -4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--bl { transform: translate3d(-4px, 4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--br { transform: translate3d(4px, 4px, 0); }
+.fv-plate:hover .fv-plate-shell .fv-reg--tl,
+.fv-plate:focus-within .fv-plate-shell .fv-reg--tl { transform: translate3d(-4px, -4px, 0); }
+.fv-plate:hover .fv-plate-shell .fv-reg--tr,
+.fv-plate:focus-within .fv-plate-shell .fv-reg--tr { transform: translate3d(4px, -4px, 0); }
+.fv-plate:hover .fv-plate-shell .fv-reg--bl,
+.fv-plate:focus-within .fv-plate-shell .fv-reg--bl { transform: translate3d(-4px, 4px, 0); }
+.fv-plate:hover .fv-plate-shell .fv-reg--br,
+.fv-plate:focus-within .fv-plate-shell .fv-reg--br { transform: translate3d(4px, 4px, 0); }
 
 .fv-plate-frame {
   position: relative;
@@ -2359,9 +2720,10 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   border-radius: var(--fv-radius-plate);
   overflow: hidden;
   background: var(--fv-surface);
-  transition: border-color 0.24s ease;
+  transition: border-color 240ms ease;
 }
 
+.fv-plate.is-spotlight .fv-plate-frame,
 .fv-plate-shell:hover .fv-plate-frame,
 .fv-plate-shell:focus-within .fv-plate-frame {
   border-color: var(--fv-accent);
@@ -2372,66 +2734,106 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
   height: 100%;
   object-fit: cover;
   display: block;
+  scale: 1;
   filter: contrast(1.03) saturate(1.04);
-  transition: transform 0.72s var(--fv-ease-osmo), filter 0.36s ease;
+  transition: scale 700ms var(--fv-ease-osmo), filter 420ms ease, opacity 280ms ease;
+}
+
+.fv-plate.is-spotlight .fv-plate-frame img {
+  filter: contrast(1.04) saturate(1.06);
 }
 
 .fv-plate-shell:hover .fv-plate-frame img,
 .fv-plate-shell:focus-within .fv-plate-frame img {
-  filter: contrast(1.05) saturate(1.08);
-  transform: scale(1.035);
+  filter: contrast(1.06) saturate(1.1);
+  scale: 1.035;
 }
 
-/* Native CSS scroll-driven aperture unveil + subtle recessed print parallax (0 JS rAF!) */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .fv-plate-shell {
-      animation: fvPlateLift linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 34%;
-    }
-    .fv-plate-info {
-      animation: fvPlateInfoRise linear both;
-      animation-timeline: view();
-      animation-range: entry 6% entry 38%;
-    }
-    .fv-plate-frame img {
-      animation: fvPlateParallax linear both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 100%;
-    }
+/* Signature One-Shot 8x8 Bayer Halftone -> Crisp Full-Color Diagonal Shutter Wipe */
+.fv-plate-reveal-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 4;
+  pointer-events: none;
+  clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+  will-change: clip-path;
+}
+
+.fv-plate-reveal-canvas[hidden] {
+  display: none !important;
+}
+
+html.fv-motion-ready .fv-plate:not(.is-revealed) .fv-plate-frame img {
+  opacity: 0;
+  scale: 1.048;
+}
+
+html.fv-motion-ready .fv-plate:not(.is-revealed) .fv-plate-info > * {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+}
+
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-frame img {
+  opacity: 1;
+  scale: 1;
+  transition: opacity 260ms ease, scale 960ms cubic-bezier(0.16, 1, 0.3, 1), filter 420ms ease;
+}
+
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-shell:hover .fv-plate-frame img,
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-shell:focus-within .fv-plate-frame img {
+  scale: 1.035;
+}
+
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-reveal-canvas {
+  animation: fvBayerShutterWipe 980ms cubic-bezier(0.77, 0, 0.175, 1) forwards;
+}
+
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > * {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 520ms cubic-bezier(0.16, 1, 0.3, 1), transform 620ms var(--fv-ease-osmo);
+}
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(1) { transition-delay: 60ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(2) { transition-delay: 110ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(3) { transition-delay: 155ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(4) { transition-delay: 200ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(5) { transition-delay: 245ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(6) { transition-delay: 285ms; }
+html.fv-motion-ready .fv-plate.is-revealed .fv-plate-info > *:nth-child(7) { transition-delay: 325ms; }
+
+@keyframes fvBayerShutterWipe {
+  0%, 18% {
+    clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+  }
+  58% {
+    clip-path: polygon(54% 0%, 100% 0%, 100% 100%, 34% 100%);
+  }
+  100% {
+    clip-path: polygon(100% 0%, 100% 0%, 100% 100%, 100% 100%);
   }
 }
 
-@keyframes fvPlateLift {
-  from {
-    clip-path: inset(7% 0 0 0);
-    transform: translate3d(0, 26px, 0);
-  }
-  to {
-    clip-path: inset(0% 0 0 0);
-    transform: translate3d(0, 0, 0);
-  }
+/* Zero-JS diagonal gloss-ink hover sheen across plate frame */
+.fv-plate-sheen {
+  position: absolute;
+  inset: -12% -36%;
+  background: linear-gradient(112deg, transparent 38%, rgba(255, 250, 240, 0.20) 50%, transparent 62%);
+  transform: translate3d(-115%, 0, 0);
+  pointer-events: none;
+  z-index: 5;
 }
 
-@keyframes fvPlateInfoRise {
-  from {
-    transform: translate3d(0, 22px, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
+html[data-fv-theme='light'] .fv-plate-sheen {
+  background: linear-gradient(112deg, transparent 38%, rgba(255, 255, 255, 0.42) 50%, transparent 62%);
 }
 
-@keyframes fvPlateParallax {
-  from {
-    scale: 1.032;
-    translate: 0 -1.0%;
-  }
-  to {
-    scale: 1.032;
-    translate: 0 1.0%;
-  }
+.fv-plate-frame:hover .fv-plate-sheen,
+.fv-plate-frame:focus-visible .fv-plate-sheen {
+  transform: translate3d(115%, 0, 0);
+  transition: transform 720ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .fv-plate-actions {
@@ -3288,6 +3690,7 @@ html[data-fv-theme='light'] .fv-filmstrip-shell {
 /* ── 06 / Contact & Printer's Colophon Footer ──────────────────────── */
 
 .fv-contact {
+  position: relative;
   padding-top: clamp(4.5rem, 9vw, 7.5rem);
   padding-bottom: 2.2rem;
   background: var(--fv-bg);
@@ -4206,6 +4609,26 @@ html.fv-has-reticle .fast-view select {
   }
   .fv-lit-word {
     opacity: 1 !important;
+  }
+  .fv-sec-rule,
+  .fv-plate-toprule {
+    transform: scaleX(1) !important;
+    transition: none !important;
+  }
+  [data-focus],
+  .fv-plate,
+  .fv-plate-frame img,
+  .fv-plate-info > * {
+    opacity: 1 !important;
+    filter: none !important;
+    clip-path: none !important;
+    transform: none !important;
+    scale: 1 !important;
+    transition: none !important;
+  }
+  .fv-plate-reveal-canvas,
+  .fv-plate-sheen {
+    display: none !important;
   }
   .fv-stage-wrap,
   .fv-shoji-panel,
