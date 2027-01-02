@@ -19,27 +19,6 @@
 /* ── Refined Kyoto Washi & Hanko Dual-Theme Tokens (WCAG AA+/AAA) ──── */
 
 :root,
-html[data-fv-theme='light'] {
-  --fv-bg: #f4f0e6;
-  --fv-surface: #eae4d6;
-  --fv-surface-2: #ded6c4;
-  --fv-ink: #1e1c1a;
-  --fv-ink-2: rgba(30, 28, 26, 0.78);
-  --fv-ink-3: rgba(30, 28, 26, 0.56);
-  --fv-line: rgba(30, 28, 26, 0.14);
-  --fv-line-strong: rgba(30, 28, 26, 0.30);
-  --fv-accent: #a62f1b;
-  --fv-accent-ink: #faf6ee;
-  --fv-wash: rgba(30, 28, 26, 0.04);
-  --fv-header-bg: rgba(244, 240, 230, 0.94);
-  --fv-code-bg: #1b1917;
-  --fv-code-ink: #f4f0e6;
-  --fv-grain-opacity: 0.048;
-  --fv-grain-blend: multiply;
-  --fv-spot-color: rgba(166, 47, 27, 0.24);
-  --fv-backdrop: rgba(20, 18, 16, 0.52);
-}
-
 html[data-fv-theme='dark'] {
   --fv-bg: #141210;
   --fv-surface: #1e1b18;
@@ -59,6 +38,27 @@ html[data-fv-theme='dark'] {
   --fv-grain-blend: screen;
   --fv-spot-color: rgba(240, 235, 225, 0.28);
   --fv-backdrop: rgba(8, 7, 6, 0.78);
+}
+
+html[data-fv-theme='light'] {
+  --fv-bg: #f4f0e6;
+  --fv-surface: #eae4d6;
+  --fv-surface-2: #ded6c4;
+  --fv-ink: #1e1c1a;
+  --fv-ink-2: rgba(30, 28, 26, 0.78);
+  --fv-ink-3: rgba(30, 28, 26, 0.56);
+  --fv-line: rgba(30, 28, 26, 0.14);
+  --fv-line-strong: rgba(30, 28, 26, 0.30);
+  --fv-accent: #a62f1b;
+  --fv-accent-ink: #faf6ee;
+  --fv-wash: rgba(30, 28, 26, 0.04);
+  --fv-header-bg: rgba(244, 240, 230, 0.94);
+  --fv-code-bg: #1b1917;
+  --fv-code-ink: #f4f0e6;
+  --fv-grain-opacity: 0.048;
+  --fv-grain-blend: multiply;
+  --fv-spot-color: rgba(166, 47, 27, 0.24);
+  --fv-backdrop: rgba(20, 18, 16, 0.52);
 }
 
 /* Rauno zero-smear theme snap */

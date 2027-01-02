@@ -288,7 +288,7 @@ export function resolvePigment(systemId: string | null | undefined, polarity: Pa
 
 export function getInitialState(): { systemId: PaletteSystemId; polarity: PalettePolarity } {
   let systemId: PaletteSystemId = 'S01';
-  let polarity: PalettePolarity = 'light';
+  let polarity: PalettePolarity = 'dark';
   try {
     const savedSys = localStorage.getItem('fv_system');
     if (savedSys && SYSTEM_MAP.has(savedSys as PaletteSystemId)) {
