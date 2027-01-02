@@ -109,6 +109,8 @@ export class FastViewMotion {
   private cursorLabel = '';
   private cursorInteractive = false;
   private cursorOverInput = false;
+  private cursorAngle = 0;
+  private cursorSpinBoost = 0;
 
   // Floating Index preview plate spring + velocity tilt
   private floatActive = false;
@@ -442,6 +444,8 @@ export class FastViewMotion {
   }
 
   private handlePointerMove(e: PointerEvent): void {
+    const moveDist = this.cursorVisible ? Math.hypot(e.clientX - this.cursorTx, e.clientY - this.cursorTy) : 0;
+    this.cursorSpinBoost = Math.min(130, this.cursorSpinBoost + moveDist * 0.55);
     this.cursorTx = e.clientX;
     this.cursorTy = e.clientY;
     if (!this.cursorVisible) {
@@ -453,7 +457,11 @@ export class FastViewMotion {
     const rawTarget = e.target as HTMLElement | null;
     const isInput = Boolean(rawTarget?.closest('input, textarea, select'));
     const contextTarget = rawTarget?.closest<HTMLElement>('[data-fv-cursor]');
-    const isInteractive = Boolean(contextTarget || rawTarget?.closest('a[href], button:not([disabled])'));
+    // Only lock-brake upright on compact buttons/links (let the reticle keep spinning gracefully over full-bleed canvases!)
+    const isInteractive = Boolean(
+      rawTarget?.closest('a[href], button:not([disabled])') ||
+      (contextTarget && contextTarget.tagName !== 'CANVAS')
+    );
     const nextLabel = contextTarget?.dataset.fvCursor ?? '';
 
     this.cursorOverInput = isInput;
@@ -484,6 +492,7 @@ export class FastViewMotion {
 
   private handlePointerDown(e: PointerEvent): void {
     if (e.button !== 0 || prefersReducedMotion() || !isFinePointer()) return;
+    this.cursorSpinBoost = Math.min(130, this.cursorSpinBoost + 85);
     const reticle = this.root.querySelector<HTMLElement>('#fv-reticle');
     if (reticle) {
       reticle.classList.remove('is-press');
@@ -502,6 +511,7 @@ export class FastViewMotion {
     this.cursorVisible = false;
     this.cursorLabel = '';
     this.cursorInteractive = false;
+    this.cursorSpinBoost = 0;
     const reticle = this.root.querySelector<HTMLElement>('#fv-reticle');
     reticle?.classList.remove('is-visible', 'is-lock', 'is-tagged', 'is-press');
     const tag = this.root.querySelector<HTMLElement>('#fv-reticle-tag');
@@ -525,15 +535,23 @@ export class FastViewMotion {
       }
     }
 
-    // 2. Damped drafting reticle frame + coordinate/stamp tag (zero layout thrash)
+    // 2. Damped drafting reticle frame (smooth idle spin + velocity bearing + 90° lock) & HUD
     const frame = this.root.querySelector<HTMLElement>('#fv-reticle-frame');
     const hud = this.root.querySelector<HTMLElement>('#fv-reticle-hud');
     if (this.cursorVisible && !this.cursorOverInput) {
       const lambda = this.cursorInteractive ? 26 : 19;
       this.cursorX = damp(this.cursorX, this.cursorTx, lambda, dt);
       this.cursorY = damp(this.cursorY, this.cursorTy, lambda, dt);
+      this.cursorSpinBoost *= Math.pow(0.06, dt);
+      if (this.cursorInteractive) {
+        const lockAngle = Math.round(this.cursorAngle / 90) * 90;
+        this.cursorAngle = damp(this.cursorAngle, lockAngle, 10, dt);
+      } else {
+        this.cursorAngle += (36 + this.cursorSpinBoost) * dt;
+        if (this.cursorAngle > 3600) this.cursorAngle -= 3600;
+      }
       if (frame) {
-        frame.style.transform = `translate3d(${this.cursorX.toFixed(1)}px, ${this.cursorY.toFixed(1)}px, 0)`;
+        frame.style.transform = `translate3d(${this.cursorX.toFixed(1)}px, ${this.cursorY.toFixed(1)}px, 0) rotate(${this.cursorAngle.toFixed(2)}deg)`;
       }
       if (hud) {
         const flipX = this.cursorX > window.innerWidth - 148 ? -128 : 18;
