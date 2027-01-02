@@ -14,6 +14,7 @@ import {
   FastViewMotion,
   applyThemeSnap,
   get2dPlateUrl,
+  hankoBtnMarkup,
   runViewTransition,
   slotLinkMarkup,
   splitWordsMarkup,
@@ -1044,9 +1045,9 @@ export class FastView {
                 </dl>
 
                 <div class="fv-plate-actions">
-                  <button type="button" class="fv-plate-link fv-plate-link--primary" data-fv-project="${idx}">View Case Study <span aria-hidden="true">→</span></button>
-                  ${p.links.live ? `<a class="fv-plate-link" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live <span aria-hidden="true">↗</span></a>` : ''}
-                  ${p.links.source ? `<a class="fv-plate-link" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>` : ''}
+                  <span class="fv-shape-wrap"><button type="button" class="fv-dogear fv-dogear--sm" data-fv-project="${idx}">Case Study →</button></span>
+                  ${p.links.live ? `<span class="fv-shape-wrap"><a class="fv-hangtag fv-hangtag--sm" href="${esc(p.links.live)}" target="_blank" rel="noreferrer">Live ↗</a></span>` : ''}
+                  ${p.links.source ? `<a class="fv-hbtn fv-hbtn--hair fv-hbtn--sm" href="${esc(p.links.source)}" target="_blank" rel="noreferrer">${hankoBtnMarkup('GitHub ↗', esc)}</a>` : ''}
                 </div>
               </div>
             </article>`
