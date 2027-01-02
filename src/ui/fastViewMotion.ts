@@ -126,9 +126,7 @@ export class FastViewMotion {
 
   private activeSectionIdx = '01';
   private sectionObserver: IntersectionObserver | null = null;
-  private revealObserver: IntersectionObserver | null = null;
   private processObserver: IntersectionObserver | null = null;
-  private readonly sectionRatios = new Map<HTMLElement, number>();
   private readonly cleanupFns: Array<() => void> = [];
 
   private readonly onScrollBound = () => this.handleScroll();
@@ -181,11 +179,8 @@ export class FastViewMotion {
     }
     this.sectionObserver?.disconnect();
     this.sectionObserver = null;
-    this.revealObserver?.disconnect();
-    this.revealObserver = null;
     this.processObserver?.disconnect();
     this.processObserver = null;
-    this.sectionRatios.clear();
     this.setFloatPreview(false, 0);
     this.hideCursor();
     while (this.cleanupFns.length) {
@@ -332,7 +327,6 @@ export class FastViewMotion {
   private observeSections(): void {
     if (!('IntersectionObserver' in window)) return;
     const idxMap: Record<string, string> = {
-      'fv-hero-stage': '01',
       'fv-about': '01',
       'fv-work': '02',
       'fv-lab': '03',
@@ -340,58 +334,19 @@ export class FastViewMotion {
       'fv-archive': '05',
       'fv-contact': '06',
     };
-
-    const targets = Array.from(this.root.querySelectorAll<HTMLElement>('section[id], footer[id]'));
-
-    // One-shot section reveal (draws hairline rule scaleX 0->1 before unveiling section head)
-    this.revealObserver = new IntersectionObserver(
-      (entries) => {
-        for (const en of entries) {
-          if (en.isIntersecting) {
-            (en.target as HTMLElement).classList.add('is-inview');
-            this.revealObserver?.unobserve(en.target);
-          }
-        }
-      },
-      { threshold: 0, rootMargin: '0px 0px -8% 0px' }
-    );
-
-    // Center-band active-section spotlight & folio rail number (measure visible px so tall sections win cleanly)
     this.sectionObserver = new IntersectionObserver(
       (entries) => {
-        for (const en of entries) {
-          this.sectionRatios.set(en.target as HTMLElement, en.intersectionRect.height);
-        }
-        let bestEl: HTMLElement | null = null;
-        let bestH = 0;
-        for (const [el, h] of this.sectionRatios) {
-          if (h > bestH) {
-            bestH = h;
-            bestEl = el;
-          }
-        }
-        if (!bestEl || bestH <= 0) return;
-        targets.forEach((el) => {
-          el.dataset.focus = el === bestEl ? 'active' : 'ambient';
-        });
-        const nextIdx = idxMap[bestEl.id];
-        if (nextIdx && nextIdx !== this.activeSectionIdx) {
-          this.activeSectionIdx = nextIdx;
-          const numEl = this.root.querySelector('#fv-folio-active-num');
-          if (numEl) numEl.textContent = nextIdx;
-        }
+        const hit = entries.find((en) => en.isIntersecting);
+        const id = hit?.target.id ?? '';
+        const nextIdx = idxMap[id];
+        if (!nextIdx || nextIdx === this.activeSectionIdx) return;
+        this.activeSectionIdx = nextIdx;
+        const numEl = this.root.querySelector('#fv-folio-active-num');
+        if (numEl) numEl.textContent = nextIdx;
       },
-      { rootMargin: '-24% 0px -24% 0px', threshold: [0, 0.05, 0.15, 0.3, 0.5, 0.75, 1] }
+      { rootMargin: '-36% 0px -48% 0px', threshold: 0 }
     );
-
-    const vh = window.innerHeight || 900;
-    targets.forEach((s, i) => {
-      s.dataset.focus = i === 0 ? 'active' : 'ambient';
-      if (s.getBoundingClientRect().top < vh * 0.94 || prefersReducedMotion()) {
-        s.classList.add('is-inview');
-      } else {
-        this.revealObserver?.observe(s);
-      }
+    this.root.querySelectorAll<HTMLElement>('section[id], footer[id]').forEach((s) => {
       this.sectionObserver?.observe(s);
     });
   }

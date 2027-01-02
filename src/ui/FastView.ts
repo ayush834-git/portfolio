@@ -71,6 +71,20 @@ export interface FastViewCallbacks {
   onCopyEmail: (email: string) => void;
 }
 
+const TICKER_ITEMS = [
+  'THREE.JS & WEBGL2',
+  'GLSL RAYMARCH',
+  'BAYER 8×8 DITHER',
+  'BLENDER CYCLES GI',
+  'TYPESCRIPT',
+  'NEXT.JS',
+  'SUPABASE',
+  'GROQ / LLAMA',
+  'TWILIO WEBHOOKS',
+  'ZOD CONTRACTS',
+  'VISUAL QA',
+];
+
 const FORMA_NODES: Record<string, { title: string; detail: string }> = {
   prompt: { title: 'USER PROMPT', detail: 'Natural language intent passed to local runtime without cloud API keys.' },
   gemma: { title: 'GEMMA 3 4B · OLLAMA', detail: 'On-device 4B model running locally with strict JSON schema guidance.' },
@@ -300,6 +314,7 @@ export class FastView {
     if (!this.root) return;
     const { owner, hero, about, projects, capabilities, process, contact } = PORTFOLIO;
     const bonusEntries = BLOG_ENTRIES.filter((b) => b.tag === 'AniSpin' || b.tag === 'Forma');
+    const marqueeHalf = TICKER_ITEMS.map((item) => `<span class="fv-marquee-item">${esc(item)}</span>`).join('');
     const gh = owner.socials.find((s) => s.label.toLowerCase() === 'github');
     const li = owner.socials.find((s) => s.label.toLowerCase() === 'linkedin');
 
@@ -320,8 +335,6 @@ export class FastView {
 
     this.root.innerHTML = `
       <div class="fast-view" data-lenis-prevent>
-        <div class="fv-edge-mask fv-edge-mask--top" aria-hidden="true"></div>
-        <div class="fv-edge-mask fv-edge-mask--bottom" aria-hidden="true"></div>
         <div class="fv-grain" aria-hidden="true"></div>
         ${buildPlotterLoaderMarkup()}
         <a class="fv-skip-link" href="#fv-work">Skip to selected work</a>
@@ -412,7 +425,7 @@ export class FastView {
                   ${hankoSealSvg()}
                   <span>${esc(owner.name)}</span>
                 </a>
-                <span class="fv-eyebrow fv-eyebrow--muted">MONOGRAPH INDEX · 2026</span>
+                <span class="fv-eyebrow fv-eyebrow--muted">FOLIO INDEX · 2026</span>
               </div>
               <div class="fv-header-right">
                 <span class="fv-shoji-kbd" aria-hidden="true">[ESC]</span>
@@ -424,7 +437,7 @@ export class FastView {
             </div>
 
             <div class="fv-shoji-body">
-              <nav class="fv-shoji-nav" aria-label="Monograph sections">
+              <nav class="fv-shoji-nav" aria-label="Portfolio sections">
                 ${this.shojiItems
                   .map(
                     (item, i) => `
@@ -544,66 +557,25 @@ export class FastView {
               </div>
             </section>
 
-            <!-- ── 01 / Open Borderless Approach (Zero sidebar, zero boxes, generous ma air) ── -->
-            <section class="fv-section fv-open-about" id="fv-about">
+            <!-- Hairline Facts Ledger + Bespoke Fold/Stamp/Punch Dispatch Trio -->
+            <div class="fv-facts-band">
               <div class="fv-shell">
-                <div class="fv-about-spread">
-                  <div class="fv-about-portrait">
-                    <div class="fv-portrait-card" id="fv-portrait-card">
-                      <button
-                        type="button"
-                        class="fv-portrait-btn"
-                        id="fv-portrait-toggle"
-                        data-fv-cursor="REVEAL PHOTO"
-                        aria-pressed="false"
-                        aria-label="Toggle circular ASCII portrait and studio photograph of Ayush Singh"
-                      >
-                        <svg class="fv-portrait-ring" viewBox="0 0 260 260" fill="none" aria-hidden="true">
-                          <circle cx="130" cy="130" r="126" stroke="var(--fv-line-strong)" stroke-width="1" stroke-dasharray="2 5" />
-                          <circle cx="130" cy="130" r="118" stroke="var(--fv-line)" stroke-width="1" />
-                          <path d="M130 0 V10 M130 250 V260 M0 130 H10 M250 130 H260" stroke="var(--fv-ink-3)" stroke-width="1" />
-                          <circle cx="130" cy="5" r="3" fill="var(--fv-accent)" />
-                        </svg>
-                        <span class="fv-portrait-aperture">
-                          <img
-                            id="fv-portrait-img"
-                            src="/ayush-portrait.webp"
-                            alt="Ayush Singh"
-                            loading="eager"
-                            decoding="async"
-                          />
-                          <canvas id="fv-portrait-canvas" aria-hidden="true"></canvas>
-                        </span>
-                      </button>
-                      <div class="fv-portrait-meta">
-                        <span class="fv-portrait-cap">AYUSH SINGH</span>
-                        <span class="fv-portrait-mode" id="fv-portrait-mode">ASCII · HOVER / CLICK</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="fv-manifesto-col">
-                    <span class="fv-eyebrow">01 · Approach</span>
-                    <h2 class="fv-manifesto" id="fv-manifesto">${splitWordsMarkup(about.heading, esc)}</h2>
-                    <div class="fv-two-col-copy">
-                      ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Open borderless role facts + prominent interactive contact channels -->
-                <div class="fv-about-meta-row" aria-label="Profile details">
-                  <div class="fv-ameta">
+                <div class="fv-hero-facts">
+                  <div>
                     <span class="fv-fact-k">Role</span>
-                    <span class="fv-ameta-v">${esc(owner.role)}</span>
+                    <span class="fv-fact-v">${esc(owner.role)}</span>
                   </div>
-                  <div class="fv-ameta">
+                  <div>
                     <span class="fv-fact-k">Education</span>
-                    <span class="fv-ameta-v">B.Tech CSE · GCET Hyderabad</span>
+                    <span class="fv-fact-v">B.Tech CSE · GCET Hyderabad</span>
                   </div>
-                  <div class="fv-ameta">
-                    <span class="fv-fact-k">Status</span>
-                    <span class="fv-ameta-v"><span class="fv-avail-dot" aria-hidden="true"></span>Open for SDE Internships</span>
+                  <div>
+                    <span class="fv-fact-k">Stack</span>
+                    <span class="fv-fact-v">TypeScript · Three.js · Supabase · Groq</span>
+                  </div>
+                  <div>
+                    <span class="fv-fact-k">Availability</span>
+                    <span class="fv-fact-v">${esc(owner.availability)}</span>
                   </div>
                 </div>
 
@@ -675,6 +647,75 @@ export class FastView {
                       <span class="fv-dp-sub">in/${esc(li?.handle ?? 'ayush-singh')} · Connect ↗</span>
                     </span>
                   </a>
+                </div>
+              </div>
+            </div>
+
+            <!-- Velocity-Skewed Reversible Ticker -->
+            <div class="fv-marquee" id="fv-marquee" aria-label="Technical stack marquee">
+              <div class="fv-marquee-rail" id="fv-marquee-rail">
+                <div>${marqueeHalf}</div>
+                <div aria-hidden="true">${marqueeHalf}</div>
+              </div>
+            </div>
+
+            <!-- ── 01 / Approach ── -->
+            <section class="fv-section" id="fv-about">
+              <div class="fv-shell">
+                <div class="fv-split-12">
+                  <div class="fv-col-4">
+                    <span class="fv-eyebrow">※ 01 — Approach</span>
+                    <p class="fv-section-sub">${esc(owner.school)}</p>
+
+                    <div class="fv-portrait-card" id="fv-portrait-card">
+                      <button
+                        type="button"
+                        class="fv-portrait-btn"
+                        id="fv-portrait-toggle"
+                        data-fv-cursor="REVEAL PHOTO"
+                        aria-pressed="false"
+                        aria-label="Toggle circular ASCII portrait and studio photograph of Ayush Singh"
+                      >
+                        <svg class="fv-portrait-ring" viewBox="0 0 260 260" fill="none" aria-hidden="true">
+                          <circle cx="130" cy="130" r="126" stroke="var(--fv-line-strong)" stroke-width="1" stroke-dasharray="2 5" />
+                          <circle cx="130" cy="130" r="118" stroke="var(--fv-line)" stroke-width="1" />
+                          <path d="M130 0 V10 M130 250 V260 M0 130 H10 M250 130 H260" stroke="var(--fv-ink-3)" stroke-width="1" />
+                          <circle cx="130" cy="5" r="3" fill="var(--fv-accent)" />
+                        </svg>
+                        <span class="fv-portrait-aperture">
+                          <img
+                            id="fv-portrait-img"
+                            src="/ayush-portrait.webp"
+                            alt="Ayush Singh"
+                            loading="eager"
+                            decoding="async"
+                          />
+                          <canvas id="fv-portrait-canvas" aria-hidden="true"></canvas>
+                        </span>
+                      </button>
+                      <div class="fv-portrait-meta">
+                        <span class="fv-portrait-cap">FIG 01 · AYUSH SINGH</span>
+                        <span class="fv-portrait-mode" id="fv-portrait-mode">ASCII · HOVER / CLICK</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="fv-col-8">
+                    <h2 class="fv-manifesto" id="fv-manifesto">${splitWordsMarkup(about.heading, esc)}</h2>
+                    <div class="fv-two-col-copy">
+                      ${about.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}
+                    </div>
+                    <div class="fv-kv-grid">
+                      ${about.highlights
+                        .map(
+                          (h) => `
+                          <div class="fv-kv-cell">
+                            <span class="fv-fact-k">${esc(h.label)}</span>
+                            <span class="fv-fact-v" style="margin-top:0.32rem;">${esc(h.value)}</span>
+                          </div>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>

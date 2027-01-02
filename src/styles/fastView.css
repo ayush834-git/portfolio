@@ -311,27 +311,6 @@ body.is-fast-2d .cabin-cursor {
   transform-origin: center top;
 }
 
-/* Soft atmospheric edge masks (p5aholic.me scroll dissolve — zero hard viewport clipping) */
-.fv-edge-mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  pointer-events: none;
-  z-index: 88;
-}
-
-.fv-edge-mask--top {
-  top: 0;
-  height: 82px;
-  background: linear-gradient(180deg, var(--fv-bg) 0%, color-mix(in srgb, var(--fv-bg) 72%, transparent) 52%, transparent 100%);
-}
-
-.fv-edge-mask--bottom {
-  bottom: 0;
-  height: 60px;
-  background: linear-gradient(0deg, var(--fv-bg) 0%, color-mix(in srgb, var(--fv-bg) 60%, transparent) 48%, transparent 100%);
-}
-
 .fv-stage-wrap.is-receded {
   transform: scale(0.974);
   opacity: 0.4;
@@ -983,7 +962,7 @@ body.is-fast-2d .cabin-cursor {
   opacity: 1;
 }
 
-/* ── Persistent Minimal Editorial Header (Zero hard border cut) ────── */
+/* ── Persistent Minimal Editorial Header ───────────────────────────── */
 
 .fv-header {
   position: fixed;
@@ -992,14 +971,11 @@ body.is-fast-2d .cabin-cursor {
   right: 0;
   height: 64px;
   z-index: 100;
-  background: transparent;
-  transition: transform 0.36s var(--fv-ease-osmo), background-color 0.28s ease;
-}
-
-.fv-header.is-scrolled {
   background: var(--fv-header-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--fv-line);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: transform 0.36s var(--fv-ease-osmo), background-color 0.24s ease;
 }
 
 /* ── Whisper-quiet Pigment Switcher (blends into current palette at rest!) ── */
@@ -1636,6 +1612,7 @@ body.is-fast-2d .cabin-cursor {
   height: 100dvh;
   min-height: 620px;
   overflow: hidden;
+  border-bottom: 1px solid var(--fv-line);
   background: var(--fv-bg);
 }
 
@@ -1747,6 +1724,7 @@ body.is-fast-2d .cabin-cursor {
   justify-content: space-between;
   gap: 1rem;
   padding-top: 1rem;
+  border-top: 1px solid var(--fv-line);
 }
 
 .fv-hero-foot-left {
@@ -2166,8 +2144,7 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 }
 
 #fv-about {
-  padding-top: clamp(3rem, 5.2vw, 4.4rem);
-  padding-bottom: clamp(2.1rem, 3.2vw, 2.85rem);
+  padding-top: clamp(3.2rem, 5.8vw, 5.1rem);
   content-visibility: visible;
 }
 
@@ -2209,26 +2186,11 @@ html[data-fv-theme='dark'] .fv-strip-plate:not(.is-active) .fv-strip-media img {
 
 .fv-section {
   position: relative;
-  padding-block: clamp(2.1rem, 3.4vw, 3rem);
-  background: transparent;
+  padding-block: clamp(4.2rem, 8.2vw, 7.2rem);
+  border-bottom: 1px solid var(--fv-line);
+  background: var(--fv-bg);
   content-visibility: auto;
   contain-intrinsic-size: auto 760px;
-}
-
-/* Active-section focus yield (desktop reading band — hero always stays 100%) */
-html.fv-motion-ready [data-focus] {
-  transition: opacity 520ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@media (min-width: 961px) {
-  html.fv-motion-ready [data-focus='ambient']:not(#fv-hero-stage) {
-    opacity: 0.84;
-  }
-  html.fv-motion-ready [data-focus='active'],
-  html.fv-motion-ready [data-focus]:hover,
-  html.fv-motion-ready [data-focus]:focus-within {
-    opacity: 1;
-  }
 }
 
 .fv-section-head {
@@ -2237,8 +2199,9 @@ html.fv-motion-ready [data-focus] {
   justify-content: space-between;
   align-items: flex-end;
   gap: 1.25rem 1.5rem;
-  padding-bottom: 0;
-  margin-bottom: clamp(1.65rem, 2.6vw, 2.25rem);
+  padding-bottom: clamp(1.75rem, 3vw, 2.5rem);
+  border-bottom: 1px solid var(--fv-line);
+  margin-bottom: clamp(1.75rem, 3.2vw, 2.6rem);
 }
 
 .fv-section-head > * {
@@ -2342,7 +2305,7 @@ html.fv-motion-ready [data-focus] {
 }
 
 .fv-dispatch-trio {
-  margin-top: clamp(1.5rem, 2.4vw, 2rem);
+  margin-top: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.15rem;
@@ -3005,7 +2968,7 @@ html.fv-motion-ready [data-focus] {
   color: var(--fv-bg);
 }
 
-/* ── 02 / Selected Work — Exact 7cf3e45 Prod Plate Style ───────────── */
+/* ── 02 / Selected Work — Exact 9b41080 Prod Plate Style ───────────── */
 
 .fv-plates {
   display: flex;
@@ -3017,25 +2980,17 @@ html.fv-motion-ready [data-focus] {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: clamp(1.5rem, 3.2vw, 3rem);
   align-items: start;
-  padding-block: clamp(2.25rem, 4vw, 3.25rem);
+  padding-block: clamp(2.5rem, 5vw, 4.25rem);
   border-bottom: 1px solid var(--fv-line);
-  transition: opacity 0.34s var(--fv-ease-enter);
 }
 
 .fv-plate:first-child {
-  padding-top: 0.25rem;
+  padding-top: 0.5rem;
 }
 
 .fv-plate:last-child {
   border-bottom: 0;
   padding-bottom: 0;
-}
-
-/* Gallery focus dimming — dims sibling rows softly while keeping layout 100% still */
-@media (hover: hover) and (pointer: fine) {
-  .fv-plates:has(.fv-plate:hover) .fv-plate:not(:hover) {
-    opacity: 0.68;
-  }
 }
 
 .fv-plate-media {
@@ -3063,19 +3018,6 @@ html.fv-motion-ready [data-focus] {
   width: 100%;
   border-radius: var(--fv-radius-plate);
 }
-
-.fv-plate-shell .fv-reg {
-  transition: transform 0.36s var(--fv-ease-osmo), border-color 0.24s ease;
-}
-
-.fv-plate:hover .fv-plate-shell .fv-reg,
-.fv-plate:focus-within .fv-plate-shell .fv-reg {
-  border-color: var(--fv-accent);
-}
-.fv-plate:hover .fv-plate-shell .fv-reg--tl { transform: translate3d(-4px, -4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--tr { transform: translate3d(4px, -4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--bl { transform: translate3d(-4px, 4px, 0); }
-.fv-plate:hover .fv-plate-shell .fv-reg--br { transform: translate3d(4px, 4px, 0); }
 
 .fv-plate-frame {
   position: relative;
@@ -3114,65 +3056,13 @@ html.fv-motion-ready [data-focus] {
 
 .fv-plate--velora .fv-plate-shell:hover .fv-plate-frame img,
 .fv-plate--velora .fv-plate-shell:focus-within .fv-plate-frame img {
-  transform: scale(1.08);
+  transform: scale(1.075);
 }
 
 .fv-plate-shell:hover .fv-plate-frame img,
 .fv-plate-shell:focus-within .fv-plate-frame img {
   filter: contrast(1.05) saturate(1.08);
-  transform: scale(1.035);
-}
-
-/* Native CSS scroll-driven aperture unveil + subtle recessed print parallax (0 JS rAF!) */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .fv-plate-shell {
-      animation: fvPlateLift linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 34%;
-    }
-    .fv-plate-info {
-      animation: fvPlateInfoRise linear both;
-      animation-timeline: view();
-      animation-range: entry 6% entry 38%;
-    }
-    .fv-plate-frame img {
-      animation: fvPlateParallax linear both;
-      animation-timeline: view();
-      animation-range: cover 0% cover 100%;
-    }
-  }
-}
-
-@keyframes fvPlateLift {
-  from {
-    clip-path: inset(7% 0 0 0);
-    transform: translate3d(0, 26px, 0);
-  }
-  to {
-    clip-path: inset(0% 0 0 0);
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes fvPlateInfoRise {
-  from {
-    transform: translate3d(0, 22px, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes fvPlateParallax {
-  from {
-    scale: 1;
-    translate: 0 0%;
-  }
-  to {
-    scale: 1;
-    translate: 0 0%;
-  }
+  transform: scale(1.03);
 }
 
 .fv-plate-actions {
@@ -3574,22 +3464,14 @@ html.fv-motion-ready [data-focus] {
   padding-top: 0.45rem;
 }
 
-/* ── 04 / Capabilities (0fr -> 1fr Borderless Grid Accordion) ─────── */
+/* ── 04 / Capabilities (0fr -> 1fr CSS Grid Accordion) ─────────────── */
 
 .fv-cap-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+  border-top: 1px solid var(--fv-line-strong);
 }
 
 .fv-cap-item {
-  border-radius: 2px;
-  transition: background-color 220ms ease;
-}
-
-.fv-cap-item.is-open,
-.fv-cap-item:hover {
-  background: var(--fv-wash);
+  border-bottom: 1px solid var(--fv-line);
 }
 
 .fv-cap-trigger {
@@ -3598,7 +3480,7 @@ html.fv-motion-ready [data-focus] {
   border: 0;
   background: transparent;
   color: var(--fv-ink);
-  padding: 1.4rem 1rem;
+  padding: 1.5rem 0;
   display: grid;
   grid-template-columns: 56px 1.25fr 1.6fr 44px;
   gap: 1.25rem;
@@ -3676,7 +3558,7 @@ html.fv-motion-ready [data-focus] {
 }
 
 .fv-process-wrap {
-  margin-top: clamp(2rem, 3.5vw, 2.9rem);
+  margin-top: clamp(2.8rem, 5vw, 4.2rem);
   width: 100%;
 }
 
@@ -4046,10 +3928,9 @@ html[data-fv-theme='light'] .fv-filmstrip {
 /* ── 06 / Contact & Printer's Colophon Footer ──────────────────────── */
 
 .fv-contact {
-  position: relative;
-  padding-top: clamp(2.6rem, 4.2vw, 3.75rem);
+  padding-top: clamp(4.5rem, 9vw, 7.5rem);
   padding-bottom: 2.2rem;
-  background: transparent;
+  background: var(--fv-bg);
 }
 
 .fv-contact-display {
@@ -4121,8 +4002,9 @@ html[data-fv-theme='light'] .fv-filmstrip {
 }
 
 .fv-footer-cols {
-  margin-top: clamp(2.6rem, 4.8vw, 3.6rem);
+  margin-top: clamp(3rem, 6vw, 4.5rem);
   padding-top: 2rem;
+  border-top: 1px solid var(--fv-line);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2rem;
@@ -4167,8 +4049,9 @@ html[data-fv-theme='light'] .fv-filmstrip {
 
 /* Printer's Colophon Footer Bar (Braille Seal + ASCII Gauge + Coords) */
 .fv-colophon {
-  margin-top: clamp(2.2rem, 4vw, 3rem);
+  margin-top: clamp(2.5rem, 5vw, 3.5rem);
   padding-top: 1.5rem;
+  border-top: 1px solid var(--fv-line);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
